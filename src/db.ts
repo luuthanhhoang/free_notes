@@ -1,4 +1,4 @@
-import Dexie, { type Table } from 'dexie'
+import Dexie, { type Table, type Transaction } from 'dexie'
 import { nanoid } from 'nanoid'
 import type { JSONContent } from '@tiptap/react'
 
@@ -36,8 +36,16 @@ export interface NotebookData {
 
 export type PageKind = 'doc' | 'notebook'
 
+/** Trường đồng bộ: tự động gán bởi hook, ứng dụng không cần quan tâm */
+interface SyncFields {
+  /** 1 = có thay đổi chưa đẩy lên máy chủ */
+  dirty?: 0 | 1
+  /** thời điểm sửa cuối (ms) — dùng cho last-write-wins */
+  rev?: number
+}
+
 /** Siêu dữ liệu nhẹ — sidebar chỉ đọc bảng này nên luôn nhanh */
-export interface PageMeta {
+export interface PageMeta extends SyncFields {
   id: string
   parentId: string | null
   kind: PageKind
@@ -48,38 +56,106 @@ export interface PageMeta {
   updatedAt: number
   favorite: 0 | 1
   trashed: 0 | 1
+  /** đã xoá vĩnh viễn — giữ lại làm "bia mộ" để thiết bị khác biết mà xoá */
+  deleted?: 0 | 1
+  isPublic?: 0 | 1
+  /** tệp cần xoá trên máy chủ khi trang bị xoá vĩnh viễn */
+  fileIds?: string[]
 }
 
 /** Nội dung nặng tách bảng riêng */
-export interface PageContent {
+export interface PageContent extends SyncFields {
   id: string
   doc?: JSONContent
   notebook?: NotebookData
 }
 
-export interface FileRec {
+export interface FileRec extends SyncFields {
   id: string
   name: string
   type: string
+  size?: number
   blob: Blob
   createdAt: number
+}
+
+/* ---------- Đánh dấu thay đổi tự động ---------- */
+
+const REMOTE = '__mucRemote'
+type Tx = Transaction & { [REMOTE]?: boolean; parent?: Tx }
+const isRemote = (tx?: Transaction) => {
+  let t = tx as Tx | undefined
+  while (t) {
+    if (t[REMOTE]) return true
+    t = t.parent
+  }
+  return false
 }
 
 class MucDB extends Dexie {
   pages!: Table<PageMeta, string>
   contents!: Table<PageContent, string>
   files!: Table<FileRec, string>
-  constructor() {
-    super('muc-notes')
-    this.version(1).stores({
-      pages: 'id, parentId, updatedAt',
-      contents: 'id',
-      files: 'id',
-    })
+  constructor(name: string) {
+    super(name)
+    this.version(1).stores({ pages: 'id, parentId, updatedAt', contents: 'id', files: 'id' })
+    this.version(2)
+      .stores({ pages: 'id, parentId, updatedAt, dirty', contents: 'id, dirty', files: 'id, dirty' })
+      .upgrade(async (tx) => {
+        const now = Date.now()
+        await tx.table('pages').toCollection().modify({ dirty: 1, rev: now })
+        await tx.table('contents').toCollection().modify({ dirty: 1, rev: now })
+        await tx.table('files').toCollection().modify({ dirty: 1, rev: now })
+      })
+
+    // Mọi lần ghi từ ứng dụng → đánh dấu chờ đồng bộ. Ghi từ máy chủ thì không.
+    for (const table of [this.pages, this.contents, this.files] as Table<SyncFields>[]) {
+      table.hook('creating', (_k, obj, tx) => {
+        if (isRemote(tx)) return
+        obj.dirty = 1
+        obj.rev = Date.now()
+      })
+      table.hook('updating', (mods, _k, _obj, tx) => {
+        if (isRemote(tx)) return undefined
+        if ('dirty' in mods && Object.keys(mods).length === 1) return undefined
+        return { dirty: 1, rev: Date.now() }
+      })
+    }
   }
 }
 
-export const db = new MucDB()
+/* ---------- Mỗi tài khoản một kho cục bộ riêng ---------- */
+
+export const GUEST_DB = 'muc-notes'
+export const dbNameFor = (userId: string | null) => (userId ? `muc-notes-${userId}` : GUEST_DB)
+
+// `export let` → mọi nơi import đều thấy kho hiện tại sau khi chuyển tài khoản
+export let db = new MucDB(GUEST_DB)
+export let currentDbName = GUEST_DB
+const dbListeners = new Set<(name: string) => void>()
+
+export function switchDatabase(name: string) {
+  if (name === currentDbName) return
+  db.close()
+  db = new MucDB(name)
+  currentDbName = name
+  dbListeners.forEach((l) => l(name))
+}
+export function onDatabaseChange(l: (name: string) => void) {
+  dbListeners.add(l)
+  return () => dbListeners.delete(l)
+}
+export function openStandalone(name: string) {
+  return new MucDB(name)
+}
+
+/** Ghi dữ liệu đến từ máy chủ: không bị đánh dấu "chờ đồng bộ" */
+export function remoteTx<T>(fn: () => Promise<T>): Promise<T> {
+  return db.transaction('rw', db.pages, db.contents, db.files, async (tx) => {
+    ;(tx as Tx)[REMOTE] = true
+    return fn()
+  })
+}
 
 /* ---------- Hằng số ---------- */
 
@@ -132,15 +208,18 @@ export async function createPage(
 export function collectDescendants(id: string, all: PageMeta[]): string[] {
   const byParent = new Map<string, string[]>()
   for (const p of all) {
-    if (!p.parentId) continue
+    if (!p.parentId || p.deleted) continue
     const arr = byParent.get(p.parentId) ?? []
     arr.push(p.id)
     byParent.set(p.parentId, arr)
   }
   const out: string[] = []
   const stack = [id]
+  const seen = new Set<string>()
   while (stack.length) {
     const cur = stack.pop()!
+    if (seen.has(cur)) continue
+    seen.add(cur)
     out.push(cur)
     for (const c of byParent.get(cur) ?? []) stack.push(c)
   }
@@ -160,20 +239,29 @@ export async function restorePage(id: string) {
   const parent = self?.parentId ? all.find((p) => p.id === self.parentId) : null
   await db.transaction('rw', db.pages, async () => {
     await db.pages.bulkUpdate(ids.map((key) => ({ key, changes: { trashed: 0 as const } })))
-    // Trang cha vẫn ở thùng rác → đưa trang này ra gốc
-    if (parent && parent.trashed) await db.pages.update(id, { parentId: null })
+    // Trang cha vẫn ở thùng rác hoặc đã mất → đưa trang này ra gốc
+    if (self?.parentId && (!parent || parent.trashed || parent.deleted)) await db.pages.update(id, { parentId: null })
   })
 }
 
+/** Xoá vĩnh viễn: bỏ nội dung, giữ "bia mộ" nhỏ để đồng bộ việc xoá sang thiết bị khác */
 export async function deleteForever(id: string) {
   const all = await db.pages.toArray()
   const ids = collectDescendants(id, all)
   const contents = await db.contents.bulkGet(ids)
-  const fileIds = contents.map((c) => c?.notebook?.pdfId).filter(Boolean) as string[]
   await db.transaction('rw', db.pages, db.contents, db.files, async () => {
-    await db.pages.bulkDelete(ids)
+    for (let i = 0; i < ids.length; i++) {
+      const pdfId = contents[i]?.notebook?.pdfId
+      await db.pages.update(ids[i], {
+        deleted: 1,
+        trashed: 1,
+        isPublic: 0,
+        title: '',
+        fileIds: pdfId ? [pdfId] : [],
+      })
+      if (pdfId) await db.files.delete(pdfId)
+    }
     await db.contents.bulkDelete(ids)
-    await db.files.bulkDelete(fileIds)
   })
 }
 
@@ -202,14 +290,31 @@ const blobToDataUrl = (b: Blob) =>
     r.readAsDataURL(b)
   })
 
+const strip = <T extends SyncFields>(o: T) => {
+  const { dirty: _d, rev: _r, ...rest } = o
+  return rest
+}
+
 export async function exportBackup() {
   const [pages, contents, files] = await Promise.all([db.pages.toArray(), db.contents.toArray(), db.files.toArray()])
   const filesOut = await Promise.all(
-    files.map(async (f) => ({ id: f.id, name: f.name, type: f.type, createdAt: f.createdAt, data: await blobToDataUrl(f.blob) })),
+    files
+      .filter((f) => f.blob)
+      .map(async (f) => ({ id: f.id, name: f.name, type: f.type, createdAt: f.createdAt, data: await blobToDataUrl(f.blob) })),
   )
-  const blob = new Blob([JSON.stringify({ app: 'muc', version: 1, exportedAt: Date.now(), pages, contents, files: filesOut })], {
-    type: 'application/json',
-  })
+  const blob = new Blob(
+    [
+      JSON.stringify({
+        app: 'muc',
+        version: 1,
+        exportedAt: Date.now(),
+        pages: pages.filter((p) => !p.deleted).map(strip),
+        contents: contents.map(strip),
+        files: filesOut,
+      }),
+    ],
+    { type: 'application/json' },
+  )
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = `muc-sao-luu-${new Date().toISOString().slice(0, 10)}.json`
@@ -221,13 +326,10 @@ export async function importBackup(file: File): Promise<number> {
   const data = JSON.parse(await file.text())
   if (data?.app !== 'muc' || !Array.isArray(data.pages)) throw new Error('Tệp này không phải bản sao lưu của Mực.')
   const files: FileRec[] = await Promise.all(
-    (data.files ?? []).map(async (f: { id: string; name: string; type: string; createdAt: number; data: string }) => ({
-      id: f.id,
-      name: f.name,
-      type: f.type,
-      createdAt: f.createdAt,
-      blob: await (await fetch(f.data)).blob(),
-    })),
+    (data.files ?? []).map(async (f: { id: string; name: string; type: string; createdAt: number; data: string }) => {
+      const blob = await (await fetch(f.data)).blob()
+      return { id: f.id, name: f.name, type: f.type, createdAt: f.createdAt, size: blob.size, blob }
+    }),
   )
   await db.transaction('rw', db.pages, db.contents, db.files, async () => {
     await db.pages.bulkPut(data.pages)
@@ -235,4 +337,17 @@ export async function importBackup(file: File): Promise<number> {
     await db.files.bulkPut(files)
   })
   return data.pages.length
+}
+
+/** Chép toàn bộ ghi chú từ một kho khác (vd: ghi chú khách → tài khoản) */
+export async function copyAllFrom(source: MucDB): Promise<number> {
+  const [pages, contents, files] = await Promise.all([source.pages.toArray(), source.contents.toArray(), source.files.toArray()])
+  const live = pages.filter((p) => !p.deleted)
+  const liveIds = new Set(live.map((p) => p.id))
+  await db.transaction('rw', db.pages, db.contents, db.files, async () => {
+    await db.pages.bulkPut(live.map(strip) as PageMeta[])
+    await db.contents.bulkPut(contents.filter((c) => liveIds.has(c.id)).map(strip) as PageContent[])
+    await db.files.bulkPut(files.filter((f) => f.blob).map(strip) as FileRec[])
+  })
+  return live.length
 }

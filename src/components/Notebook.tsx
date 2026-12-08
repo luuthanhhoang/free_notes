@@ -6,6 +6,7 @@ import { PdfLayer } from '@/ink/pdf'
 import { PAPERS } from '@/ink/render'
 import { ToolDock, useInkTools } from '@/ink/tools'
 import { toast } from '@/lib/app'
+import { onRemoteContent } from '@/sync/engine'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -46,6 +47,19 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
       alive = false
     }
   }, [pageId])
+
+  // Thiết bị khác vừa sửa sổ này → nạp bản mới
+  useEffect(
+    () =>
+      onRemoteContent(async (ids) => {
+        if (!ids.has(pageId) || dirty.current) return
+        const c = await db.contents.get(pageId)
+        if (!c?.notebook) return
+        nbRef.current = c.notebook
+        setNb(c.notebook)
+      }),
+    [pageId],
+  )
 
   const saveTimer = useRef<number | undefined>(undefined)
   const dirty = useRef(false)

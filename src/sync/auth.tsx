@@ -1,0 +1,205 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import Dexie from 'dexie'
+import type { Session, User } from '@supabase/supabase-js'
+import { supabase, type OAuthProvider } from '@/lib/supabase'
+import { GUEST_DB, currentDbName, dbNameFor, switchDatabase } from '@/db'
+import { navigate } from '@/lib/router'
+import { firstSync, getSyncState, startSync, stopSync, subscribeSync, syncNow } from './engine'
+
+export interface Profile {
+  display_name: string
+  avatar_url: string
+}
+
+interface AuthCtx {
+  ready: boolean
+  user: User | null
+  profile: Profile | null
+  /** tên kho cục bộ hiện tại — đổi khi đổi tài khoản */
+  dbName: string
+  /** đang ở luồng đặt lại mật khẩu (sau khi bấm link trong email) */
+  recovering: boolean
+  refreshProfile: () => Promise<void>
+  signOut: (opts?: { force?: boolean }) => Promise<{ ok: boolean; pending?: number }>
+}
+
+const Ctx = createContext<AuthCtx>({
+  ready: true,
+  user: null,
+  profile: null,
+  dbName: GUEST_DB,
+  recovering: false,
+  refreshProfile: async () => {},
+  signOut: async () => ({ ok: true }),
+})
+
+export const useAuth = () => useContext(Ctx)
+export const useSync = () => useSyncExternalStore(subscribeSync, getSyncState)
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(!supabase)
+  const [user, setUser] = useState<User | null>(null)
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [dbName, setDbName] = useState(currentDbName)
+  const [recovering, setRecovering] = useState(false)
+  const uidRef = useRef<string | null>(null)
+
+  const loadProfile = useCallback(async (u: User | null) => {
+    if (!supabase || !u) return setProfile(null)
+    const meta = u.user_metadata ?? {}
+    // Hiện ngay thông tin có sẵn trong phiên, rồi cập nhật từ bảng profiles
+    setProfile((p) => p ?? { display_name: meta.full_name ?? meta.name ?? u.email?.split('@')[0] ?? '', avatar_url: meta.avatar_url ?? meta.picture ?? '' })
+    const { data } = await supabase.from('profiles').select('display_name, avatar_url').eq('id', u.id).maybeSingle()
+    if (data) setProfile(data)
+  }, [])
+
+  const apply = useCallback(
+    (session: Session | null) => {
+      const u = session?.user ?? null
+      const uid = u?.id ?? null
+      setUser(u)
+      if (uid === uidRef.current) return
+      uidRef.current = uid
+      switchDatabase(dbNameFor(uid))
+      setDbName(dbNameFor(uid))
+      if (uid) startSync(uid)
+      else stopSync()
+      void loadProfile(u)
+    },
+    [loadProfile],
+  )
+
+  useEffect(() => {
+    if (!supabase) return
+    let alive = true
+    supabase.auth.getSession().then(({ data }) => {
+      if (!alive) return
+      apply(data.session)
+      setReady(true)
+    })
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecovering(true)
+        navigate('/reset-password', { replace: true })
+      }
+      if (event === 'USER_UPDATED' && session?.user) void loadProfile(session.user)
+      // Chạy ngoài callback để tránh khoá phiên của supabase-js
+      setTimeout(() => apply(session), 0)
+    })
+    return () => {
+      alive = false
+      sub.subscription.unsubscribe()
+    }
+  }, [apply, loadProfile])
+
+  const signOut = useCallback(async (opts: { force?: boolean } = {}) => {
+    if (!supabase) return { ok: true }
+    const uid = uidRef.current
+    // Cố đẩy nốt thay đổi trước khi rời đi
+    await syncNow()
+    const { pending } = getSyncState()
+    if (pending > 0 && !opts.force) return { ok: false, pending }
+    await supabase.auth.signOut({ scope: 'local' })
+    // Dữ liệu đã nằm an toàn trên máy chủ → xoá bản sao trên máy này (máy dùng chung vẫn an toàn)
+    if (uid) {
+      switchDatabase(GUEST_DB)
+      await Dexie.delete(dbNameFor(uid)).catch(() => {})
+      for (const k of Object.keys(localStorage)) if (k.includes(uid)) localStorage.removeItem(k)
+    }
+    navigate('/', { replace: true })
+    return { ok: true }
+  }, [])
+
+  return (
+    <Ctx.Provider value={{ ready, user, profile, dbName, recovering, refreshProfile: () => loadProfile(uidRef.current ? user : null), signOut }}>
+      {ready ? children : <Splash />}
+    </Ctx.Provider>
+  )
+}
+
+function Splash() {
+  return (
+    <div className="grid h-dvh place-items-center bg-background" aria-busy>
+      <svg viewBox="0 0 32 32" className="size-10 animate-pulse" aria-hidden>
+        <rect width="32" height="32" rx="8" className="fill-ink" />
+        <path d="M9 22.5c3-1 5-5 7-9 1.5-3 3.5-4.5 5.5-4 1.5.5 1.5 2.5 0 4.5-2 3-5.5 5.5-8.5 7" fill="none" stroke="white" strokeWidth="2.6" strokeLinecap="round" />
+      </svg>
+    </div>
+  )
+}
+
+/* ---------- Các thao tác tài khoản ---------- */
+
+const origin = () => location.origin
+
+export async function signInWithPassword(email: string, password: string) {
+  const { error } = await supabase!.auth.signInWithPassword({ email: email.trim(), password })
+  if (error) throw error
+}
+
+export async function signUp(email: string, password: string, name: string) {
+  const { data, error } = await supabase!.auth.signUp({
+    email: email.trim(),
+    password,
+    options: { data: { full_name: name.trim() }, emailRedirectTo: `${origin()}/` },
+  })
+  if (error) throw error
+  // Supabase trả identities rỗng khi email đã tồn tại (để không lộ thông tin)
+  if (data.user && data.user.identities?.length === 0) throw Object.assign(new Error('exists'), { code: 'user_already_exists' })
+  return { needsConfirmation: !data.session }
+}
+
+export async function signInWithMagicLink(email: string) {
+  const { error } = await supabase!.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: `${origin()}/` } })
+  if (error) throw error
+}
+
+export async function signInWithProvider(provider: OAuthProvider) {
+  const { error } = await supabase!.auth.signInWithOAuth({ provider, options: { redirectTo: `${origin()}/` } })
+  if (error) throw error
+}
+
+export async function sendPasswordReset(email: string) {
+  const { error } = await supabase!.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${origin()}/reset-password` })
+  if (error) throw error
+}
+
+export async function updatePassword(password: string) {
+  const { error } = await supabase!.auth.updateUser({ password })
+  if (error) throw error
+}
+
+export async function updateEmail(email: string) {
+  const { error } = await supabase!.auth.updateUser({ email: email.trim() }, { emailRedirectTo: `${origin()}/` })
+  if (error) throw error
+}
+
+export async function updateProfile(uid: string, patch: Partial<Profile>) {
+  const { error } = await supabase!.from('profiles').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', uid)
+  if (error) throw error
+}
+
+export async function deleteAccount(uid: string) {
+  const sb = supabase!
+  // Xoá tệp trên Storage trước (CSDL không tự xoá được tệp)
+  for (;;) {
+    const { data } = await sb.storage.from('files').list(uid, { limit: 100 })
+    if (!data?.length) break
+    await sb.storage.from('files').remove(data.map((f) => `${uid}/${f.name}`))
+    if (data.length < 100) break
+  }
+  const { error } = await sb.rpc('delete_my_account')
+  if (error) throw error
+  stopSync()
+  await sb.auth.signOut({ scope: 'local' })
+  switchDatabase(GUEST_DB)
+  await Dexie.delete(dbNameFor(uid)).catch(() => {})
+}
+
+export async function fetchUsage(): Promise<{ pages: number; files: number; file_bytes: number; content_bytes: number } | null> {
+  if (!supabase) return null
+  const { data } = await supabase.rpc('my_usage')
+  return data
+}
+
+export { firstSync }

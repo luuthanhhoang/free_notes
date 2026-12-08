@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PageIcon, useShell } from './shell'
+import { SharePopover } from './SharePopover'
 
 export function SidebarToggle() {
   const { sidebarOpen, toggleSidebar, isMobile } = useShell()
@@ -77,6 +78,7 @@ export function Topbar({ meta, right }: { meta: PageMeta; right?: ReactNode }) {
       <div className="flex shrink-0 items-center gap-1">
         {right}
         <span className="hidden px-2 text-xs text-muted-foreground lg:inline">Sửa {relativeTime(meta.updatedAt)}</span>
+        <SharePopover meta={meta} />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

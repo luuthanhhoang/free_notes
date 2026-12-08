@@ -7,24 +7,41 @@ Gộp hai cách ghi chú vào một nơi:
 - **Chú thích PDF**: nhập PDF thành sổ, viết và tô sáng trực tiếp lên từng trang.
 - **Khung vẽ tay nhúng ngay trong trang văn bản** — điểm khác biệt chính so với từng ứng dụng riêng lẻ.
 
-Không cần tài khoản: mọi dữ liệu nằm trong trình duyệt (IndexedDB). Có sao lưu/khôi phục ra tệp JSON.
+- **Tài khoản & đồng bộ**: đăng ký bằng email/mật khẩu, liên kết qua email hoặc Google; ghi chú đồng bộ giữa mọi thiết bị gần như tức thì, vẫn dùng được khi mất mạng (lưu trên máy trước, đẩy lên sau).
+- **Chia sẻ**: bật đường dẫn công khai chỉ xem cho từng trang.
+- **Cài như ứng dụng** (PWA) trên iPad, điện thoại, máy tính; mở được khi không có mạng.
+
+Không bắt buộc tài khoản: chế độ khách lưu mọi thứ trong trình duyệt (IndexedDB), khi đăng ký có thể đưa ghi chú khách vào tài khoản. Có sao lưu/khôi phục ra tệp JSON.
 
 ## Chạy trên máy
 
 ```bash
 npm install
-npm run dev
+npm run dev        # http://localhost:5173 — chế độ khách, chưa có đồng bộ
 ```
 
-Mở http://localhost:5173. Build bản chạy thật: `npm run build` → thư mục `dist/`.
+Bật đồng bộ khi phát triển (cần Docker):
 
-## Đưa lên mạng miễn phí
+```bash
+npx supabase start                 # chạy Supabase ở máy, tự áp migration trong supabase/migrations
+cp .env.example .env.local         # điền VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY từ `npx supabase status`
+```
 
-`dist/` là trang tĩnh, dùng định tuyến bằng `#` nên chạy được trên mọi hosting tĩnh, không cần cấu hình:
+Thư xác nhận / đặt lại mật khẩu khi chạy local xem ở Mailpit: http://127.0.0.1:54324.
 
-- **Cloudflare Pages** (khuyên dùng): build command `npm run build`, output `dist`.
-- **Vercel / Netlify**: tương tự.
-- **GitHub Pages**: đẩy nội dung `dist/` lên nhánh `gh-pages`.
+## Đưa lên mạng (Supabase + Vercel, đều có gói miễn phí)
+
+1. **Supabase** → tạo project mới (chọn vùng Singapore cho nhanh ở Việt Nam).
+   - *SQL Editor* → dán toàn bộ `supabase/migrations/20261208000000_init.sql` → Run. (Hoặc `npx supabase link --project-ref <ref> && npx supabase db push`.)
+   - *Authentication → URL Configuration*: **Site URL** = `https://<tên-miền-vercel>`; **Redirect URLs** thêm `https://<tên-miền-vercel>/**`.
+   - *Authentication → Sign In / Providers*: bật Email (nên bật *Confirm email*). Muốn đăng nhập Google: bật Google, dán Client ID/Secret tạo ở Google Cloud Console (redirect URI: `https://<ref>.supabase.co/auth/v1/callback`).
+   - *Project Settings → API*: chép **Project URL** và **anon / publishable key** (KHÔNG dùng service_role).
+2. **Vercel** → *Add New Project* → chọn repo này (Vercel tự nhận Vite, `vercel.json` đã cấu hình định tuyến SPA).
+   - *Environment Variables*: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_AUTH_PROVIDERS` (vd `google`, bỏ trống nếu không dùng).
+   - Deploy. Mỗi lần push lên `main`, Vercel tự build lại.
+3. Quay lại Supabase cập nhật Site URL nếu tên miền Vercel thay đổi.
+
+Gói miễn phí Supabase: 500 MB cơ sở dữ liệu, 1 GB lưu tệp (PDF), 50.000 người dùng/tháng.
 
 ## Kiến trúc
 
@@ -35,10 +52,13 @@ Mở http://localhost:5173. Build bản chạy thật: `npm run build` → thư 
 | Viết tay | Canvas 2D + perfect-freehand | Nét đã vẽ cache thành `Path2D`; nét mới chỉ vẽ thêm, không vẽ lại cả trang; lớp vẽ tạm độ trễ thấp (`desynchronized`, coalesced + predicted events); chỉ cấp phát canvas cho trang gần khung nhìn |
 | PDF | pdf.js (worker) | Chỉ render trang đang thấy, huỷ khi cuộn qua, render lại sắc nét khi thu phóng |
 | Dữ liệu | Dexie (IndexedDB) | Siêu dữ liệu trang tách khỏi nội dung nặng → thanh bên luôn nhẹ |
+| Đồng bộ | Supabase (Postgres + RLS, Storage, Realtime, Auth) | Lưu trên máy trước; đẩy theo lô các bản ghi `dirty`, kéo theo con trỏ `server_updated_at`; xung đột: bản sửa sau thắng (`rev`), trigger chặn ghi đè bản cũ |
 
 Mã nguồn chính:
 
 - `src/db.ts` — mô hình dữ liệu, thao tác trang, sao lưu
+- `src/sync/` — đăng nhập (`auth.tsx`), bộ máy đồng bộ (`engine.ts`)
+- `supabase/migrations/` — lược đồ, phân quyền RLS, Storage, hàm xoá tài khoản
 - `src/ink/` — bộ máy vẽ mực (`render.ts`, `InkSurface.tsx`), hộp bút (`tools.tsx`), PDF (`pdf.tsx`)
 - `src/editor/` — trình soạn thảo, menu `/`, khối vẽ tay & liên kết trang
 - `src/components/` — thanh bên, sổ tay, tìm kiếm ⌘K, trang chủ, thùng rác
@@ -49,15 +69,14 @@ Mã nguồn chính:
 | --- | --- |
 | ⌘/Ctrl K | Tìm trang theo tên và nội dung (gõ không dấu được) |
 | ⌘/Ctrl \\ | Ẩn/hiện thanh bên |
+| ⌘/Ctrl , | Cài đặt |
 | P / H / E | Bút mực / dạ quang / tẩy (trong sổ) |
 | ⌘/Ctrl Z, ⇧⌘Z | Hoàn tác / làm lại |
 | ⌘/Ctrl + / − / 0 | Phóng to / thu nhỏ / về 100% |
 
 ## Lộ trình tiếp theo
 
-1. Chạy offline hoàn toàn (service worker) để dùng như ứng dụng trên iPad.
-2. Công cụ lasso: chọn, di chuyển, đổi màu nét; hình học tự nắn (vẽ tay → đường thẳng, hình tròn).
-3. Gõ chữ và chèn ảnh lên trang sổ; xuất sổ/PDF đã chú thích ra tệp PDF.
-4. Đồng bộ nhiều thiết bị (tài khoản tuỳ chọn, ví dụ Supabase/PocketBase) và chia sẻ trang.
-5. Cơ sở dữ liệu kiểu Notion (bảng, bảng Kanban, lịch).
-6. Mẫu trang (lịch học, Cornell notes, kế hoạch tuần).
+1. Sổ viết tay: lasso (chọn, di chuyển, đổi màu), hình học tự nắn, hộp chữ, chèn ảnh, danh sách trang thu nhỏ, xuất PDF đã chú thích.
+2. Văn bản: bảng, khối thu gọn, công thức (KaTeX), tô màu mã, màu chữ, @nhắc trang, nhập/xuất Markdown.
+3. Mẫu trang (Cornell, kế hoạch tuần, lịch học) và lịch sử phiên bản.
+4. Cơ sở dữ liệu kiểu Notion (bảng, Kanban, lịch).

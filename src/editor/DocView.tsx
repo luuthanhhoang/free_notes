@@ -8,6 +8,7 @@ import Highlight from '@tiptap/extension-highlight'
 import Image from '@tiptap/extension-image'
 import { Bold, Code, Highlighter, Italic, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
 import { db, type PageMeta } from '@/db'
+import { onRemoteContent } from '@/sync/engine'
 import { cn } from '@/lib/utils'
 import { Callout, InkBlock, PageLink } from './nodes'
 import { filterSlash, imageToDataUrl, type SlashItem } from './commands'
@@ -121,6 +122,40 @@ function DocHeader({ meta }: { meta: PageMeta }) {
 
 /* ---------- Trình soạn thảo ---------- */
 
+export function buildExtensions(editable = true) {
+  return [
+    StarterKit.configure({
+      heading: { levels: [1, 2, 3] },
+      link: { openOnClick: !editable, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } },
+    }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Highlight.configure({ multicolor: false }),
+    Image.configure({ allowBase64: true }),
+    ...(editable
+      ? [
+          Placeholder.configure({
+            includeChildren: false,
+            placeholder: ({ node, editor: ed }) => {
+              if (node.type.name === 'heading') return 'Tiêu đề'
+              if (ed.isEmpty) return 'Bắt đầu viết, hoặc gõ “/” để chèn khung vẽ tay, danh sách, PDF…'
+              return 'Gõ “/” để chèn khối'
+            },
+          }),
+        ]
+      : []),
+    InkBlock,
+    PageLink,
+    Callout,
+  ]
+}
+
+/** Bản chỉ xem — dùng cho trang chia sẻ công khai */
+export function ReadOnlyDoc({ content }: { content: JSONContent }) {
+  const editor = useEditor({ extensions: buildExtensions(false), content, editable: false, editorProps: { attributes: { class: 'doc-prose outline-none' } } })
+  return <EditorContent editor={editor} />
+}
+
 type SlashState = { query: string; from: number; to: number; x: number; y: number; index: number }
 
 function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }) {
@@ -143,27 +178,7 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
   )
 
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
-        link: { openOnClick: false, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } },
-      }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      Highlight.configure({ multicolor: false }),
-      Image.configure({ allowBase64: true }),
-      Placeholder.configure({
-        includeChildren: false,
-        placeholder: ({ node, editor: ed }) => {
-          if (node.type.name === 'heading') return 'Tiêu đề'
-          if (ed.isEmpty) return 'Bắt đầu viết, hoặc gõ “/” để chèn khung vẽ tay, danh sách, PDF…'
-          return 'Gõ “/” để chèn khối'
-        },
-      }),
-      InkBlock,
-      PageLink,
-      Callout,
-    ],
+    extensions: buildExtensions(),
     content: initial,
     editorProps: {
       attributes: { class: 'doc-prose outline-none', spellcheck: 'false' },
@@ -217,6 +232,20 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
     },
   })
   editorRef.current = editor
+
+  // Thiết bị khác vừa sửa trang này → cập nhật nội dung, giữ vị trí con trỏ
+  useEffect(() => {
+    if (!editor) return
+    return onRemoteContent(async (ids) => {
+      if (!ids.has(pageId) || editor.isDestroyed) return
+      const c = await db.contents.get(pageId)
+      if (!c?.doc) return
+      const { from } = editor.state.selection
+      editor.commands.setContent(c.doc, { emitUpdate: false })
+      const max = editor.state.doc.content.size
+      if (editor.isFocused) editor.commands.setTextSelection(Math.min(from, max))
+    })
+  }, [editor, pageId])
 
   // Lưu ngay khi rời trang/đóng tab
   useEffect(() => {

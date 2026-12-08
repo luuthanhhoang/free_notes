@@ -7,6 +7,7 @@ export interface Shell {
   sidebarOpen: boolean
   toggleSidebar: () => void
   openPalette: () => void
+  openSettings: (tab?: import('./Settings').SettingsTab) => void
   isMobile: boolean
 }
 
@@ -14,6 +15,7 @@ export const ShellContext = createContext<Shell>({
   sidebarOpen: true,
   toggleSidebar: () => {},
   openPalette: () => {},
+  openSettings: () => {},
   isMobile: false,
 })
 export const useShell = () => useContext(ShellContext)

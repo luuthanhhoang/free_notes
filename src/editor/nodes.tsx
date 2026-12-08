@@ -146,9 +146,19 @@ export const InkBlock = Node.create({
 
 /* ---------- Liên kết tới trang con / sổ tay con ---------- */
 
-function PageLinkView({ node, selected }: NodeViewProps) {
+function PageLinkView({ node, selected, editor }: NodeViewProps) {
   const id = node.attrs.pageId as string
   const meta = useLiveQuery(() => db.pages.get(id), [id])
+  if (!editor.isEditable) {
+    // Trang chia sẻ công khai: trang con vẫn là riêng tư
+    return (
+      <NodeViewWrapper className="my-0.5" data-page-link="">
+        <span className="flex items-center gap-2 px-1.5 py-1 text-muted-foreground">
+          <PageIcon meta={{ icon: '', kind: 'doc' }} size={17} /> Trang con riêng tư
+        </span>
+      </NodeViewWrapper>
+    )
+  }
   const missing = meta === undefined || meta?.trashed
   return (
     <NodeViewWrapper className="my-0.5" data-page-link="">

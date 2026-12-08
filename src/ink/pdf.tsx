@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { nanoid } from 'nanoid'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
-import { A4, createPage, db, type Sheet } from '../db'
+import { A4, createPage, db, type Sheet } from '@/db'
+import { fetchRemoteFile } from '@/sync/engine'
 
 /* pdf.js chỉ được tải khi người dùng thực sự mở/nhập PDF → trang đầu nhẹ */
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null
@@ -20,13 +21,18 @@ function pdfjs() {
 }
 
 const docs = new Map<string, Promise<PDFDocumentProxy>>()
-export function loadPdf(fileId: string) {
+export function clearPdfCache() {
+  docs.clear()
+}
+/** Mở PDF: lấy trên máy, nếu chưa có (sổ tạo trên thiết bị khác / trang chia sẻ) thì tải từ máy chủ */
+export function loadPdf(fileId: string, ownerId?: string) {
   let p = docs.get(fileId)
   if (!p) {
     p = (async () => {
-      const [lib, rec] = await Promise.all([pdfjs(), db.files.get(fileId)])
-      if (!rec) throw new Error('Không tìm thấy tệp PDF')
-      const data = new Uint8Array(await rec.blob.arrayBuffer())
+      const [lib, rec] = await Promise.all([pdfjs(), db.files.get(fileId).catch(() => undefined)])
+      const blob = rec?.blob ?? (await fetchRemoteFile(fileId, ownerId))
+      if (!blob) throw new Error('Không tìm thấy tệp PDF')
+      const data = new Uint8Array(await blob.arrayBuffer())
       return lib.getDocument({ data }).promise
     })()
     p.catch(() => docs.delete(fileId))
@@ -38,7 +44,7 @@ export function loadPdf(fileId: string) {
 /** Nhập PDF thành sổ tay: mỗi trang PDF là một trang giấy có thể viết lên */
 export async function importPdf(file: File, parentId: string | null = null): Promise<string> {
   const fileId = nanoid(12)
-  await db.files.put({ id: fileId, name: file.name, type: file.type || 'application/pdf', blob: file, createdAt: Date.now() })
+  await db.files.put({ id: fileId, name: file.name, type: file.type || 'application/pdf', size: file.size, blob: file, createdAt: Date.now() })
   try {
     const doc = await loadPdf(fileId)
     const sheets: Sheet[] = []
@@ -63,10 +69,12 @@ export const PdfLayer = memo(function PdfLayer({
   pdfId,
   pageNum,
   displayWidth,
+  ownerId,
 }: {
   pdfId: string
   pageNum: number
   displayWidth: number
+  ownerId?: string
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [visible, setVisible] = useState(false)
@@ -87,7 +95,7 @@ export const PdfLayer = memo(function PdfLayer({
     // Đợi thu phóng dừng hẳn rồi mới vẽ lại ở độ phân giải mới
     const t = setTimeout(async () => {
       try {
-        const doc = await loadPdf(pdfId)
+        const doc = await loadPdf(pdfId, ownerId)
         const page = await doc.getPage(pageNum)
         if (cancelled) return
         const base = page.getViewport({ scale: 1 })

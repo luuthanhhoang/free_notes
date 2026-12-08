@@ -1,19 +1,22 @@
-import { createPage, db } from '@/db'
+import { GUEST_DB, createPage, currentDbName, db } from '@/db'
 import { openPage } from '@/lib/app'
 
-let started = false
+const started = new Set<string>()
 
 /** Lần đầu mở: tạo trang hướng dẫn ngắn để người dùng thấy ngay cách dùng */
 export async function seedIfFirstRun() {
-  if (started) return
-  started = true
+  const name = currentDbName
+  if (started.has(name)) return
+  started.add(name)
+  const key = `fn:seeded:${name}`
   try {
-    if (localStorage.getItem('fn:seeded')) return
-    localStorage.setItem('fn:seeded', '1')
+    if (localStorage.getItem(key) || (name === GUEST_DB && localStorage.getItem('fn:seeded'))) return
+    localStorage.setItem(key, '1')
   } catch {
     return
   }
   if ((await db.pages.count()) > 0) return
+  const guest = name === GUEST_DB
 
   const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
   const welcomeId = await createPage('doc', null, { title: 'Bắt đầu với Mực', icon: '👋' })
@@ -22,7 +25,11 @@ export async function seedIfFirstRun() {
   const doc = {
     type: 'doc',
     content: [
-      p('Mực gộp hai cách ghi chú vào một chỗ: gõ văn bản theo khối và viết tay trên giấy. Mọi thứ lưu ngay trên máy bạn, không cần tài khoản.'),
+      p(
+        guest
+          ? 'Mực gộp hai cách ghi chú vào một chỗ: gõ văn bản theo khối và viết tay trên giấy. Mọi thứ lưu ngay trên máy bạn, không cần tài khoản.'
+          : 'Mực gộp hai cách ghi chú vào một chỗ: gõ văn bản theo khối và viết tay trên giấy. Ghi chú tự đồng bộ trên mọi thiết bị bạn đăng nhập.',
+      ),
       { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Gõ “/” để chèn bất cứ thứ gì' }] },
       {
         type: 'taskList',
@@ -38,13 +45,19 @@ export async function seedIfFirstRun() {
       { type: 'pageLink', attrs: { pageId: nbId } },
       {
         type: 'callout',
-        attrs: { emoji: '💾' },
-        content: [p('Ghi chú chỉ nằm trên trình duyệt này. Vào Cài đặt & sao lưu để tải bản sao lưu về máy định kỳ.')],
+        attrs: { emoji: guest ? '💾' : '🔗' },
+        content: [
+          p(
+            guest
+              ? 'Ghi chú chỉ nằm trên trình duyệt này. Tạo tài khoản miễn phí (góc trên bên trái) để đồng bộ và không lo mất dữ liệu.'
+              : 'Muốn gửi trang cho bạn bè? Bấm Chia sẻ ở góc trên bên phải để tạo đường dẫn công khai, chỉ xem.',
+          ),
+        ],
       },
       { type: 'inkBlock', attrs: { strokes: [], height: 260 } },
       { type: 'paragraph' },
     ],
   }
   await db.contents.update(welcomeId, { doc })
-  if (!location.hash || location.hash === '#/' || location.hash === '#') openPage(welcomeId)
+  if (location.pathname === '/') openPage(welcomeId)
 }

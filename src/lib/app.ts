@@ -1,43 +1,14 @@
-import { useEffect, useState } from 'react'
 import { toast as sonnerToast } from 'sonner'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, restorePage, type PageMeta } from '@/db'
 
-/* ---------- Định tuyến bằng hash (chạy được trên mọi hosting tĩnh) ---------- */
-
-export type Route = { name: 'home' } | { name: 'page'; id: string } | { name: 'trash' }
-
-function parseHash(): Route {
-  const h = location.hash.replace(/^#\/?/, '')
-  if (h.startsWith('p/')) return { name: 'page', id: h.slice(2) }
-  if (h === 'trash') return { name: 'trash' }
-  return { name: 'home' }
-}
-
-export function useRoute(): Route {
-  const [r, setR] = useState(parseHash)
-  useEffect(() => {
-    const on = () => setR(parseHash())
-    window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
-  }, [])
-  return r
-}
-
-export const openPage = (id: string) => {
-  location.hash = `/p/${id}`
-}
-export const goHome = () => {
-  location.hash = '/'
-}
-export const goTrash = () => {
-  location.hash = '/trash'
-}
+export { useRoute, openPage, goHome, goTrash, navigate, shareUrl, type Route } from './router'
+import { openPage } from './router'
 
 /* ---------- Dữ liệu ---------- */
 
 export function usePages(): PageMeta[] | undefined {
-  return useLiveQuery(() => db.pages.toArray(), [])
+  return useLiveQuery(() => db.pages.filter((p) => !p.deleted).toArray(), [])
 }
 
 /* ---------- Văn bản ---------- */

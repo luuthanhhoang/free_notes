@@ -5,12 +5,15 @@ import './index.css'
 import App from './App'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { AuthProvider } from '@/sync/auth'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider>
       <TooltipProvider delayDuration={400}>
-        <App />
+        <AuthProvider>
+          <App />
+        </AuthProvider>
         <Toaster position="bottom-center" offset={96} />
       </TooltipProvider>
     </ThemeProvider>

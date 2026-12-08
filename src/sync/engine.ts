@@ -1,0 +1,366 @@
+import { liveQuery, type Subscription } from 'dexie'
+import type { RealtimeChannel } from '@supabase/supabase-js'
+import { supabase } from '@/lib/supabase'
+import { db, remoteTx, type PageContent, type PageMeta } from '@/db'
+
+/* Bộ máy đồng bộ
+ * - Đẩy: bản ghi có dirty=1 → upsert lên Supabase (máy chủ tự bỏ bản cũ hơn theo `rev`).
+ * - Kéo: lấy bản ghi có server_updated_at > con trỏ, áp dụng nếu mới hơn bản trên máy.
+ * - Kích hoạt: thay đổi cục bộ (debounce), sự kiện thời gian thực, mở lại tab, có mạng trở lại, mỗi phút.
+ */
+
+export type SyncStatus = 'off' | 'idle' | 'syncing' | 'offline' | 'error'
+export interface SyncState {
+  status: SyncStatus
+  pending: number
+  lastSyncedAt: number
+  error: string
+}
+
+let state: SyncState = { status: 'off', pending: 0, lastSyncedAt: 0, error: '' }
+const stateListeners = new Set<() => void>()
+const setState = (patch: Partial<SyncState>) => {
+  state = { ...state, ...patch }
+  stateListeners.forEach((l) => l())
+}
+export const getSyncState = () => state
+export const subscribeSync = (l: () => void) => {
+  stateListeners.add(l)
+  return () => {
+    stateListeners.delete(l)
+  }
+}
+
+/** Báo cho trang đang mở biết nội dung vừa được thiết bị khác cập nhật */
+const remoteListeners = new Set<(ids: Set<string>) => void>()
+export const onRemoteContent = (l: (ids: Set<string>) => void) => {
+  remoteListeners.add(l)
+  return () => {
+    remoteListeners.delete(l)
+  }
+}
+
+let userId: string | null = null
+export const currentUserId = () => userId
+
+let running = false
+let again = false
+let timer: number | undefined
+let retryDelay = 5000
+let channel: RealtimeChannel | null = null
+let interval: number | undefined
+let pendingSub: Subscription | null = null
+let firstSyncResolve: (() => void) | null = null
+export let firstSync: Promise<void> = Promise.resolve()
+
+const onFocus = () => document.visibilityState === 'visible' && scheduleSync(0)
+const onOnline = () => scheduleSync(0)
+const onOffline = () => setState({ status: 'offline' })
+
+export function startSync(uid: string) {
+  if (!supabase) return
+  stopSync()
+  userId = uid
+  firstSync = new Promise((r) => (firstSyncResolve = r))
+  setState({ status: navigator.onLine ? 'idle' : 'offline', error: '', lastSyncedAt: Number(localStorage.getItem(`fn:synced:${uid}`)) || 0 })
+
+  channel = supabase
+    .channel(`pages:${uid}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'pages', filter: `user_id=eq.${uid}` }, () => scheduleSync(400))
+    .subscribe()
+
+  // Đếm thay đổi chờ đồng bộ; có thay đổi mới → hẹn đồng bộ
+  pendingSub = liveQuery(async () => {
+    const [a, b, c] = await Promise.all([
+      db.pages.where('dirty').equals(1).count(),
+      db.contents.where('dirty').equals(1).count(),
+      db.files.where('dirty').equals(1).count(),
+    ])
+    return a + b + c
+  }).subscribe((n) => {
+    setState({ pending: n })
+    if (n > 0) scheduleSync(1500)
+  })
+
+  document.addEventListener('visibilitychange', onFocus)
+  window.addEventListener('online', onOnline)
+  window.addEventListener('offline', onOffline)
+  interval = window.setInterval(() => scheduleSync(0), 60_000)
+  scheduleSync(0)
+}
+
+export function stopSync() {
+  clearTimeout(timer)
+  clearInterval(interval)
+  pendingSub?.unsubscribe()
+  pendingSub = null
+  if (channel) supabase?.removeChannel(channel)
+  channel = null
+  document.removeEventListener('visibilitychange', onFocus)
+  window.removeEventListener('online', onOnline)
+  window.removeEventListener('offline', onOffline)
+  userId = null
+  firstSyncResolve?.()
+  firstSyncResolve = null
+  setState({ status: 'off', pending: 0, error: '' })
+}
+
+export function scheduleSync(delay = 1200) {
+  if (!userId) return
+  clearTimeout(timer)
+  timer = window.setTimeout(() => void syncNow(), delay)
+}
+
+export async function syncNow() {
+  if (!supabase || !userId) return
+  if (!navigator.onLine) {
+    setState({ status: 'offline' })
+    return
+  }
+  if (running) {
+    again = true
+    return
+  }
+  running = true
+  const uid = userId
+  setState({ status: 'syncing' })
+  try {
+    await push(uid)
+    await pull(uid)
+    if (uid !== userId) return
+    const now = Date.now()
+    localStorage.setItem(`fn:synced:${uid}`, String(now))
+    retryDelay = 5000
+    setState({ status: 'idle', lastSyncedAt: now, error: '' })
+    firstSyncResolve?.()
+    firstSyncResolve = null
+  } catch (err) {
+    if (uid !== userId) return
+    const offline = !navigator.onLine
+    setState({ status: offline ? 'offline' : 'error', error: (err as Error)?.message ?? String(err) })
+    // Thử lại với thời gian chờ tăng dần, tối đa 2 phút
+    scheduleSync(retryDelay)
+    retryDelay = Math.min(retryDelay * 2, 120_000)
+    firstSyncResolve?.()
+    firstSyncResolve = null
+  } finally {
+    running = false
+    if (again) {
+      again = false
+      scheduleSync(300)
+    }
+  }
+}
+
+/* ---------- Đẩy lên ---------- */
+
+const pageToRow = (p: PageMeta, uid: string) => ({
+  id: p.id,
+  user_id: uid,
+  parent_id: p.parentId,
+  kind: p.kind,
+  title: p.title ?? '',
+  icon: p.icon ?? '',
+  sort_order: p.order,
+  favorite: !!p.favorite,
+  trashed: !!p.trashed,
+  deleted: !!p.deleted,
+  is_public: !!p.isPublic,
+  created_at: Math.round(p.createdAt),
+  updated_at: Math.round(p.updatedAt),
+  rev: Math.round(p.rev ?? Date.now()),
+})
+
+/** Xác nhận đã đẩy: chỉ xoá cờ dirty nếu bản ghi không bị sửa tiếp trong lúc đẩy */
+async function ack(table: 'pages' | 'contents' | 'files', items: { id: string; rev?: number }[]) {
+  await remoteTx(async () => {
+    const t = db[table]
+    for (const it of items) {
+      const cur = await t.get(it.id)
+      if (cur && cur.rev === it.rev) await t.update(it.id, { dirty: 0 })
+    }
+  })
+}
+
+async function push(uid: string) {
+  const sb = supabase!
+
+  // 1. Trang
+  const pages = await db.pages.where('dirty').equals(1).toArray()
+  for (let i = 0; i < pages.length; i += 200) {
+    const chunk = pages.slice(i, i + 200)
+    const { error } = await sb.from('pages').upsert(chunk.map((p) => pageToRow(p, uid)), { onConflict: 'id' })
+    if (error) throw error
+    // Trang bị xoá vĩnh viễn → dọn nội dung và tệp trên máy chủ
+    const dead = chunk.filter((p) => p.deleted)
+    if (dead.length) {
+      await sb.from('page_contents').delete().in('id', dead.map((p) => p.id))
+      const fileIds = dead.flatMap((p) => p.fileIds ?? [])
+      if (fileIds.length) {
+        await sb.storage.from('files').remove(fileIds.map((f) => `${uid}/${f}`))
+        await sb.from('files').delete().in('id', fileIds)
+      }
+    }
+    await ack('pages', chunk)
+  }
+
+  // 2. Tệp (PDF) — tải lên trước nội dung tham chiếu tới nó
+  const files = await db.files.where('dirty').equals(1).toArray()
+  for (const f of files) {
+    if (!f.blob) {
+      await ack('files', [f])
+      continue
+    }
+    const { error: upErr } = await sb.storage
+      .from('files')
+      .upload(`${uid}/${f.id}`, f.blob, { upsert: true, contentType: f.type || 'application/octet-stream' })
+    if (upErr) throw upErr
+    const { error } = await sb.from('files').upsert(
+      { id: f.id, user_id: uid, name: f.name, type: f.type, size: f.blob.size, created_at: Math.round(f.createdAt), rev: Math.round(f.rev ?? Date.now()) },
+      { onConflict: 'id' },
+    )
+    if (error) throw error
+    await ack('files', [f])
+  }
+
+  // 3. Nội dung — gom theo dung lượng (~1.5 MB mỗi lượt)
+  const contents = await db.contents.where('dirty').equals(1).toArray()
+  let batch: PageContent[] = []
+  let size = 0
+  const flush = async () => {
+    if (!batch.length) return
+    const rows = batch.map((c) => ({ id: c.id, user_id: uid, doc: c.doc ?? null, notebook: c.notebook ?? null, rev: Math.round(c.rev ?? Date.now()) }))
+    const { error } = await sb.from('page_contents').upsert(rows, { onConflict: 'id' })
+    if (error) throw error
+    await ack('contents', batch)
+    batch = []
+    size = 0
+  }
+  for (const c of contents) {
+    const s = JSON.stringify(c.doc ?? c.notebook ?? '').length
+    if (size + s > 1_500_000) await flush()
+    batch.push(c)
+    size += s
+  }
+  await flush()
+}
+
+/* ---------- Kéo về ---------- */
+
+interface PageRow {
+  id: string
+  parent_id: string | null
+  kind: 'doc' | 'notebook'
+  title: string
+  icon: string
+  sort_order: number
+  favorite: boolean
+  trashed: boolean
+  deleted: boolean
+  is_public: boolean
+  created_at: number
+  updated_at: number
+  rev: number
+  server_updated_at: string
+}
+interface ContentRow {
+  id: string
+  doc: PageContent['doc'] | null
+  notebook: PageContent['notebook'] | null
+  rev: number
+  server_updated_at: string
+}
+
+const rowToPage = (r: PageRow): PageMeta => ({
+  id: r.id,
+  parentId: r.parent_id,
+  kind: r.kind,
+  title: r.title,
+  icon: r.icon,
+  order: r.sort_order,
+  favorite: r.favorite ? 1 : 0,
+  trashed: r.trashed ? 1 : 0,
+  deleted: r.deleted ? 1 : 0,
+  isPublic: r.is_public ? 1 : 0,
+  createdAt: Number(r.created_at),
+  updatedAt: Number(r.updated_at),
+  rev: Number(r.rev),
+  dirty: 0,
+})
+
+/** Có nên ghi đè bản trên máy bằng bản từ máy chủ? */
+function newer(local: { dirty?: 0 | 1; rev?: number } | undefined, remoteRev: number) {
+  if (!local) return true
+  const lr = local.rev ?? 0
+  if (local.dirty) return remoteRev > lr // cả hai cùng sửa → bản sửa sau cùng thắng
+  return remoteRev !== lr
+}
+
+async function pullTable<R extends { server_updated_at: string }>(
+  uid: string,
+  table: 'pages' | 'page_contents',
+  pageSize: number,
+  apply: (rows: R[]) => Promise<void>,
+) {
+  const key = `fn:cursor:${uid}:${table}`
+  let cursor = localStorage.getItem(key)
+  // Lùi 10 giây để không bỏ sót giao dịch ghi xong muộn hơn dấu thời gian của nó
+  let since = cursor ? new Date(new Date(cursor).getTime() - 10_000).toISOString() : '1970-01-01T00:00:00Z'
+  for (;;) {
+    const { data, error } = await supabase!
+      .from(table)
+      .select('*')
+      .eq('user_id', uid)
+      .gt('server_updated_at', since)
+      .order('server_updated_at', { ascending: true })
+      .limit(pageSize)
+    if (error) throw error
+    if (!data?.length) break
+    await apply(data as R[])
+    cursor = (data[data.length - 1] as R).server_updated_at
+    if (uid === userId) localStorage.setItem(key, cursor)
+    if (data.length < pageSize) break
+    since = cursor
+  }
+}
+
+async function pull(uid: string) {
+  await pullTable<PageRow>(uid, 'pages', 1000, async (rows) => {
+    await remoteTx(async () => {
+      for (const r of rows) {
+        const local = await db.pages.get(r.id)
+        if (!newer(local, Number(r.rev))) continue
+        await db.pages.put(rowToPage(r))
+        if (r.deleted) await db.contents.delete(r.id)
+      }
+    })
+  })
+
+  const changed = new Set<string>()
+  await pullTable<ContentRow>(uid, 'page_contents', 40, async (rows) => {
+    await remoteTx(async () => {
+      for (const r of rows) {
+        const local = await db.contents.get(r.id)
+        if (!newer(local, Number(r.rev))) continue
+        await db.contents.put({ id: r.id, doc: r.doc ?? undefined, notebook: r.notebook ?? undefined, rev: Number(r.rev), dirty: 0 })
+        if (local) changed.add(r.id)
+      }
+    })
+  })
+  if (changed.size) remoteListeners.forEach((l) => l(changed))
+}
+
+/* ---------- Tải tệp khi cần (vd: PDF mở trên thiết bị khác) ---------- */
+
+export async function fetchRemoteFile(fileId: string, ownerId?: string): Promise<Blob | null> {
+  const owner = ownerId ?? userId
+  if (!supabase || !owner) return null
+  const { data, error } = await supabase.storage.from('files').download(`${owner}/${fileId}`)
+  if (error || !data) return null
+  if (owner === userId) {
+    await remoteTx(async () => {
+      await db.files.put({ id: fileId, name: '', type: data.type, size: data.size, blob: data, createdAt: Date.now(), dirty: 0, rev: 0 })
+    })
+  }
+  return data
+}

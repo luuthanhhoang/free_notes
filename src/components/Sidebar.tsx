@@ -1,38 +1,38 @@
 import { memo, useMemo, useState, type DragEvent } from 'react'
-import { useTheme } from '@/lib/theme'
 import {
   ChevronRight,
   ChevronsLeft,
+  ChevronsUpDown,
+  Cloud,
+  HardDrive,
+  LogIn,
+  Palette,
+  UserPlus,
+  UserRound,
   Copy,
-  Download,
   FilePlus2,
   FileUp,
-  Monitor,
-  Moon,
   MoreHorizontal,
   NotebookPen,
   Plus,
   Search,
   Settings2,
   Star,
-  Sun,
   Trash2,
-  Upload,
 } from 'lucide-react'
-import { collectDescendants, createPage, db, duplicatePage, exportBackup, importBackup, trashPage, type PageMeta } from '@/db'
+import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageMeta } from '@/db'
 import { importPdf } from '@/ink/pdf'
-import { goTrash, modKey, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
+import { goHome, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
+import { cloudEnabled } from '@/lib/supabase'
+import { useAuth } from '@/sync/auth'
+import { Avatar } from './Avatar'
+import { SyncBadge } from './Settings'
 import { cn } from '@/lib/utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Kbd } from '@/components/ui/kbd'
@@ -60,7 +60,7 @@ export async function newPdf(parentId: string | null = null) {
 
 export function Sidebar({ route }: { route: Route }) {
   const pages = usePages()
-  const { toggleSidebar, openPalette } = useShell()
+  const { toggleSidebar, openPalette, openSettings } = useShell()
   const activeId = route.name === 'page' ? route.id : null
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => readLocal('fn:expanded', {}))
@@ -109,14 +109,11 @@ export function Sidebar({ route }: { route: Route }) {
 
   return (
     <aside className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground" aria-label="Thanh bên">
-      <div className="flex h-12 shrink-0 items-center gap-2 px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Logo />
-          <span className="font-heading text-[1.05rem] font-semibold tracking-tight text-foreground">Mực</span>
-        </div>
+      <div className="flex h-12 shrink-0 items-center gap-1 px-2">
+        <AccountMenu />
         <button
           onClick={toggleSidebar}
-          className="grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+          className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
           aria-label="Thu gọn thanh bên"
           title={`Thu gọn (${modKey}\\)`}
         >
@@ -181,7 +178,16 @@ export function Sidebar({ route }: { route: Route }) {
         <SideButton onClick={goTrash} active={route.name === 'trash'} icon={<Trash2 className="size-4" />}>
           Thùng rác
         </SideButton>
-        <SettingsMenu />
+        <div className="flex items-center">
+          <div className="min-w-0 flex-1">
+            <SideButton onClick={() => openSettings('sync')} icon={<Settings2 className="size-4" />}>
+              Cài đặt
+            </SideButton>
+          </div>
+          <button onClick={() => openSettings('sync')} className="shrink-0 rounded-md px-2 py-1.5 hover:bg-sidebar-accent" aria-label="Trạng thái đồng bộ">
+            <SyncBadge compact />
+          </button>
+        </div>
       </div>
     </aside>
   )
@@ -406,7 +412,7 @@ function RowMenu({ meta }: { meta: PageMeta }) {
           variant="destructive"
           onSelect={async () => {
             await trashPage(meta.id)
-            if (location.hash.includes(meta.id)) location.hash = '/'
+            if (location.pathname.includes(meta.id)) goHome()
             toast(`Đã chuyển “${pageTitle(meta)}” vào thùng rác.`, { label: 'Hoàn tác', run: () => restoreAndOpen(meta.id) })
           }}
         >
@@ -417,50 +423,67 @@ function RowMenu({ meta }: { meta: PageMeta }) {
   )
 }
 
-function SettingsMenu() {
-  const { theme, setTheme } = useTheme()
+function AccountMenu() {
+  const { user, profile } = useAuth()
+  const { openSettings } = useShell()
+  const name = user ? profile?.display_name || user.email || '' : 'Mực'
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-sm text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-foreground">
-          <Settings2 className="size-4 text-muted-foreground" />
-          Cài đặt & sao lưu
+        <button className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left transition-colors hover:bg-sidebar-accent">
+          {user ? <Avatar name={name} url={profile?.avatar_url} size={24} /> : <Logo />}
+          <span className="min-w-0 flex-1">
+            <span className={cn('block truncate text-sm font-semibold text-foreground', !user && 'font-heading text-[1.05rem] tracking-tight')}>{name}</span>
+            {!user && cloudEnabled && <span className="-mt-0.5 block truncate text-[11px] text-muted-foreground">Chế độ khách · chưa đồng bộ</span>}
+          </span>
+          <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-60">
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>
-            {theme === 'dark' ? <Moon /> : theme === 'light' ? <Sun /> : <Monitor />} Giao diện
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
-              <DropdownMenuRadioItem value="light">Sáng</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="dark">Tối</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="system">Theo hệ thống</DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => exportBackup().then(() => toast('Đã tải bản sao lưu về máy.'))}>
-          <Download /> Tải bản sao lưu
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={async () => {
-            const f = await pickFile('application/json,.json')
-            if (!f) return
-            try {
-              const n = await importBackup(f)
-              toast(`Đã khôi phục ${n} trang.`)
-            } catch (err) {
-              toast(err instanceof Error ? err.message : 'Không đọc được bản sao lưu.')
-            }
-          }}
-        >
-          <Upload /> Khôi phục từ bản sao lưu
-        </DropdownMenuItem>
-        <p className="px-2 pt-2 pb-1.5 text-xs leading-relaxed text-muted-foreground">
-          Mọi ghi chú nằm trên máy này, không gửi lên máy chủ nào. Hãy tải bản sao lưu định kỳ.
-        </p>
+      <DropdownMenuContent align="start" className="w-64">
+        {user ? (
+          <>
+            <div className="flex items-center gap-2.5 px-2 py-2">
+              <Avatar name={name} url={profile?.avatar_url} size={32} />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{profile?.display_name || 'Chưa đặt tên'}</p>
+                <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+              </div>
+            </div>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => openSettings('account')}>
+              <UserRound /> Tài khoản
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openSettings('sync')}>
+              <Cloud /> Đồng bộ & dữ liệu
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openSettings('appearance')}>
+              <Palette /> Giao diện
+            </DropdownMenuItem>
+          </>
+        ) : (
+          <>
+            {cloudEnabled && (
+              <>
+                <div className="px-2 py-2 text-xs leading-relaxed text-muted-foreground">
+                  Ghi chú đang chỉ lưu trên trình duyệt này. Đăng nhập để đồng bộ trên mọi thiết bị.
+                </div>
+                <DropdownMenuItem onSelect={() => navigate('/signup')}>
+                  <UserPlus /> Tạo tài khoản miễn phí
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => navigate('/login')}>
+                  <LogIn /> Đăng nhập
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            <DropdownMenuItem onSelect={() => openSettings('sync')}>
+              <HardDrive /> Sao lưu dữ liệu
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openSettings('appearance')}>
+              <Palette /> Giao diện
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

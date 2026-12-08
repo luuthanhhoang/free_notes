@@ -1,18 +1,33 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import Dexie from 'dexie'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from '@/db'
-import { goHome, readLocal, useRoute, writeLocal } from '@/lib/app'
+import { GUEST_DB, copyAllFrom, db, openStandalone } from '@/db'
+import { goHome, readLocal, toast, useRoute, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Sidebar } from '@/components/Sidebar'
 import { Home } from '@/components/Home'
 import { Trash } from '@/components/Trash'
 import { CommandPalette } from '@/components/CommandPalette'
+import { SettingsDialog, type SettingsTab } from '@/components/Settings'
 import { ShellContext } from '@/components/shell'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { firstSync, useAuth } from '@/sync/auth'
 import { seedIfFirstRun } from '@/seed'
 
-// Tách gói: trình soạn thảo và sổ tay chỉ tải khi cần
+// Tách gói: chỉ tải khi cần
 const DocView = lazy(() => import('@/editor/DocView').then((m) => ({ default: m.DocView })))
 const NotebookView = lazy(() => import('@/components/Notebook').then((m) => ({ default: m.NotebookView })))
+const AuthPage = lazy(() => import('@/components/auth/AuthPage').then((m) => ({ default: m.AuthPage })))
+const PublicPage = lazy(() => import('@/components/PublicPage').then((m) => ({ default: m.PublicPage })))
 
 function useIsMobile() {
   const q = '(max-width: 767px)'
@@ -28,10 +43,36 @@ function useIsMobile() {
 
 export default function App() {
   const route = useRoute()
+  const { dbName } = useAuth()
+
+  // Trang đăng nhập và trang chia sẻ công khai: toàn màn hình, không có thanh bên
+  if (route.name === 'login' || route.name === 'signup' || route.name === 'forgot' || route.name === 'reset') {
+    return (
+      <Suspense fallback={null}>
+        <AuthPage mode={route.name} />
+      </Suspense>
+    )
+  }
+  if (route.name === 'share') {
+    return (
+      <Suspense fallback={null}>
+        <PublicPage id={route.id} />
+      </Suspense>
+    )
+  }
+  // Đổi tài khoản → dựng lại toàn bộ không gian làm việc trên kho dữ liệu mới
+  return <Workspace key={dbName} />
+}
+
+function Workspace() {
+  const route = useRoute()
+  const { user } = useAuth()
   const isMobile = useIsMobile()
   const [desktopOpen, setDesktopOpen] = useState(() => readLocal('fn:shell', { sidebar: true }).sidebar)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [settings, setSettings] = useState<{ open: boolean; tab: SettingsTab }>({ open: false, tab: 'account' })
+  const [guestOffer, setGuestOffer] = useState(0)
   const sidebarOpen = isMobile ? mobileOpen : desktopOpen
 
   const toggleSidebar = useCallback(() => {
@@ -43,11 +84,26 @@ export default function App() {
       })
   }, [isMobile])
 
+  // Trang chào mừng: khách → ngay; tài khoản → sau lần đồng bộ đầu (tránh tạo trùng trên nhiều máy)
   useEffect(() => {
-    seedIfFirstRun()
-  }, [])
+    let alive = true
+    ;(async () => {
+      if (user) {
+        await firstSync
+        if (!alive) return
+        const guest = openStandalone(GUEST_DB)
+        const n = await guest.pages.filter((p) => !p.deleted).count().catch(() => 0)
+        guest.close()
+        const dismissed = localStorage.getItem(`fn:guest-offer:${user.id}`)
+        if (n > 0 && !dismissed) setGuestOffer(n)
+        else seedIfFirstRun()
+      } else seedIfFirstRun()
+    })()
+    return () => {
+      alive = false
+    }
+  }, [user])
 
-  // Đóng ngăn kéo trên điện thoại khi chuyển trang
   useEffect(() => setMobileOpen(false), [route])
 
   useEffect(() => {
@@ -59,6 +115,9 @@ export default function App() {
       } else if (mod && e.key === '\\') {
         e.preventDefault()
         toggleSidebar()
+      } else if (mod && e.key === ',') {
+        e.preventDefault()
+        setSettings((s) => ({ ...s, open: true }))
       }
     }
     window.addEventListener('keydown', onKey)
@@ -66,20 +125,41 @@ export default function App() {
   }, [toggleSidebar])
 
   const pageId = route.name === 'page' ? route.id : null
-  const meta = useLiveQuery(() => (pageId ? db.pages.get(pageId) : undefined), [pageId])
+  const meta = useLiveQuery(async () => (pageId ? ((await db.pages.get(pageId)) ?? null) : undefined), [pageId])
 
   let view: React.ReactNode
   if (route.name === 'trash') view = <Trash />
   else if (route.name === 'page') {
     if (meta === undefined) view = null
-    else if (!meta || meta.trashed) view = <Missing />
+    else if (!meta || meta.trashed || meta.deleted) view = <Missing />
     else view = meta.kind === 'notebook' ? <NotebookView meta={meta} /> : <DocView meta={meta} />
   } else view = <Home />
 
+  const acceptGuest = async () => {
+    const g = openStandalone(GUEST_DB)
+    try {
+      const n = await copyAllFrom(g)
+      g.close()
+      await Dexie.delete(GUEST_DB)
+      toast(`Đã đưa ${n} trang vào tài khoản. Chúng sẽ có mặt trên mọi thiết bị của bạn.`)
+    } catch {
+      g.close()
+      toast('Không chép được ghi chú. Bạn có thể thử lại trong Cài đặt.')
+    }
+    setGuestOffer(0)
+  }
+
   return (
-    <ShellContext.Provider value={{ sidebarOpen, toggleSidebar, openPalette: () => setPaletteOpen(true), isMobile }}>
+    <ShellContext.Provider
+      value={{
+        sidebarOpen,
+        toggleSidebar,
+        openPalette: () => setPaletteOpen(true),
+        openSettings: (tab = 'account') => setSettings({ open: true, tab }),
+        isMobile,
+      }}
+    >
       <div className="flex h-dvh overflow-hidden">
-        {/* Máy tính: thanh bên co giãn mượt; điện thoại: ngăn kéo phủ lên */}
         {isMobile ? (
           <>
             <div
@@ -114,6 +194,35 @@ export default function App() {
         </main>
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <SettingsDialog
+        open={settings.open}
+        tab={settings.tab}
+        onOpenChange={(open) => setSettings((s) => ({ ...s, open }))}
+        onTab={(tab) => setSettings({ open: true, tab })}
+      />
+
+      <AlertDialog open={guestOffer > 0}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Đưa {guestOffer} trang trên máy này vào tài khoản?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Đây là các ghi chú bạn tạo trước khi đăng nhập. Đưa vào tài khoản để chúng được đồng bộ và có mặt trên mọi thiết bị.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => {
+                if (user) localStorage.setItem(`fn:guest-offer:${user.id}`, '1')
+                setGuestOffer(0)
+                seedIfFirstRun()
+              }}
+            >
+              Để sau
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={acceptGuest}>Đưa vào tài khoản</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </ShellContext.Provider>
   )
 }
