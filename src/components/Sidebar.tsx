@@ -1,0 +1,467 @@
+import { memo, useMemo, useState, type DragEvent } from 'react'
+import { useTheme } from '@/lib/theme'
+import {
+  ChevronRight,
+  ChevronsLeft,
+  Copy,
+  Download,
+  FilePlus2,
+  FileUp,
+  Monitor,
+  Moon,
+  MoreHorizontal,
+  NotebookPen,
+  Plus,
+  Search,
+  Settings2,
+  Star,
+  Sun,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import { collectDescendants, createPage, db, duplicatePage, exportBackup, importBackup, trashPage, type PageMeta } from '@/db'
+import { importPdf } from '@/ink/pdf'
+import { goTrash, modKey, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
+import { cn } from '@/lib/utils'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Kbd } from '@/components/ui/kbd'
+import { PageIcon, useShell } from './shell'
+
+type DropZone = 'before' | 'inside' | 'after'
+
+export async function newPage(kind: 'doc' | 'notebook', parentId: string | null = null) {
+  const id = await createPage(kind, parentId)
+  openPage(id)
+  return id
+}
+
+export async function newPdf(parentId: string | null = null) {
+  const f = await pickFile('application/pdf')
+  if (!f) return
+  toast(`Đang nhập “${f.name}”…`)
+  try {
+    const id = await importPdf(f, parentId)
+    openPage(id)
+  } catch {
+    toast('Không mở được tệp PDF này. Tệp có thể bị hỏng hoặc có mật khẩu.')
+  }
+}
+
+export function Sidebar({ route }: { route: Route }) {
+  const pages = usePages()
+  const { toggleSidebar, openPalette } = useShell()
+  const activeId = route.name === 'page' ? route.id : null
+
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => readLocal('fn:expanded', {}))
+  const toggle = (id: string, open?: boolean) =>
+    setExpanded((e) => {
+      const n = { ...e, [id]: open ?? !e[id] }
+      writeLocal('fn:expanded', n)
+      return n
+    })
+
+  const { children, favorites } = useMemo(() => {
+    const live = (pages ?? []).filter((p) => !p.trashed)
+    const children = new Map<string | null, PageMeta[]>()
+    for (const p of live) {
+      const k = p.parentId ?? null
+      const arr = children.get(k) ?? []
+      arr.push(p)
+      children.set(k, arr)
+    }
+    for (const arr of children.values()) arr.sort((a, b) => a.order - b.order)
+    const favorites = live.filter((p) => p.favorite).sort((a, b) => a.title.localeCompare(b.title, 'vi'))
+    return { children, favorites }
+  }, [pages])
+
+  /* ---------- Kéo thả ---------- */
+  const [drag, setDrag] = useState<{ id: string; over?: string; zone?: DropZone } | null>(null)
+
+  const onDrop = async (targetId: string, zone: DropZone) => {
+    const dragged = drag?.id
+    setDrag(null)
+    if (!dragged || !pages || dragged === targetId) return
+    if (collectDescendants(dragged, pages).includes(targetId)) return // không thả vào chính con của nó
+    const target = pages.find((p) => p.id === targetId)
+    if (!target) return
+    if (zone === 'inside') {
+      await db.pages.update(dragged, { parentId: targetId, order: Date.now() })
+      toggle(targetId, true)
+      return
+    }
+    const sibs = (children.get(target.parentId ?? null) ?? []).filter((p) => p.id !== dragged)
+    const i = sibs.findIndex((p) => p.id === targetId)
+    const neighbor = zone === 'before' ? sibs[i - 1] : sibs[i + 1]
+    const order = neighbor ? (neighbor.order + target.order) / 2 : target.order + (zone === 'before' ? -1000 : 1000)
+    await db.pages.update(dragged, { parentId: target.parentId ?? null, order })
+  }
+
+  return (
+    <aside className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground" aria-label="Thanh bên">
+      <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Logo />
+          <span className="font-heading text-[1.05rem] font-semibold tracking-tight text-foreground">Mực</span>
+        </div>
+        <button
+          onClick={toggleSidebar}
+          className="grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+          aria-label="Thu gọn thanh bên"
+          title={`Thu gọn (${modKey}\\)`}
+        >
+          <ChevronsLeft className="size-4" />
+        </button>
+      </div>
+
+      <div className="space-y-0.5 px-2 pb-2">
+        <SideButton onClick={openPalette} icon={<Search className="size-4" />}>
+          Tìm kiếm
+          <Kbd className="ml-auto">{modKey} K</Kbd>
+        </SideButton>
+        <SideButton onClick={() => newPage('doc')} icon={<FilePlus2 className="size-4" />}>
+          Trang mới
+        </SideButton>
+        <SideButton onClick={() => newPage('notebook')} icon={<NotebookPen className="size-4" />}>
+          Sổ viết tay mới
+        </SideButton>
+        <SideButton onClick={() => newPdf()} icon={<FileUp className="size-4" />}>
+          Nhập PDF để chú thích
+        </SideButton>
+      </div>
+
+      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4" onDragEnd={() => setDrag(null)}>
+        {favorites.length > 0 && (
+          <Section title="Yêu thích">
+            {favorites.map((p) => (
+              <Row key={'f' + p.id} meta={p} depth={0} active={p.id === activeId} hasChildren={false} expanded={false} />
+            ))}
+          </Section>
+        )}
+        <Section
+          title="Trang của tôi"
+          action={
+            <button
+              onClick={() => newPage('doc')}
+              className="grid size-5 place-items-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-foreground"
+              aria-label="Thêm trang"
+            >
+              <Plus className="size-3.5" />
+            </button>
+          }
+        >
+          {pages && !children.get(null)?.length && (
+            <p className="px-2 py-1.5 text-sm text-muted-foreground">Chưa có trang nào. Tạo trang đầu tiên ở trên.</p>
+          )}
+          <Tree
+            parentId={null}
+            depth={0}
+            byParent={children}
+            expanded={expanded}
+            toggle={toggle}
+            activeId={activeId}
+            drag={drag}
+            setDrag={setDrag}
+            onDrop={onDrop}
+          />
+        </Section>
+      </div>
+
+      <div className="shrink-0 space-y-0.5 border-t border-sidebar-border px-2 py-2">
+        <SideButton onClick={goTrash} active={route.name === 'trash'} icon={<Trash2 className="size-4" />}>
+          Thùng rác
+        </SideButton>
+        <SettingsMenu />
+      </div>
+    </aside>
+  )
+}
+
+function Logo() {
+  return (
+    <svg viewBox="0 0 32 32" className="size-6 shrink-0" aria-hidden>
+      <rect width="32" height="32" rx="8" className="fill-ink" />
+      <path d="M9 22.5c3-1 5-5 7-9 1.5-3 3.5-4.5 5.5-4 1.5.5 1.5 2.5 0 4.5-2 3-5.5 5.5-8.5 7" fill="none" stroke="white" strokeWidth="2.6" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function SideButton({ children, icon, onClick, active }: { children: React.ReactNode; icon: React.ReactNode; onClick: () => void; active?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-sm text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-foreground',
+        active && 'bg-sidebar-accent text-foreground',
+      )}
+    >
+      <span className="text-muted-foreground">{icon}</span>
+      {children}
+    </button>
+  )
+}
+
+function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="group/section mt-3">
+      <div className="flex h-7 items-center justify-between px-2 text-xs font-medium text-muted-foreground">
+        {title}
+        {action}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+interface TreeProps {
+  parentId: string | null
+  depth: number
+  byParent: Map<string | null, PageMeta[]>
+  expanded: Record<string, boolean>
+  toggle: (id: string, open?: boolean) => void
+  activeId: string | null
+  drag: { id: string; over?: string; zone?: DropZone } | null
+  setDrag: (d: { id: string; over?: string; zone?: DropZone } | null) => void
+  onDrop: (id: string, zone: DropZone) => void
+}
+
+function Tree(props: TreeProps) {
+  const { parentId, depth, byParent, expanded, toggle, activeId, drag, setDrag, onDrop } = props
+  const list = byParent.get(parentId) ?? []
+  return (
+    <div role={depth === 0 ? 'tree' : 'group'}>
+      {list.map((p) => {
+        const kids = byParent.get(p.id)
+        const open = !!expanded[p.id]
+        return (
+          <div key={p.id} role="treeitem" aria-expanded={kids?.length ? open : undefined}>
+            <Row
+              meta={p}
+              depth={depth}
+              active={p.id === activeId}
+              hasChildren={!!kids?.length}
+              expanded={open}
+              onToggle={() => toggle(p.id)}
+              onAddChild={async () => {
+                toggle(p.id, true)
+                await newPage('doc', p.id)
+              }}
+              dropZone={drag?.over === p.id && drag.id !== p.id ? drag.zone : undefined}
+              dragging={drag?.id === p.id}
+              onDragStart={() => setDrag({ id: p.id })}
+              onDragOver={(zone) => drag && (drag.over !== p.id || drag.zone !== zone) && setDrag({ ...drag, over: p.id, zone })}
+              onDrop={(zone) => onDrop(p.id, zone)}
+            />
+            {open && kids?.length ? <Tree {...props} parentId={p.id} depth={depth + 1} /> : null}
+            {open && !kids?.length && (
+              <div className="py-1 text-xs text-muted-foreground/70" style={{ paddingLeft: 30 + (depth + 1) * 14 }}>
+                Không có trang con
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+const Row = memo(function Row({
+  meta,
+  depth,
+  active,
+  hasChildren,
+  expanded,
+  onToggle,
+  onAddChild,
+  dropZone,
+  dragging,
+  onDragStart,
+  onDragOver,
+  onDrop,
+}: {
+  meta: PageMeta
+  depth: number
+  active: boolean
+  hasChildren: boolean
+  expanded: boolean
+  onToggle?: () => void
+  onAddChild?: () => void
+  dropZone?: DropZone
+  dragging?: boolean
+  onDragStart?: () => void
+  onDragOver?: (z: DropZone) => void
+  onDrop?: (z: DropZone) => void
+}) {
+  const zoneOf = (e: DragEvent<HTMLDivElement>): DropZone => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const y = (e.clientY - r.top) / r.height
+    return y < 0.28 ? 'before' : y > 0.72 ? 'after' : 'inside'
+  }
+  return (
+    <div
+      draggable={!!onDragStart}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('text/plain', meta.id)
+        onDragStart?.()
+      }}
+      onDragOver={(e) => {
+        if (!onDragOver) return
+        e.preventDefault()
+        onDragOver(zoneOf(e))
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        onDrop?.(zoneOf(e))
+      }}
+      onClick={() => openPage(meta.id)}
+      className={cn(
+        'group/row relative flex h-8 cursor-pointer items-center gap-1 rounded-md pr-1 text-sm transition-colors select-none',
+        active ? 'bg-sidebar-accent font-medium text-foreground' : 'text-sidebar-foreground/85 hover:bg-sidebar-accent/70',
+        dragging && 'opacity-40',
+        dropZone === 'inside' && 'bg-ink-soft ring-1 ring-ink/40',
+      )}
+      style={{ paddingLeft: 4 + depth * 14 }}
+    >
+      {dropZone === 'before' && <span className="absolute inset-x-1 -top-px h-0.5 rounded bg-ink" />}
+      {dropZone === 'after' && <span className="absolute inset-x-1 -bottom-px h-0.5 rounded bg-ink" />}
+      <button
+        onClick={(e) => {
+          e.stopPropagation()
+          onToggle?.()
+        }}
+        className={cn(
+          'grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-foreground/10',
+          !onToggle && 'invisible',
+        )}
+        aria-label={expanded ? 'Thu gọn' : 'Mở rộng'}
+        tabIndex={-1}
+      >
+        <ChevronRight className={cn('size-3.5 transition-transform duration-150', expanded && 'rotate-90', !hasChildren && 'opacity-40')} />
+      </button>
+      <PageIcon meta={meta} size={15} />
+      <span className="ml-1 min-w-0 flex-1 truncate">{pageTitle(meta)}</span>
+      <div className="flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
+        <RowMenu meta={meta} />
+        {onAddChild && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              onAddChild()
+            }}
+            className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+            aria-label="Thêm trang con"
+            title="Thêm trang con"
+          >
+            <Plus className="size-3.5" />
+          </button>
+        )}
+      </div>
+    </div>
+  )
+})
+
+function RowMenu({ meta }: { meta: PageMeta }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          onClick={(e) => e.stopPropagation()}
+          className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+          aria-label="Thao tác với trang"
+        >
+          <MoreHorizontal className="size-3.5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-52" onClick={(e) => e.stopPropagation()}>
+        <DropdownMenuItem onSelect={() => db.pages.update(meta.id, { favorite: meta.favorite ? 0 : 1 })}>
+          <Star /> {meta.favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => newPage('doc', meta.id)}>
+          <FilePlus2 /> Thêm trang con
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => newPage('notebook', meta.id)}>
+          <NotebookPen /> Thêm sổ viết tay con
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={async () => {
+            const id = await duplicatePage(meta.id)
+            if (id) openPage(id)
+          }}
+        >
+          <Copy /> Nhân bản
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="destructive"
+          onSelect={async () => {
+            await trashPage(meta.id)
+            if (location.hash.includes(meta.id)) location.hash = '/'
+            toast(`Đã chuyển “${pageTitle(meta)}” vào thùng rác.`, { label: 'Hoàn tác', run: () => restoreAndOpen(meta.id) })
+          }}
+        >
+          <Trash2 /> Chuyển vào thùng rác
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function SettingsMenu() {
+  const { theme, setTheme } = useTheme()
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-sm text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-foreground">
+          <Settings2 className="size-4 text-muted-foreground" />
+          Cài đặt & sao lưu
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="w-60">
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            {theme === 'dark' ? <Moon /> : theme === 'light' ? <Sun /> : <Monitor />} Giao diện
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+              <DropdownMenuRadioItem value="light">Sáng</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="dark">Tối</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="system">Theo hệ thống</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => exportBackup().then(() => toast('Đã tải bản sao lưu về máy.'))}>
+          <Download /> Tải bản sao lưu
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={async () => {
+            const f = await pickFile('application/json,.json')
+            if (!f) return
+            try {
+              const n = await importBackup(f)
+              toast(`Đã khôi phục ${n} trang.`)
+            } catch (err) {
+              toast(err instanceof Error ? err.message : 'Không đọc được bản sao lưu.')
+            }
+          }}
+        >
+          <Upload /> Khôi phục từ bản sao lưu
+        </DropdownMenuItem>
+        <p className="px-2 pt-2 pb-1.5 text-xs leading-relaxed text-muted-foreground">
+          Mọi ghi chú nằm trên máy này, không gửi lên máy chủ nào. Hãy tải bản sao lưu định kỳ.
+        </p>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

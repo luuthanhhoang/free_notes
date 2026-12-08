@@ -1,0 +1,12 @@
+{
+  "name": "Mực — sổ ghi chú",
+  "short_name": "Mực",
+  "description": "Viết tay, chú thích PDF và soạn văn bản theo khối trong cùng một nơi.",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fcfcfd",
+  "theme_color": "#5b3fc4",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

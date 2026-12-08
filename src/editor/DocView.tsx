@@ -1,0 +1,420 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { Placeholder } from '@tiptap/extensions'
+import Highlight from '@tiptap/extension-highlight'
+import Image from '@tiptap/extension-image'
+import { Bold, Code, Highlighter, Italic, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
+import { db, type PageMeta } from '@/db'
+import { cn } from '@/lib/utils'
+import { Callout, InkBlock, PageLink } from './nodes'
+import { filterSlash, imageToDataUrl, type SlashItem } from './commands'
+import { Topbar } from '@/components/Topbar'
+import { EmojiPicker } from '@/components/EmojiPicker'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+
+export function DocView({ meta }: { meta: PageMeta }) {
+  const [content, setContent] = useState<JSONContent | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    setContent(null)
+    db.contents.get(meta.id).then((c) => alive && setContent(c?.doc ?? { type: 'doc', content: [{ type: 'paragraph' }] }))
+    return () => {
+      alive = false
+    }
+  }, [meta.id])
+
+  return (
+    <div className="flex h-full min-w-0 flex-col">
+      <Topbar meta={meta} />
+      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto" id="doc-scroll">
+        <article className="mx-auto w-full max-w-[46rem] px-6 pt-10 pb-[40vh] sm:px-12 lg:pt-20">
+          <DocHeader meta={meta} />
+          {content ? (
+            <DocEditor key={meta.id} pageId={meta.id} initial={content} />
+          ) : (
+            <div className="space-y-3 pt-2" aria-hidden>
+              <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
+              <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
+            </div>
+          )}
+        </article>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- Đầu trang: biểu tượng + tiêu đề ---------- */
+
+function DocHeader({ meta }: { meta: PageMeta }) {
+  const [title, setTitle] = useState(meta.title)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const timer = useRef<number | undefined>(undefined)
+
+  useEffect(() => setTitle(meta.title), [meta.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = '0px'
+    el.style.height = el.scrollHeight + 'px'
+  }, [title])
+
+  // Trang mới, chưa có tiêu đề → con trỏ vào ô tiêu đề
+  useEffect(() => {
+    if (!meta.title && Date.now() - meta.createdAt < 3000) ref.current?.focus()
+  }, [meta.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const save = (v: string) => {
+    setTitle(v)
+    clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => db.pages.update(meta.id, { title: v, updatedAt: Date.now() }), 250)
+  }
+
+  const focusEditor = () => {
+    const pm = document.querySelector<HTMLElement>('.ProseMirror.doc-prose')
+    pm?.focus()
+  }
+
+  return (
+    <header className="group/header mb-4">
+      <div className="mb-2 flex h-8 items-end">
+        <Popover>
+          <PopoverTrigger asChild>
+            {meta.icon ? (
+              <button className="-ml-1 rounded-lg p-1 text-[3.25rem] leading-none transition-colors hover:bg-accent" aria-label="Đổi biểu tượng">
+                {meta.icon}
+              </button>
+            ) : (
+              <button className="-ml-2 flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground opacity-0 transition-opacity hover:bg-accent group-hover/header:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
+                <SmilePlus className="size-4" /> Thêm biểu tượng
+              </button>
+            )}
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-auto p-0">
+            <EmojiPicker value={meta.icon} onChange={(icon) => db.pages.update(meta.id, { icon })} />
+          </PopoverContent>
+        </Popover>
+      </div>
+      {meta.icon && <div className="h-6" />}
+      <textarea
+        ref={ref}
+        rows={1}
+        value={title}
+        onChange={(e) => save(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            focusEditor()
+          }
+        }}
+        placeholder="Trang chưa đặt tên"
+        aria-label="Tiêu đề trang"
+        className="w-full resize-none overflow-hidden bg-transparent font-heading text-[2.5rem] leading-[1.15] font-semibold tracking-[-0.01em] text-balance outline-none placeholder:text-foreground/20"
+      />
+    </header>
+  )
+}
+
+/* ---------- Trình soạn thảo ---------- */
+
+type SlashState = { query: string; from: number; to: number; x: number; y: number; index: number }
+
+function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }) {
+  const [slash, setSlash] = useState<SlashState | null>(null)
+  const slashRef = useRef<SlashState | null>(null)
+  slashRef.current = slash
+  const dismissedAt = useRef<number | null>(null)
+  const saveTimer = useRef<number | undefined>(undefined)
+  const editorRef = useRef<Editor | null>(null)
+
+  const runItem = useCallback(
+    (item: SlashItem) => {
+      const s = slashRef.current
+      const ed = editorRef.current
+      if (!s || !ed) return
+      setSlash(null)
+      item.run(ed, { from: s.from, to: s.to }, { pageId })
+    },
+    [pageId],
+  )
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3] },
+        link: { openOnClick: false, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } },
+      }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Highlight.configure({ multicolor: false }),
+      Image.configure({ allowBase64: true }),
+      Placeholder.configure({
+        includeChildren: false,
+        placeholder: ({ node, editor: ed }) => {
+          if (node.type.name === 'heading') return 'Tiêu đề'
+          if (ed.isEmpty) return 'Bắt đầu viết, hoặc gõ “/” để chèn khung vẽ tay, danh sách, PDF…'
+          return 'Gõ “/” để chèn khối'
+        },
+      }),
+      InkBlock,
+      PageLink,
+      Callout,
+    ],
+    content: initial,
+    editorProps: {
+      attributes: { class: 'doc-prose outline-none', spellcheck: 'false' },
+      handleKeyDown: (_view, event) => {
+        const s = slashRef.current
+        if (!s) return false
+        const items = filterSlash(s.query)
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          if (!items.length) return false
+          const d = event.key === 'ArrowDown' ? 1 : -1
+          setSlash({ ...s, index: (s.index + d + items.length) % items.length })
+          return true
+        }
+        if (event.key === 'Enter' || event.key === 'Tab') {
+          if (!items.length) return false
+          runItem(items[Math.min(s.index, items.length - 1)])
+          return true
+        }
+        if (event.key === 'Escape') {
+          dismissedAt.current = s.from
+          setSlash(null)
+          return true
+        }
+        return false
+      },
+      handlePaste: (_view, event) => {
+        const file = Array.from(event.clipboardData?.files ?? []).find((f) => f.type.startsWith('image/'))
+        if (!file) return false
+        imageToDataUrl(file).then((src) => editorRef.current?.chain().focus().setImage({ src }).run())
+        return true
+      },
+      handleDrop: (_view, event, _slice, moved) => {
+        if (moved) return false
+        const file = Array.from(event.dataTransfer?.files ?? []).find((f) => f.type.startsWith('image/'))
+        if (!file) return false
+        event.preventDefault()
+        imageToDataUrl(file).then((src) => editorRef.current?.chain().focus().setImage({ src }).run())
+        return true
+      },
+    },
+    onTransaction: ({ editor: ed }) => {
+      const next = computeSlash(ed, dismissedAt.current)
+      setSlash((prev) => (next ? { ...next, index: prev && prev.query === next.query ? prev.index : 0 } : null))
+    },
+    onUpdate: ({ editor: ed }) => {
+      clearTimeout(saveTimer.current)
+      saveTimer.current = window.setTimeout(() => {
+        db.contents.update(pageId, { doc: ed.getJSON() })
+        db.pages.update(pageId, { updatedAt: Date.now() })
+      }, 450)
+    },
+  })
+  editorRef.current = editor
+
+  // Lưu ngay khi rời trang/đóng tab
+  useEffect(() => {
+    const flush = () => {
+      if (saveTimer.current === undefined || !editor || editor.isDestroyed) return
+      clearTimeout(saveTimer.current)
+      saveTimer.current = undefined
+      db.contents.update(pageId, { doc: editor.getJSON() })
+    }
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      flush()
+    }
+  }, [editor, pageId])
+
+  return (
+    <>
+      <EditorContent editor={editor} />
+      {editor && <BubbleToolbar editor={editor} />}
+      {slash && <SlashMenu state={slash} onPick={runItem} onHover={(index) => setSlash({ ...slash, index })} />}
+    </>
+  )
+}
+
+function computeSlash(editor: Editor, dismissedAt: number | null): Omit<SlashState, 'index'> | null {
+  const { selection } = editor.state
+  if (!selection.empty || !editor.isFocused) return null
+  const $from = selection.$from
+  if ($from.parent.type.name === 'codeBlock') return null
+  const text = $from.parent.textBetween(0, $from.parentOffset, undefined, '￼')
+  const m = /(?:^|\s)\/([\p{L}\p{N}]{0,24})$/u.exec(text)
+  if (!m) return null
+  const query = m[1]
+  const from = $from.pos - query.length - 1
+  if (dismissedAt === from) return null
+  const c = editor.view.coordsAtPos($from.pos)
+  return { query, from, to: $from.pos, x: c.left, y: c.bottom }
+}
+
+/* ---------- Menu “/” ---------- */
+
+function SlashMenu({ state, onPick, onHover }: { state: SlashState; onPick: (i: SlashItem) => void; onHover: (i: number) => void }) {
+  const items = filterSlash(state.query)
+  const listRef = useRef<HTMLDivElement>(null)
+  const H = 340
+  const below = state.y + H + 12 < window.innerHeight
+  const left = Math.max(8, Math.min(state.x - 8, window.innerWidth - 300))
+
+  useEffect(() => {
+    listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [state.index])
+
+  let lastGroup = ''
+  return createPortal(
+    <div
+      role="listbox"
+      aria-label="Chèn khối"
+      className="fixed z-50 w-72 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl animate-in fade-in zoom-in-95 duration-100"
+      style={below ? { left, top: state.y + 6 } : { left, bottom: window.innerHeight - state.y + 28 }}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      <div ref={listRef} className="thin-scroll overflow-y-auto p-1" style={{ maxHeight: H }}>
+        {items.length === 0 && <p className="px-3 py-6 text-center text-sm text-muted-foreground">Không có khối nào khớp “{state.query}”.</p>}
+        {items.map((item, i) => {
+          const header = item.group !== lastGroup ? item.group : null
+          lastGroup = item.group
+          const active = i === state.index
+          return (
+            <div key={item.id}>
+              {header && <div className="px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">{header}</div>}
+              <button
+                role="option"
+                aria-selected={active}
+                data-active={active}
+                onMouseMove={() => !active && onHover(i)}
+                onClick={() => onPick(item)}
+                className={cn('flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left', active && 'bg-accent')}
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-md border bg-card text-foreground/80">
+                  <item.Icon className="size-[18px]" strokeWidth={1.7} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium">{item.title}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{item.hint}</span>
+                </span>
+              </button>
+            </div>
+          )
+        })}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/* ---------- Thanh định dạng khi bôi đen ---------- */
+
+function BubbleToolbar({ editor }: { editor: Editor }) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  const [, tick] = useState(0)
+  const [linkMode, setLinkMode] = useState(false)
+  const [url, setUrl] = useState('')
+
+  useEffect(() => {
+    const update = () => {
+      const { state, view } = editor
+      const sel = state.selection
+      const isNodeSel = (sel as { node?: unknown }).node !== undefined
+      if (sel.empty || isNodeSel || !editor.isFocused || editor.isActive('codeBlock')) {
+        if (!linkMode) setPos(null)
+        return
+      }
+      const a = view.coordsAtPos(sel.from)
+      const b = view.coordsAtPos(sel.to)
+      setPos({ x: (a.left + b.right) / 2, y: Math.min(a.top, b.top) })
+      tick((t) => t + 1)
+    }
+    editor.on('selectionUpdate', update)
+    editor.on('transaction', update)
+    editor.on('blur', update)
+    const scroller = document.getElementById('doc-scroll')
+    scroller?.addEventListener('scroll', update, { passive: true })
+    return () => {
+      editor.off('selectionUpdate', update)
+      editor.off('transaction', update)
+      editor.off('blur', update)
+      scroller?.removeEventListener('scroll', update)
+    }
+  }, [editor, linkMode])
+
+  if (!pos) return null
+
+  const btn = (active: boolean, label: string, onClick: () => void, Icon: typeof Bold) => (
+    <button
+      key={label}
+      aria-label={label}
+      title={label}
+      aria-pressed={active}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      className={cn('grid size-8 place-items-center rounded-md transition-colors hover:bg-accent', active ? 'text-ink' : 'text-foreground/80')}
+    >
+      <Icon className="size-4" strokeWidth={2} />
+    </button>
+  )
+
+  const applyLink = () => {
+    const v = url.trim()
+    if (v) editor.chain().focus().extendMarkRange('link').setLink({ href: /^[a-z]+:/i.test(v) ? v : `https://${v}` }).run()
+    else editor.chain().focus().extendMarkRange('link').unsetLink().run()
+    setLinkMode(false)
+  }
+
+  return createPortal(
+    <div
+      className="fixed z-50 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg animate-in fade-in zoom-in-95 duration-100"
+      style={{ left: Math.max(150, Math.min(pos.x, window.innerWidth - 150)), top: Math.max(8, pos.y - 8) }}
+    >
+      {linkMode ? (
+        <form
+          className="flex items-center gap-1"
+          onSubmit={(e) => {
+            e.preventDefault()
+            applyLink()
+          }}
+        >
+          <input
+            autoFocus
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setLinkMode(false)}
+            placeholder="Dán đường dẫn…"
+            className="h-8 w-56 rounded-md bg-transparent px-2 text-sm outline-none"
+          />
+          <button type="submit" className="h-7 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground">
+            Gắn
+          </button>
+          <button type="button" onClick={() => setLinkMode(false)} className="grid size-7 place-items-center rounded-md hover:bg-accent" aria-label="Huỷ">
+            <X className="size-4" />
+          </button>
+        </form>
+      ) : (
+        <>
+          {btn(editor.isActive('bold'), 'Đậm (⌘B)', () => editor.chain().focus().toggleBold().run(), Bold)}
+          {btn(editor.isActive('italic'), 'Nghiêng (⌘I)', () => editor.chain().focus().toggleItalic().run(), Italic)}
+          {btn(editor.isActive('underline'), 'Gạch chân (⌘U)', () => editor.chain().focus().toggleUnderline().run(), Underline)}
+          {btn(editor.isActive('strike'), 'Gạch ngang', () => editor.chain().focus().toggleStrike().run(), Strikethrough)}
+          <span className="mx-0.5 h-5 w-px bg-border" />
+          {btn(editor.isActive('highlight'), 'Tô sáng', () => editor.chain().focus().toggleHighlight().run(), Highlighter)}
+          {btn(editor.isActive('code'), 'Mã', () => editor.chain().focus().toggleCode().run(), Code)}
+          {btn(editor.isActive('link'), 'Gắn liên kết', () => {
+            setUrl(editor.getAttributes('link').href ?? '')
+            setLinkMode(true)
+          }, Link2)}
+        </>
+      )}
+    </div>,
+    document.body,
+  )
+}

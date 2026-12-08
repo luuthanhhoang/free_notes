@@ -1,0 +1,121 @@
+import { Fragment, useMemo, type ReactNode } from 'react'
+import { ChevronRight, Copy, MoreHorizontal, PanelLeft, Star, Trash2 } from 'lucide-react'
+import { db, duplicatePage, trashPage, type PageMeta } from '@/db'
+import { goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages } from '@/lib/app'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { PageIcon, useShell } from './shell'
+
+export function SidebarToggle() {
+  const { sidebarOpen, toggleSidebar, isMobile } = useShell()
+  if (sidebarOpen && !isMobile) return null
+  return (
+    <Button variant="ghost" size="icon-sm" onClick={toggleSidebar} aria-label="Mở thanh bên">
+      <PanelLeft />
+    </Button>
+  )
+}
+
+export function Topbar({ meta, right }: { meta: PageMeta; right?: ReactNode }) {
+  const pages = usePages()
+
+  const crumbs = useMemo(() => {
+    if (!pages) return [meta]
+    const byId = new Map(pages.map((p) => [p.id, p]))
+    const out: PageMeta[] = []
+    let cur: PageMeta | undefined = byId.get(meta.id) ?? meta
+    let guard = 0
+    while (cur && guard++ < 20) {
+      out.unshift(cur)
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined
+    }
+    return out
+  }, [pages, meta])
+
+  const shown = crumbs.length > 3 ? [crumbs[0], null, ...crumbs.slice(-2)] : crumbs
+
+  const onTrash = async () => {
+    await trashPage(meta.id)
+    goHome()
+    toast(`Đã chuyển “${pageTitle(meta)}” vào thùng rác.`, { label: 'Hoàn tác', run: () => restoreAndOpen(meta.id) })
+  }
+
+  return (
+    <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-transparent bg-background/80 px-3 backdrop-blur-md">
+      <SidebarToggle />
+      <nav aria-label="Vị trí trang" className="flex min-w-0 flex-1 items-center gap-0.5 text-sm">
+        {shown.map((c, i) => (
+          <Fragment key={c ? c.id : 'ellipsis'}>
+            {i > 0 && <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/60', 'hidden sm:block')} />}
+            {c ? (
+              <button
+                onClick={() => openPage(c.id)}
+                className={cn(
+                  'flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-accent',
+                  c.id === meta.id ? 'text-foreground' : 'hidden text-muted-foreground sm:flex',
+                )}
+              >
+                <PageIcon meta={c} size={14} />
+                <span className="truncate max-w-48">{pageTitle(c)}</span>
+              </button>
+            ) : (
+              <span className="hidden px-1 text-muted-foreground sm:inline">…</span>
+            )}
+          </Fragment>
+        ))}
+      </nav>
+
+      <div className="flex shrink-0 items-center gap-1">
+        {right}
+        <span className="hidden px-2 text-xs text-muted-foreground lg:inline">Sửa {relativeTime(meta.updatedAt)}</span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-pressed={!!meta.favorite}
+              aria-label={meta.favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
+              onClick={() => db.pages.update(meta.id, { favorite: meta.favorite ? 0 : 1 })}
+            >
+              <Star className={cn(meta.favorite && 'fill-amber-400 text-amber-400')} />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{meta.favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}</TooltipContent>
+        </Tooltip>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="Thêm thao tác">
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+              Tạo {new Date(meta.createdAt).toLocaleDateString('vi-VN')}
+            </DropdownMenuLabel>
+            <DropdownMenuItem
+              onSelect={async () => {
+                const id = await duplicatePage(meta.id)
+                if (id) openPage(id)
+              }}
+            >
+              <Copy /> Nhân bản
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={onTrash}>
+              <Trash2 /> Chuyển vào thùng rác
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </header>
+  )
+}

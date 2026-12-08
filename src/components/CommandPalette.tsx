@@ -1,0 +1,136 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { JSONContent } from '@tiptap/react'
+import { FilePlus2, FileUp, Moon, NotebookPen, Sun, Trash2 } from 'lucide-react'
+import { useTheme } from '@/lib/theme'
+import { db } from '@/db'
+import { goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+} from '@/components/ui/command'
+import { PageIcon } from './shell'
+import { newPage, newPdf } from './Sidebar'
+
+function plainText(node?: JSONContent): string {
+  if (!node) return ''
+  if (node.text) return node.text
+  return (node.content ?? []).map(plainText).join(' ')
+}
+
+/** Tìm theo tiêu đề và cả nội dung, không phân biệt dấu */
+export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const pages = usePages()
+  const [texts, setTexts] = useState<Map<string, string>>(new Map())
+  const [query, setQuery] = useState('')
+  const { resolvedTheme, setTheme } = useTheme()
+
+  useEffect(() => {
+    if (!open) return
+    setQuery('')
+    db.contents.toArray().then((all) => {
+      const m = new Map<string, string>()
+      for (const c of all) if (c.doc) m.set(c.id, normalize(plainText(c.doc)).slice(0, 20000))
+      setTexts(m)
+    })
+  }, [open])
+
+  const list = useMemo(
+    () => (pages ?? []).filter((p) => !p.trashed).sort((a, b) => b.updatedAt - a.updatedAt),
+    [pages],
+  )
+
+  const q = normalize(query)
+  const matches = useMemo(() => {
+    if (!q) return list.slice(0, 8)
+    return list
+      .map((p) => ({ p, score: normalize(pageTitle(p)).includes(q) ? 2 : texts.get(p.id)?.includes(q) ? 1 : 0 }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 50)
+      .map((x) => x.p)
+  }, [list, texts, q])
+
+  const cmd = (keywords: string) => !q || keywords.includes(q)
+
+  const snippet = (id: string) => {
+    const q = normalize(query)
+    const t = texts.get(id)
+    if (!q || !t) return null
+    const i = t.indexOf(q)
+    if (i < 0) return null
+    return (i > 30 ? '…' : '') + t.slice(Math.max(0, i - 30), i + q.length + 50) + '…'
+  }
+
+  const run = (fn: () => void) => {
+    onOpenChange(false)
+    fn()
+  }
+
+  return (
+    <CommandDialog open={open} onOpenChange={onOpenChange} title="Tìm kiếm" description="Tìm trang hoặc chạy lệnh" className="sm:max-w-xl">
+      <Command shouldFilter={false}>
+        <CommandInput value={query} onValueChange={setQuery} placeholder="Tìm trang, nội dung hoặc lệnh…" />
+        <CommandList className="thin-scroll max-h-[min(60vh,26rem)]">
+          <CommandEmpty>Không tìm thấy “{query}”.</CommandEmpty>
+          {matches.length > 0 && (
+          <CommandGroup heading={query ? 'Trang' : 'Gần đây'}>
+            {matches.map((p) => {
+              const sn = snippet(p.id)
+              return (
+                <CommandItem
+                  key={p.id}
+                  value={p.id}
+                  onSelect={() => run(() => openPage(p.id))}
+                  className="py-2"
+                >
+                  <PageIcon meta={p} size={16} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate">{pageTitle(p)}</div>
+                    {sn && <div className="truncate text-xs text-muted-foreground">{sn}</div>}
+                  </div>
+                  <CommandShortcut className="tracking-normal">{relativeTime(p.updatedAt)}</CommandShortcut>
+                </CommandItem>
+              )
+            })}
+          </CommandGroup>
+          )}
+          {['tao trang moi new page', 'tao so viet tay moi notebook', 'nhap pdf chu thich import', 'doi giao dien sang toi dark light theme', 'thung rac trash'].some(cmd) && (
+          <CommandGroup heading="Lệnh">
+            {cmd('tao trang moi new page') && (
+              <CommandItem value="new-doc" onSelect={() => run(() => newPage('doc'))}>
+                <FilePlus2 /> Tạo trang mới
+              </CommandItem>
+            )}
+            {cmd('tao so viet tay moi notebook') && (
+              <CommandItem value="new-notebook" onSelect={() => run(() => newPage('notebook'))}>
+                <NotebookPen /> Tạo sổ viết tay mới
+              </CommandItem>
+            )}
+            {cmd('nhap pdf chu thich import') && (
+              <CommandItem value="import-pdf" onSelect={() => run(() => newPdf())}>
+                <FileUp /> Nhập PDF để chú thích
+              </CommandItem>
+            )}
+            {cmd('doi giao dien sang toi dark light theme') && (
+              <CommandItem value="toggle-theme" onSelect={() => run(() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark'))}>
+                {resolvedTheme === 'dark' ? <Sun /> : <Moon />} Chuyển giao diện {resolvedTheme === 'dark' ? 'sáng' : 'tối'}
+              </CommandItem>
+            )}
+            {cmd('thung rac trash') && (
+              <CommandItem value="trash" onSelect={() => run(goTrash)}>
+                <Trash2 /> Mở thùng rác
+              </CommandItem>
+            )}
+          </CommandGroup>
+          )}
+        </CommandList>
+      </Command>
+    </CommandDialog>
+  )
+}

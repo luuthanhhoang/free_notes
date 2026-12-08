@@ -1,0 +1,110 @@
+import type { Editor, Range } from '@tiptap/react'
+import {
+  CheckSquare,
+  Code2,
+  Heading1,
+  Heading2,
+  Heading3,
+  ImagePlus,
+  Lightbulb,
+  List,
+  ListOrdered,
+  Minus,
+  NotebookPen,
+  FilePlus2,
+  PenLine,
+  Quote,
+  Type,
+  FileUp,
+  type LucideIcon,
+} from 'lucide-react'
+import { createPage } from '@/db'
+import { importPdf } from '@/ink/pdf'
+import { normalize, pickFile, toast } from '@/lib/app'
+
+export interface SlashItem {
+  id: string
+  title: string
+  hint: string
+  group: 'Cơ bản' | 'Viết tay & tệp' | 'Trang'
+  keywords: string
+  Icon: LucideIcon
+  run: (editor: Editor, range: Range, ctx: { pageId: string }) => unknown
+}
+
+/** Thu nhỏ ảnh trước khi lưu → trang vẫn nhẹ, mở nhanh */
+export async function imageToDataUrl(file: File, max = 1800): Promise<string> {
+  const bmp = await createImageBitmap(file)
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(bmp.width * k)
+  c.height = Math.round(bmp.height * k)
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+  bmp.close()
+  const type = file.type === 'image/png' ? 'image/png' : 'image/webp'
+  return c.toDataURL(type, 0.86)
+}
+
+export const SLASH_ITEMS: SlashItem[] = [
+  { id: 'p', title: 'Văn bản', hint: 'Đoạn văn thường', group: 'Cơ bản', keywords: 'text doan van paragraph', Icon: Type,
+    run: (e, r) => e.chain().focus().deleteRange(r).setParagraph().run() },
+  { id: 'h1', title: 'Tiêu đề lớn', hint: 'Gõ nhanh: #', group: 'Cơ bản', keywords: 'h1 heading tieu de', Icon: Heading1,
+    run: (e, r) => e.chain().focus().deleteRange(r).setNode('heading', { level: 1 }).run() },
+  { id: 'h2', title: 'Tiêu đề vừa', hint: 'Gõ nhanh: ##', group: 'Cơ bản', keywords: 'h2 heading tieu de', Icon: Heading2,
+    run: (e, r) => e.chain().focus().deleteRange(r).setNode('heading', { level: 2 }).run() },
+  { id: 'h3', title: 'Tiêu đề nhỏ', hint: 'Gõ nhanh: ###', group: 'Cơ bản', keywords: 'h3 heading tieu de', Icon: Heading3,
+    run: (e, r) => e.chain().focus().deleteRange(r).setNode('heading', { level: 3 }).run() },
+  { id: 'todo', title: 'Việc cần làm', hint: 'Gõ nhanh: [ ]', group: 'Cơ bản', keywords: 'todo task checkbox viec can lam', Icon: CheckSquare,
+    run: (e, r) => e.chain().focus().deleteRange(r).toggleTaskList().run() },
+  { id: 'ul', title: 'Danh sách', hint: 'Gõ nhanh: -', group: 'Cơ bản', keywords: 'bullet list danh sach gach dau dong', Icon: List,
+    run: (e, r) => e.chain().focus().deleteRange(r).toggleBulletList().run() },
+  { id: 'ol', title: 'Danh sách đánh số', hint: 'Gõ nhanh: 1.', group: 'Cơ bản', keywords: 'number ordered list danh so', Icon: ListOrdered,
+    run: (e, r) => e.chain().focus().deleteRange(r).toggleOrderedList().run() },
+  { id: 'quote', title: 'Trích dẫn', hint: 'Gõ nhanh: >', group: 'Cơ bản', keywords: 'quote trich dan', Icon: Quote,
+    run: (e, r) => e.chain().focus().deleteRange(r).toggleBlockquote().run() },
+  { id: 'callout', title: 'Khung ghi chú', hint: 'Làm nổi bật một ý', group: 'Cơ bản', keywords: 'callout ghi chu noi bat luu y', Icon: Lightbulb,
+    run: (e, r) => e.chain().focus().deleteRange(r).wrapIn('callout').run() },
+  { id: 'code', title: 'Đoạn mã', hint: 'Gõ nhanh: ```', group: 'Cơ bản', keywords: 'code ma lap trinh', Icon: Code2,
+    run: (e, r) => e.chain().focus().deleteRange(r).toggleCodeBlock().run() },
+  { id: 'hr', title: 'Đường kẻ', hint: 'Gõ nhanh: ---', group: 'Cơ bản', keywords: 'divider hr duong ke phan cach', Icon: Minus,
+    run: (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run() },
+
+  { id: 'ink', title: 'Khung vẽ tay', hint: 'Viết, vẽ sơ đồ ngay trong trang', group: 'Viết tay & tệp', keywords: 've tay draw ink but sketch hinh ve', Icon: PenLine,
+    run: (e, r) => e.chain().focus().deleteRange(r).insertContent([{ type: 'inkBlock' }, { type: 'paragraph' }]).run() },
+  { id: 'image', title: 'Hình ảnh', hint: 'Tải ảnh từ máy', group: 'Viết tay & tệp', keywords: 'image anh hinh photo', Icon: ImagePlus,
+    run: async (e, r) => {
+      e.chain().focus().deleteRange(r).run()
+      const f = await pickFile('image/*')
+      if (!f) return
+      e.chain().focus().setImage({ src: await imageToDataUrl(f) }).run()
+    } },
+  { id: 'pdf', title: 'PDF để chú thích', hint: 'Nhập PDF thành sổ con', group: 'Viết tay & tệp', keywords: 'pdf tai lieu chu thich annotate', Icon: FileUp,
+    run: async (e, r, { pageId }) => {
+      e.chain().focus().deleteRange(r).run()
+      const f = await pickFile('application/pdf')
+      if (!f) return
+      try {
+        const id = await importPdf(f, pageId)
+        e.chain().focus().insertContent({ type: 'pageLink', attrs: { pageId: id } }).run()
+      } catch {
+        toast('Không mở được tệp PDF này. Hãy thử tệp khác.')
+      }
+    } },
+
+  { id: 'subpage', title: 'Trang con', hint: 'Trang văn bản lồng bên trong', group: 'Trang', keywords: 'page trang con subpage', Icon: FilePlus2,
+    run: async (e, r, { pageId }) => {
+      const id = await createPage('doc', pageId)
+      e.chain().focus().deleteRange(r).insertContent({ type: 'pageLink', attrs: { pageId: id } }).run()
+    } },
+  { id: 'subnotebook', title: 'Sổ viết tay con', hint: 'Sổ nhiều trang giấy để viết tay', group: 'Trang', keywords: 'notebook so tay viet tay goodnotes', Icon: NotebookPen,
+    run: async (e, r, { pageId }) => {
+      const id = await createPage('notebook', pageId)
+      e.chain().focus().deleteRange(r).insertContent({ type: 'pageLink', attrs: { pageId: id } }).run()
+    } },
+]
+
+export function filterSlash(query: string) {
+  const q = normalize(query)
+  if (!q) return SLASH_ITEMS
+  return SLASH_ITEMS.filter((i) => normalize(i.title).includes(q) || i.keywords.includes(q))
+}
