@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, FilePlus2, Hand, Minus, Plus, Trash2 } from 'lucide-react'
-import { db, newSheet, type NotebookData, type PageMeta, type Paper, type Stroke } from '@/db'
+import { Check, ChevronDown, FileDown, FilePlus2, GalleryVerticalEnd, Hand, Loader2, Minus, Plus, Trash2 } from 'lucide-react'
+import { nanoid } from 'nanoid'
+import { db, newSheet, type NotebookData, type PageMeta, type Paper, type Sheet, type Stroke } from '@/db'
 import { InkSurface } from '@/ink/InkSurface'
 import { PdfLayer } from '@/ink/pdf'
 import { PAPERS } from '@/ink/render'
+import { PagesPanel } from '@/ink/PagesPanel'
 import { ToolDock, useInkTools } from '@/ink/tools'
-import { toast } from '@/lib/app'
+import { pageTitle, readLocal, toast, writeLocal } from '@/lib/app'
 import { onRemoteContent } from '@/sync/engine'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -13,6 +15,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -139,10 +143,30 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
     [commit],
   )
 
-  const addSheetAfter = (index: number) =>
+  /** Chèn trang mới; mặc định dùng cùng mẫu giấy với trang đứng trước */
+  const addSheetAfter = (index: number, paper?: Paper) =>
     commit((cur) => {
       const sheets = cur.sheets.slice()
-      sheets.splice(index + 1, 0, newSheet())
+      const prev = cur.sheets[index]
+      const inherit = prev && !prev.pdfPage ? prev.paper : undefined
+      sheets.splice(index + 1, 0, newSheet(paper ?? inherit))
+      return { ...cur, sheets }
+    })
+
+  const duplicateSheet = (index: number) =>
+    commit((cur) => {
+      const src = cur.sheets[index]
+      const copy: Sheet = { ...src, id: nanoid(10), strokes: src.strokes.map((st) => ({ ...st, id: nanoid(10) })) }
+      const sheets = cur.sheets.slice()
+      sheets.splice(index + 1, 0, copy)
+      return { ...cur, sheets }
+    })
+
+  const moveSheet = (from: number, to: number) =>
+    commit((cur) => {
+      const sheets = cur.sheets.slice()
+      const [it] = sheets.splice(from, 1)
+      sheets.splice(to, 0, it)
       return { ...cur, sheets }
     })
 
@@ -151,7 +175,64 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
     toast('Đã xoá trang.', { label: 'Hoàn tác', run: undo })
   }
 
-  const setPaper = (paper: Paper) => commit((cur) => ({ ...cur, paper }))
+  /** Đổi mẫu giấy cho cả sổ (bỏ lựa chọn riêng của từng trang) */
+  const setPaper = (paper: Paper) =>
+    commit((cur) => ({ ...cur, paper, sheets: cur.sheets.map((s) => (s.paper && !s.pdfPage ? { ...s, paper: undefined } : s)) }))
+
+  /* ---------- Danh sách trang & trang hiện tại ---------- */
+  // Màn hình hẹp: bảng trang đè lên nội dung nên luôn đóng khi mở sổ
+  const [pagesOpen, setPagesOpen] = useState(
+    () => window.innerWidth >= 768 && readLocal('fn:pages-panel', { open: window.innerWidth >= 1100 }).open,
+  )
+  const togglePages = () =>
+    setPagesOpen((o) => {
+      writeLocal('fn:pages-panel', { open: !o })
+      return !o
+    })
+  const [current, setCurrent] = useState(0)
+  const scrollRaf = useRef(0)
+  const onDeskScroll = () => {
+    if (scrollRaf.current) return
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = 0
+      const el = deskRef.current
+      if (!el) return
+      const mid = el.scrollTop + el.clientHeight * 0.4
+      const secs = el.querySelectorAll<HTMLElement>('[data-sheet]')
+      let idx = 0
+      for (let i = 0; i < secs.length; i++) {
+        if (secs[i].offsetTop <= mid) idx = i
+        else break
+      }
+      setCurrent(idx)
+    })
+  }
+  const jumpTo = (i: number) => {
+    const el = deskRef.current?.querySelector<HTMLElement>(`[data-sheet="${i}"]`)
+    el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    if (window.innerWidth < 768) setPagesOpen(false)
+  }
+
+  /* ---------- Xuất PDF ---------- */
+  const [exporting, setExporting] = useState(false)
+  const exportPdf = async () => {
+    flush()
+    const data = nbRef.current
+    if (!data || exporting) return
+    setExporting(true)
+    try {
+      const { exportNotebookPdf, downloadBlob } = await import('@/ink/exportPdf')
+      const blob = await exportNotebookPdf(data, pageTitle(meta))
+      const name = (pageTitle(meta).replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'So tay') + '.pdf'
+      downloadBlob(blob, name)
+      toast(`Đã xuất “${name}”.`)
+    } catch (err) {
+      console.error(err)
+      toast('Không xuất được PDF. Thử lại sau nhé.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   /* ---------- Thu phóng ---------- */
   const deskRef = useRef<HTMLDivElement>(null)
@@ -244,6 +325,7 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         if (k === 'p') updateTools((s) => ({ ...s, tool: 'pen' }))
         else if (k === 'h') updateTools((s) => ({ ...s, tool: 'highlighter' }))
         else if (k === 'e') updateTools((s) => ({ ...s, tool: 'eraser' }))
+        else if (k === 'l') updateTools((s) => ({ ...s, tool: 'lasso' }))
       }
     }
     window.addEventListener('keydown', onKey)
@@ -268,6 +350,21 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         right={
           nb && (
             <>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-pressed={pagesOpen}
+                    aria-label="Danh sách trang"
+                    className={cn(pagesOpen && 'bg-accent text-foreground')}
+                    onClick={togglePages}
+                  >
+                    <GalleryVerticalEnd />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Danh sách trang</TooltipContent>
+              </Tooltip>
               {!nb.pdfId && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -275,7 +372,8 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                       Giấy {paperLabel?.toLowerCase()} <ChevronDown className="opacity-60" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Mẫu giấy cho cả sổ</DropdownMenuLabel>
                     {PAPERS.map((p) => (
                       <DropdownMenuItem key={p.id} onSelect={() => setPaper(p.id)}>
                         <PaperSwatch paper={p.id} />
@@ -292,7 +390,7 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                 </Button>
                 <button
                   onClick={() => zoomTo(1)}
-                  className="h-7 min-w-12 rounded-md px-1 text-xs tabular-nums text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="h-7 min-w-12 rounded-md px-1 text-xs tabular-nums max-sm:hidden text-muted-foreground hover:bg-muted hover:text-foreground"
                   title="Về 100%"
                 >
                   {Math.round(zoom * 100)}%
@@ -320,16 +418,41 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                     : 'Đang tắt: ngón tay cũng vẽ được. Bật khi dùng Apple Pencil hoặc S Pen.'}
                 </TooltipContent>
               </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label="Xuất PDF" onClick={exportPdf} disabled={exporting}>
+                    {exporting ? <Loader2 className="animate-spin" /> : <FileDown />}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Xuất PDF kèm nét viết</TooltipContent>
+              </Tooltip>
             </>
           )
         }
       />
 
-      <div ref={deskRef} className="thin-scroll relative min-h-0 flex-1 overflow-auto overscroll-contain">
+      <div className="relative flex min-h-0 flex-1">
+      {nb && pagesOpen && (
+        <>
+          <div className="absolute inset-0 z-20 bg-black/20 md:hidden" onClick={togglePages} aria-hidden />
+          <PagesPanel
+            nb={nb}
+            current={current}
+            onJump={jumpTo}
+            onMove={moveSheet}
+            onInsertAfter={(i) => addSheetAfter(i)}
+            onDuplicate={duplicateSheet}
+            onRemove={(i) => removeSheet(nb.sheets[i].id)}
+            onClose={togglePages}
+          />
+        </>
+      )}
+      <div className="relative min-w-0 flex-1">
+      <div ref={deskRef} onScroll={onDeskScroll} className="thin-scroll absolute inset-0 overflow-auto overscroll-contain">
         {nb ? (
           <div className="mx-auto flex flex-col items-center gap-2 px-6 pt-6 pb-36" style={{ width: displayW + 48 }}>
             {nb.sheets.map((s, i) => (
-              <section key={s.id} aria-label={`Trang ${i + 1}`} className="group/sheet flex w-full flex-col items-center">
+              <section key={s.id} data-sheet={i} aria-label={`Trang ${i + 1}`} className="group/sheet flex w-full scroll-mt-4 flex-col items-center">
                 <div className="overflow-hidden rounded-[3px] shadow-sheet" style={{ width: displayW }}>
                   <InkSurface
                     width={s.width}
@@ -352,9 +475,31 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                     {i + 1} / {nb.sheets.length}
                   </span>
                   <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/sheet:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
-                    <Button variant="ghost" size="xs" onClick={() => addSheetAfter(i)}>
-                      <FilePlus2 /> Chèn trang sau
-                    </Button>
+                    <div className="flex items-center">
+                      <Button variant="ghost" size="xs" className="rounded-r-none" onClick={() => addSheetAfter(i)}>
+                        <FilePlus2 /> Chèn trang sau
+                      </Button>
+                      {!nb.pdfId && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon-xs" className="rounded-l-none" aria-label="Chèn trang với mẫu giấy khác">
+                              <ChevronDown />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-52">
+                            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Chèn trang giấy…</DropdownMenuLabel>
+                            {PAPERS.map((p) => (
+                              <DropdownMenuItem key={p.id} onSelect={() => addSheetAfter(i, p.id)}>
+                                <PaperSwatch paper={p.id} />
+                                {p.label}
+                              </DropdownMenuItem>
+                            ))}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onSelect={() => duplicateSheet(i)}>Nhân bản trang này</DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </div>
                     {nb.sheets.length > 1 && (
                       <Button variant="ghost" size="icon-xs" onClick={() => removeSheet(s.id)} aria-label={`Xoá trang ${i + 1}`}>
                         <Trash2 />
@@ -388,6 +533,8 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
           />
         </div>
       </div>
+      </div>
+      </div>
     </div>
   )
 }
@@ -400,6 +547,10 @@ function PaperSwatch({ paper }: { paper: Paper }) {
         ? 'linear-gradient(#c9d3e6 1px, transparent 1px) 0 0/6px 6px, linear-gradient(90deg, #c9d3e6 1px, #fff 1px) 0 0/6px 6px'
         : paper === 'dotted'
           ? 'radial-gradient(#9aa1b1 0.9px, #fff 1px) 0 0/6px 6px'
-          : '#fff'
+          : paper === 'cornell'
+            ? 'linear-gradient(#9eabc4 1px, transparent 1px) 0 3px/100% 14px no-repeat, linear-gradient(90deg, transparent 5px, #9eabc4 5px 6px, transparent 6px) 0 4px/100% 10px no-repeat, linear-gradient(#9eabc4 1px, transparent 1px) 0 15px/100% 6px no-repeat, #fff'
+            : paper === 'weekly'
+              ? 'linear-gradient(90deg, transparent 9px, #9eabc4 9px 10px, transparent 10px), linear-gradient(transparent 6px, #9eabc4 6px 7px, transparent 7px, transparent 12px, #9eabc4 12px 13px, transparent 13px), #fff'
+              : '#fff'
   return <span className="size-5 rounded-sm border border-black/10" style={{ background: bg }} />
 }

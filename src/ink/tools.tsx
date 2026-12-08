@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { Eraser, Highlighter, PenLine, Redo2, Undo2 } from 'lucide-react'
+import { Eraser, Highlighter, Lasso, PenLine, Redo2, Undo2 } from 'lucide-react'
 import type { InkSettings, ToolId } from './InkSurface'
 import { readLocal, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
@@ -59,6 +59,7 @@ const TOOL_META: { id: ToolId; label: string; key: string; Icon: typeof PenLine 
   { id: 'pen', label: 'Bút mực', key: 'P', Icon: PenLine },
   { id: 'highlighter', label: 'Bút dạ quang', key: 'H', Icon: Highlighter },
   { id: 'eraser', label: 'Tẩy', key: 'E', Icon: Eraser },
+  { id: 'lasso', label: 'Chọn vùng (lasso)', key: 'L', Icon: Lasso },
 ]
 
 function Tip({ label, kbd, children }: { label: string; kbd?: string; children: ReactNode }) {
@@ -209,6 +210,7 @@ export function ToolDock({
           : { ...s, pen: { ...s.pen, size } },
     )
 
+  const isLasso = st.tool === 'lasso'
   const paletteProps = { isEraser, isHL, colors, sizes, curColor, curSize, compact, setColor, setSize }
   const btn = compact ? 'size-8' : 'size-10'
   const icon = compact ? 16 : 19
@@ -240,7 +242,7 @@ export function ToolDock({
               )}
             >
               <Icon size={icon} strokeWidth={1.75} />
-              {id !== 'eraser' && (
+              {(id === 'pen' || id === 'highlighter') && (
                 <span
                   className={cn('absolute bottom-1 h-[3px] rounded-full transition-all', active ? 'w-4' : 'w-2.5 opacity-70')}
                   style={{ background: id === 'pen' ? st.pen.color : st.highlighter.color }}
@@ -252,11 +254,11 @@ export function ToolDock({
       })}
 
       {/* Màn hình rộng: hiện thẳng bảng màu và cỡ nét */}
-      <div className={cn('items-center gap-0.5', compact ? 'hidden' : 'hidden sm:flex')}>
+      <div className={cn('items-center gap-0.5', compact || isLasso ? 'hidden' : 'hidden sm:flex')}>
         <Palette {...paletteProps} />
       </div>
       {/* Màn hình hẹp / khung vẽ nhúng: gộp vào một nút */}
-      <div className={cn('items-center', compact ? 'flex' : 'flex sm:hidden')}>
+      <div className={cn('items-center', isLasso ? 'hidden' : compact ? 'flex' : 'flex sm:hidden')}>
         <Sep />
         <Popover>
           <PopoverTrigger asChild>

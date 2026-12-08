@@ -14,9 +14,11 @@ export interface Stroke {
   points: number[][]
   /** true khi không có áp lực thật (chuột/ngón tay) → giả lập độ thanh đậm */
   sim?: boolean
+  /** 1 = hình đã được tự nắn (đường thẳng, đa giác, elip): vẽ nét đều, không thanh đậm */
+  shape?: 1
 }
 
-export type Paper = 'blank' | 'lined' | 'grid' | 'dotted'
+export type Paper = 'blank' | 'lined' | 'grid' | 'dotted' | 'cornell' | 'weekly'
 
 export interface Sheet {
   id: string

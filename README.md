@@ -70,13 +70,15 @@ Mã nguồn chính:
 | ⌘/Ctrl K | Tìm trang theo tên và nội dung (gõ không dấu được) |
 | ⌘/Ctrl \\ | Ẩn/hiện thanh bên |
 | ⌘/Ctrl , | Cài đặt |
-| P / H / E | Bút mực / dạ quang / tẩy (trong sổ) |
+| P / H / E / L | Bút mực / dạ quang / tẩy / chọn vùng (trong sổ) |
+| Giữ yên bút ~0,5 giây | Tự nắn nét thành đường thẳng, tam giác, chữ nhật, tròn, elip |
+| Delete, ⌘/Ctrl D, Esc | Xoá / nhân bản / bỏ chọn vùng đã khoanh |
 | ⌘/Ctrl Z, ⇧⌘Z | Hoàn tác / làm lại |
 | ⌘/Ctrl + / − / 0 | Phóng to / thu nhỏ / về 100% |
 
 ## Lộ trình tiếp theo
 
-1. Sổ viết tay: lasso (chọn, di chuyển, đổi màu), hình học tự nắn, hộp chữ, chèn ảnh, danh sách trang thu nhỏ, xuất PDF đã chú thích.
+1. Sổ viết tay: hộp chữ, chèn ảnh, chép/dán vùng chọn giữa các trang. (Đã có: lasso, tự nắn hình, danh sách trang, giấy Cornell và kế hoạch tuần, xuất PDF.)
 2. Văn bản: bảng, khối thu gọn, công thức (KaTeX), tô màu mã, màu chữ, @nhắc trang, nhập/xuất Markdown.
-3. Mẫu trang (Cornell, kế hoạch tuần, lịch học) và lịch sử phiên bản.
+3. Thêm mẫu giấy (lịch học, khuông nhạc) và lịch sử phiên bản.
 4. Cơ sở dữ liệu kiểu Notion (bảng, Kanban, lịch).

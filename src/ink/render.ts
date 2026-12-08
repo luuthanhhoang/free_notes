@@ -24,6 +24,21 @@ function outlineToPath(pts: number[][]): string {
   return d + 'Z'
 }
 
+/** Như outlineToPath nhưng mỗi đoạn là lệnh Q tường minh — trình đọc SVG của pdf-lib
+ *  không hiểu chuỗi T liên tiếp */
+function outlineToPathQ(pts: number[][]): string {
+  const len = pts.length
+  if (len < 4) return ''
+  const f = (n: number) => n.toFixed(2)
+  let d = `M${f(pts[0][0])},${f(pts[0][1])}`
+  for (let i = 1; i < len - 1; i++) {
+    const a = pts[i]
+    const b = pts[i + 1]
+    d += ` Q${f(a[0])},${f(a[1])} ${f(avg(a[0], b[0]))},${f(avg(a[1], b[1]))}`
+  }
+  return d + ' Z'
+}
+
 export function strokeOptions(s: Pick<Stroke, 'tool' | 'size' | 'sim'>, last: boolean) {
   if (s.tool === 'highlighter') {
     return { size: s.size, thinning: 0, smoothing: 0.6, streamline: 0.55, simulatePressure: false, last }
@@ -41,6 +56,31 @@ export function strokeOptions(s: Pick<Stroke, 'tool' | 'size' | 'sim'>, last: bo
   }
 }
 
+/** Độ dày nét đều của hình đã nắn, tương đương độ dày trung bình của nét tay */
+export const shapeWidth = (s: Pick<Stroke, 'tool' | 'size'>) => (s.tool === 'highlighter' ? s.size : s.size * 0.78)
+
+function polylinePath(pts: number[][]) {
+  let d = `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`
+  for (let i = 1; i < pts.length; i++) d += ` L${pts[i][0].toFixed(2)},${pts[i][1].toFixed(2)}`
+  return d
+}
+
+const svgCache = new WeakMap<Stroke, string>()
+/** Đường SVG của nét (đường viền cần tô, hoặc đường gấp khúc cần kẻ nếu là hình) — dùng khi xuất PDF */
+export function strokeSvg(s: Stroke): string {
+  let d = svgCache.get(s)
+  if (d === undefined) {
+    if (s.shape) d = polylinePath(s.points)
+    else if (s.points.length === 1) {
+      const [x, y] = s.points[0]
+      const r = s.tool === 'highlighter' ? s.size / 2 : s.size * 0.42
+      d = `M${x - r},${y} A${r},${r} 0 1,0 ${x + r},${y} A${r},${r} 0 1,0 ${x - r},${y} Z`
+    } else d = outlineToPathQ(getStroke(s.points, strokeOptions(s, true)))
+    svgCache.set(s, d)
+  }
+  return d
+}
+
 const cache = new WeakMap<Stroke, Path2D>()
 
 export function strokePath(s: Stroke, live = false): Path2D {
@@ -49,7 +89,9 @@ export function strokePath(s: Stroke, live = false): Path2D {
     if (hit) return hit
   }
   let path: Path2D
-  if (s.points.length === 1) {
+  if (s.shape) {
+    path = new Path2D(polylinePath(s.points))
+  } else if (s.points.length === 1) {
     // Chấm: một hình tròn
     const [x, y] = s.points[0]
     path = new Path2D()
@@ -65,8 +107,16 @@ export const HIGHLIGHT_ALPHA = 0.38
 
 export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, live = false) {
   ctx.globalAlpha = s.tool === 'highlighter' ? HIGHLIGHT_ALPHA : 1
-  ctx.fillStyle = s.color
-  ctx.fill(strokePath(s, live))
+  if (s.shape) {
+    ctx.strokeStyle = s.color
+    ctx.lineWidth = shapeWidth(s)
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.stroke(strokePath(s, live))
+  } else {
+    ctx.fillStyle = s.color
+    ctx.fill(strokePath(s, live))
+  }
 }
 
 export function drawAll(ctx: CanvasRenderingContext2D, strokes: Stroke[], hidden?: Set<string> | null) {
@@ -78,7 +128,7 @@ export function drawAll(ctx: CanvasRenderingContext2D, strokes: Stroke[], hidden
 
 /* ---------- Tẩy: kiểm tra chạm theo khoảng cách tới đoạn thẳng ---------- */
 
-function distToSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+export function distToSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
   const dx = bx - ax
   const dy = by - ay
   const l2 = dx * dx + dy * dy
@@ -90,7 +140,7 @@ function distToSeg(px: number, py: number, ax: number, ay: number, bx: number, b
 }
 
 const bboxCache = new WeakMap<Stroke, [number, number, number, number]>()
-function bbox(s: Stroke) {
+export function bbox(s: Stroke) {
   let b = bboxCache.get(s)
   if (!b) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
@@ -125,4 +175,21 @@ export const PAPERS: { id: Paper; label: string }[] = [
   { id: 'lined', label: 'Kẻ ngang' },
   { id: 'grid', label: 'Ô vuông' },
   { id: 'dotted', label: 'Chấm' },
+  { id: 'cornell', label: 'Cornell' },
+  { id: 'weekly', label: 'Kế hoạch tuần' },
 ]
+
+/** Khung bao của nhiều nét, có tính độ dày */
+export function boundsOf(strokes: Stroke[]): [number, number, number, number] | null {
+  if (!strokes.length) return null
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const s of strokes) {
+    const [a, b, c, d] = bbox(s)
+    const r = s.size / 2
+    x0 = Math.min(x0, a - r)
+    y0 = Math.min(y0, b - r)
+    x1 = Math.max(x1, c + r)
+    y1 = Math.max(y1, d + r)
+  }
+  return [x0, y0, x1, y1]
+}

@@ -191,6 +191,83 @@
   .ink-live.tool-eraser {
     cursor: none;
   }
+  .ink-surface > .ink-overlay {
+    pointer-events: none;
+    z-index: 2;
+  }
+  .ink-selection {
+    position: absolute;
+    border: 1.5px dashed oklch(0.47 0.2 287 / 0.75);
+    border-radius: 8px;
+    background: oklch(0.47 0.2 287 / 0.04);
+    transition: border-color 0.15s;
+    animation: ink-sel-in 0.14s ease-out;
+  }
+  .ink-selection-handle {
+    position: absolute;
+    right: -7px;
+    bottom: -7px;
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    background: #fff;
+    border: 2px solid oklch(0.47 0.2 287);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+  }
+  .ink-selbar {
+    position: absolute;
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    padding: 0 4px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: color-mix(in oklch, var(--card) 92%, transparent);
+    backdrop-filter: blur(16px);
+    box-shadow: 0 8px 24px -8px rgb(20 16 40 / 0.28), 0 2px 6px -2px rgb(20 16 40 / 0.12);
+    animation: ink-sel-in 0.16s ease-out;
+  }
+  .ink-selbar-color {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .ink-selbar-color > span {
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 20%, transparent);
+    transition: transform 0.12s;
+  }
+  .ink-selbar-color:hover > span,
+  .ink-selbar-color[aria-pressed='true'] > span {
+    transform: scale(1.15);
+  }
+  .ink-selbar-color[aria-pressed='true'] > span {
+    box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px color-mix(in oklch, var(--foreground) 70%, transparent);
+  }
+  .ink-selbar-btn {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    color: var(--muted-foreground);
+    transition: background 0.12s, color 0.12s;
+  }
+  .ink-selbar-btn:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  @keyframes ink-sel-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
