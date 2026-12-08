@@ -1,13 +1,22 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { nanoid } from 'nanoid'
 import { CopyPlus, Trash2 } from 'lucide-react'
-import type { Paper, Stroke } from '../db'
+import type { Paper, SheetItem, Stroke, TextItem } from '../db'
+import { ItemsLayer, TextEditor, TEXT_LINE, TEXT_PAD, hitItem, itemsBounds, transformItem } from './items'
 import { boundsOf, drawAll, drawStroke, hitStroke } from './render'
 import { recognizeShape } from './shapes'
 import { PAPER_COLORS, paperGeometry } from './paper'
 import { PEN_COLORS } from './tools'
 
-export type ToolId = 'pen' | 'highlighter' | 'eraser' | 'lasso'
+export type ToolId = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'text'
+
+/* Yêu cầu chọn sẵn đối tượng vừa chèn (vd: ảnh) — trang nào chứa nó sẽ tự chọn */
+const pendingSelect = new Set<string>()
+export function selectAfterInsert(ids: string[]) {
+  pendingSelect.clear()
+  for (const id of ids) pendingSelect.add(id)
+}
 export interface InkSettings {
   tool: ToolId
   color: string
@@ -24,7 +33,12 @@ interface Props {
   /** chiều rộng hiển thị (px CSS) */
   displayWidth: number
   strokes: Stroke[]
-  onChange: (next: Stroke[]) => void
+  /** items chỉ được truyền khi hộp chữ / ảnh thay đổi */
+  onChange: (next: Stroke[], items?: SheetItem[]) => void
+  /** hộp chữ và ảnh; không truyền = trang không hỗ trợ (khung vẽ trong văn bản) */
+  items?: SheetItem[]
+  /** chủ sổ — để tải ảnh trên trang chia sẻ công khai */
+  ownerId?: string
   settings: InkSettings
   paper?: Paper
   background?: ReactNode
@@ -36,7 +50,8 @@ interface Props {
 const MAX_CANVAS_PIXELS = 14_000_000 // dưới giới hạn ~16.7M của Safari iOS
 
 export const InkSurface = memo(function InkSurface(props: Props) {
-  const { width, height, displayWidth, strokes, settings, paper, background, readOnly, className } = props
+  const { width, height, displayWidth, strokes, settings, paper, background, readOnly, className, ownerId } = props
+  const items = props.items ?? EMPTY_ITEMS
   const displayHeight = (displayWidth * height) / width
 
   const rootRef = useRef<HTMLDivElement>(null)
@@ -73,18 +88,88 @@ export const InkSurface = memo(function InkSurface(props: Props) {
   const [sel, setSel] = useState<string[]>([])
   const selSet = useMemo(() => new Set(sel), [sel])
   const selStrokes = useMemo(() => (sel.length ? strokes.filter((s) => selSet.has(s.id)) : []), [strokes, sel, selSet])
-  const selBounds = useMemo(() => boundsOf(selStrokes), [selStrokes])
-  const selRef = useRef({ selStrokes, selBounds })
-  selRef.current = { selStrokes, selBounds }
+  const selItems = useMemo(() => (sel.length ? items.filter((it) => selSet.has(it.id)) : []), [items, sel, selSet])
+  const selBounds = useMemo(() => {
+    const a = boundsOf(selStrokes)
+    const b = itemsBounds(selItems)
+    if (!a || !b) return a ?? b
+    return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] as [number, number, number, number]
+  }, [selStrokes, selItems])
+  const selRef = useRef({ selStrokes, selItems, selBounds })
+  selRef.current = { selStrokes, selItems, selBounds }
   const boxRef = useRef<HTMLDivElement>(null)
+  const itemsRef = useRef<HTMLDivElement>(null)
 
-  // Đổi công cụ hoặc nét đã chọn bị xoá ở nơi khác → bỏ chọn
+  // Đổi công cụ hoặc đối tượng đã chọn bị xoá ở nơi khác → bỏ chọn
   useEffect(() => {
     if (settings.tool !== 'lasso') setSel([])
   }, [settings.tool])
   useEffect(() => {
-    if (sel.length && selStrokes.length !== sel.length) setSel(selStrokes.map((s) => s.id))
-  }, [sel, selStrokes])
+    if (sel.length && selStrokes.length + selItems.length !== sel.length)
+      setSel([...selStrokes.map((s) => s.id), ...selItems.map((it) => it.id)])
+  }, [sel, selStrokes, selItems])
+  // Đối tượng vừa chèn (ảnh) → chọn sẵn để kéo/co giãn ngay
+  useEffect(() => {
+    if (!pendingSelect.size) return
+    const mine = items.filter((it) => pendingSelect.has(it.id)).map((it) => it.id)
+    if (mine.length) {
+      pendingSelect.clear()
+      setSel(mine)
+    }
+  }, [items])
+
+  /* ---------- Hộp chữ đang soạn ---------- */
+  const [editing, setEditing] = useState<{ item: TextItem; isNew: boolean } | null>(null)
+  const editingRef = useRef(editing)
+  editingRef.current = editing
+  const commitText = () => {
+    const ed = editingRef.current
+    if (!ed) return
+    editingRef.current = null
+    setEditing(null)
+    const { strokes: cur, items: its = EMPTY_ITEMS, onChange } = propsRef.current
+    const text = ed.item.text.replace(/\s+$/, '')
+    if (!text) {
+      if (!ed.isNew) onChange(cur, its.filter((it) => it.id !== ed.item.id))
+      return
+    }
+    const next = { ...ed.item, text }
+    const unchanged = its.find((it) => it.id === next.id)
+    if (unchanged && unchanged.type === 'text' && unchanged.text === next.text && unchanged.color === next.color && unchanged.size === next.size)
+      return
+    onChange(cur, ed.isNew ? [...its, next] : its.map((it) => (it.id === next.id ? next : it)))
+  }
+  const commitRef = useRef(commitText)
+  commitRef.current = commitText
+  // Đổi màu / cỡ trên hộp bút khi đang soạn → áp dụng ngay cho hộp chữ
+  useEffect(() => {
+    if (settings.tool !== 'text') {
+      if (editingRef.current) commitRef.current()
+      return
+    }
+    setEditing((ed) => (ed && (ed.item.color !== settings.color || ed.item.size !== settings.size) ? { ...ed, item: { ...ed.item, color: settings.color, size: settings.size } } : ed))
+  }, [settings.tool, settings.color, settings.size])
+  useEffect(() => () => commitRef.current(), [])
+  useEffect(() => {
+    if (!editing) return
+    // Chạm ra ngoài trang (trừ hộp bút) → lưu hộp chữ
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement
+      if (rootRef.current?.contains(t) || t.closest?.('[role="toolbar"], [data-radix-popper-content-wrapper]')) return
+      commitRef.current()
+    }
+    window.addEventListener('pointerdown', onDown)
+    return () => window.removeEventListener('pointerdown', onDown)
+  }, [editing !== null])
+
+  const startEditing = (item: TextItem, isNew: boolean) => {
+    // Hiện ô soạn và lấy tiêu điểm ngay trong lúc xử lý cú chạm — iPad mới chịu bật bàn phím
+    flushSync(() => {
+      setSel([])
+      setEditing({ item, isNew })
+    })
+    rootRef.current?.querySelector<HTMLTextAreaElement>('.ink-text-editor')?.focus({ preventScroll: true })
+  }
 
   /* ---------- Lớp nét đã vẽ ---------- */
   const drawn = useRef<{ strokes: Stroke[]; w: number; hidden: boolean } | null>(null)
@@ -129,6 +214,7 @@ export const InkSurface = memo(function InkSurface(props: Props) {
       const lc = liveRef.current
       lc?.getContext('2d')?.clearRect(0, 0, lc.width, lc.height)
       if (boxRef.current) boxRef.current.style.transform = ''
+      itemsRef.current?.querySelectorAll<HTMLElement>('[data-item]').forEach((el) => (el.style.transform = ''))
     }
   }, [strokes, hidden, pxW, pxH, near, width])
 
@@ -292,8 +378,39 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     if (settings.penOnly && e.pointerType === 'touch') return
     if (e.pointerType === 'mouse' && e.button !== 0) return
     e.preventDefault()
-    e.currentTarget.setPointerCapture(e.pointerId)
     const pt = toPoint(e.nativeEvent)
+    // Đang soạn chữ: chạm ra ngoài chỉ để kết thúc soạn
+    if (editingRef.current) {
+      commitText()
+      return
+    }
+    if (settings.tool === 'text') {
+      if (!propsRef.current.items) return
+      const hit = hitItem(propsRef.current.items, pt[0], pt[1])
+      if (hit?.type === 'text') {
+        startEditing({ ...hit }, false)
+      } else {
+        const size = settings.size
+        const w = Math.min(380, width - 24 - pt[0])
+        startEditing(
+          {
+            id: nanoid(10),
+            type: 'text',
+            text: '',
+            color: settings.color,
+            size,
+            // đặt dòng chữ đầu tiên ngay dưới điểm chạm
+            x: r2(Math.max(8, Math.min(pt[0] - TEXT_PAD, width - 120))),
+            y: r2(Math.max(8, pt[1] - (size * TEXT_LINE) / 2 - TEXT_PAD)),
+            w: Math.max(120, w),
+            h: size * TEXT_LINE + TEXT_PAD * 2,
+          },
+          true,
+        )
+      }
+      return
+    }
+    e.currentTarget.setPointerCapture(e.pointerId)
     const erasing = settings.tool === 'eraser' || (e.pointerType === 'pen' && (e.buttons & 32) === 32)
     if (erasing) {
       const set = new Set<string>()
@@ -405,9 +522,20 @@ export const InkSurface = memo(function InkSurface(props: Props) {
         a.k = Math.max(0.15, Math.min(8, Math.hypot(p[0] - a.ox, p[1] - a.oy) / a.d0))
       }
       xform.current = { ox: a.ox, oy: a.oy, dx: a.dx, dy: a.dy, k: a.k }
+      const ds = displayWidth / width
+      const itemsEl = itemsRef.current
+      if (itemsEl) {
+        for (const it of selRef.current.selItems) {
+          const el = itemsEl.querySelector<HTMLElement>(`[data-item="${it.id}"]`)
+          if (!el) continue
+          // gốc biến đổi tính theo góc trên-trái của chính phần tử (transform-origin: 0 0)
+          const tx = (a.ox + (it.x - a.ox) * a.k + a.dx - it.x) * ds
+          const ty = (a.oy + (it.y - a.oy) * a.k + a.dy - it.y) * ds
+          el.style.transform = `translate(${tx}px, ${ty}px) scale(${a.k})`
+        }
+      }
       const box = boxRef.current
       if (box) {
-        const ds = displayWidth / width
         box.style.transformOrigin = `${(a.ox - (selRef.current.selBounds?.[0] ?? 0) + px(8)) * ds}px ${(a.oy - (selRef.current.selBounds?.[1] ?? 0) + px(8)) * ds}px`
         box.style.transform = `translate(${a.dx * ds}px, ${a.dy * ds}px) scale(${a.k})`
       }
@@ -431,15 +559,16 @@ export const InkSurface = memo(function InkSurface(props: Props) {
       setHidden(null)
       if (a.hidden.size) onChange(cur.filter((s) => !a.hidden.has(s.id)))
     } else if (a.mode === 'lasso') {
-      const picked = pickInLasso(cur, a.path, px(6))
-      setSel(picked)
+      setSel(pickInLasso(cur, propsRef.current.items ?? EMPTY_ITEMS, a.path, px(6)))
       schedule()
     } else {
-      const moved = a.dx !== 0 || a.dy !== 0 || a.k !== 1
+      const moved = Math.abs(a.dx) + Math.abs(a.dy) > px(1.5) || a.k !== 1
       settling.current = true
       setHidden(null)
+      const its = propsRef.current.items
       if (moved) {
         const { ox, oy, dx, dy, k } = a
+        const touchesItems = its?.some((it) => selSet.has(it.id))
         onChange(
           cur.map((s) =>
             selSet.has(s.id)
@@ -450,7 +579,12 @@ export const InkSurface = memo(function InkSurface(props: Props) {
                 }
               : s,
           ),
+          touchesItems ? its!.map((it) => (selSet.has(it.id) ? transformItem(it, ox, oy, dx, dy, k) : it)) : undefined,
         )
+      } else if (a.mode === 'move' && sel.length === 1) {
+        // Chạm vào hộp chữ đang được chọn → sửa chữ
+        const only = its?.find((it) => it.id === sel[0])
+        if (only?.type === 'text') startEditing({ ...only }, false)
       }
       xform.current = null
       schedule()
@@ -465,21 +599,33 @@ export const InkSurface = memo(function InkSurface(props: Props) {
   }
 
   /* ---------- Thao tác trên vùng chọn ---------- */
-  const recolor = (color: string) =>
-    propsRef.current.onChange(propsRef.current.strokes.map((s) => (selSet.has(s.id) ? { ...s, color } : s)))
+  const hasSelItems = () => !!propsRef.current.items?.some((it) => selSet.has(it.id))
+  const recolor = (color: string) => {
+    const { strokes: cur, items: its, onChange } = propsRef.current
+    onChange(
+      cur.map((s) => (selSet.has(s.id) ? { ...s, color } : s)),
+      hasSelItems() ? its!.map((it) => (selSet.has(it.id) && it.type === 'text' ? { ...it, color } : it)) : undefined,
+    )
+  }
   const removeSel = () => {
-    propsRef.current.onChange(propsRef.current.strokes.filter((s) => !selSet.has(s.id)))
+    const { strokes: cur, items: its, onChange } = propsRef.current
+    onChange(
+      cur.filter((s) => !selSet.has(s.id)),
+      hasSelItems() ? its!.filter((it) => !selSet.has(it.id)) : undefined,
+    )
     setSel([])
   }
   const duplicateSel = () => {
     const off = 24
+    const { strokes: cur, items: its, onChange } = propsRef.current
     const copies = selStrokes.map((s) => ({
       ...s,
       id: nanoid(10),
       points: s.points.map((p) => [r2(p[0] + off), r2(p[1] + off), p[2]]),
     }))
-    propsRef.current.onChange([...propsRef.current.strokes, ...copies])
-    setSel(copies.map((s) => s.id))
+    const itemCopies = selItems.map((it) => ({ ...it, id: nanoid(10), x: r2(it.x + off), y: r2(it.y + off) }))
+    onChange([...cur, ...copies], itemCopies.length ? [...(its ?? []), ...itemCopies] : undefined)
+    setSel([...copies.map((s) => s.id), ...itemCopies.map((it) => it.id)])
   }
   const actions = useRef({ removeSel, duplicateSel })
   actions.current = { removeSel, duplicateSel }
@@ -525,6 +671,9 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     >
       <PaperPattern id={patternId} paper={paper} width={width} height={height} />
       {background}
+      {items.length > 0 && (
+        <ItemsLayer ref={itemsRef} items={items} ds={ds} ownerId={ownerId} hiddenId={editing && !editing.isNew ? editing.item.id : null} />
+      )}
       {near && (
         <>
           <canvas ref={inkRef} width={pxW} height={pxH} className="ink-layer" />
@@ -541,6 +690,16 @@ export const InkSurface = memo(function InkSurface(props: Props) {
             onPointerLeave={onPointerLeave}
           />
         </>
+      )}
+      {editing && (
+        <div className="ink-overlay">
+          <TextEditor
+            item={editing.item}
+            ds={ds}
+            onInput={(text, h) => setEditing((ed) => (ed ? { ...ed, item: { ...ed.item, text, h: r2(h) } } : ed))}
+            onDone={commitText}
+          />
+        </div>
       )}
       {selBounds && !readOnly && (
         <div className="ink-overlay" aria-hidden={false}>
@@ -564,7 +723,8 @@ export const InkSurface = memo(function InkSurface(props: Props) {
             surfaceW={displayWidth}
             surfaceH={displayHeight}
             count={sel.length}
-            color={selStrokes.length && selStrokes.every((s) => s.color === selStrokes[0].color) ? selStrokes[0].color : null}
+            color={selColor(selStrokes, selItems)}
+            canColor={selStrokes.length > 0 || selItems.some((it) => it.type === 'text')}
             onColor={recolor}
             onDuplicate={duplicateSel}
             onDelete={removeSel}
@@ -576,6 +736,14 @@ export const InkSurface = memo(function InkSurface(props: Props) {
 })
 
 const r2 = (v: number) => Math.round(v * 100) / 100
+const EMPTY_ITEMS: SheetItem[] = []
+
+function selColor(strokes: Stroke[], items: SheetItem[]): string | null {
+  const colors = new Set<string>()
+  for (const s of strokes) colors.add(s.color)
+  for (const it of items) if (it.type === 'text') colors.add(it.color)
+  return colors.size === 1 ? [...colors][0] : null
+}
 
 function inPolygon(x: number, y: number, poly: number[][]) {
   let inside = false
@@ -588,15 +756,18 @@ function inPolygon(x: number, y: number, poly: number[][]) {
 }
 
 /** Nét được chọn khi phần lớn điểm của nó nằm trong vòng lasso; chạm nhẹ thì chọn nét trên cùng */
-function pickInLasso(strokes: Stroke[], path: number[][], tapRadius: number): string[] {
+function pickInLasso(strokes: Stroke[], items: SheetItem[], path: number[][], tapRadius: number): string[] {
   let len = 0
   for (let i = 1; i < path.length; i++) len += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1])
   if (len < tapRadius * 2) {
     const [x, y] = path[0]
     for (let i = strokes.length - 1; i >= 0; i--) if (hitStroke(strokes[i], x, y, tapRadius)) return [strokes[i].id]
-    return []
+    const it = hitItem(items, x, y)
+    return it ? [it.id] : []
   }
   const out: string[] = []
+  // Đối tượng được chọn khi tâm của nó nằm trong vòng lasso
+  for (const it of items) if (inPolygon(it.x + it.w / 2, it.y + it.h / 2, path)) out.push(it.id)
   for (const s of strokes) {
     const pts = s.points
     const step = Math.max(1, Math.floor(pts.length / 40))
@@ -625,27 +796,33 @@ function SelectionBar(props: {
   surfaceH: number
   count: number
   color: string | null
+  canColor: boolean
   onColor: (c: string) => void
   onDuplicate: () => void
   onDelete: () => void
 }) {
-  const { top, bottom, left, right, surfaceW, surfaceH, count, color, onColor, onDuplicate, onDelete } = props
-  const x = Math.max(6, Math.min((left + right) / 2 - BAR_W / 2, surfaceW - BAR_W - 6))
+  const { top, bottom, left, right, surfaceW, surfaceH, count, color, canColor, onColor, onDuplicate, onDelete } = props
+  const barW = canColor ? BAR_W : 80
+  const x = Math.max(6, Math.min((left + right) / 2 - barW / 2, surfaceW - barW - 6))
   const y = top - BAR_H - 8 >= 6 ? top - BAR_H - 8 : Math.min(bottom + 8, surfaceH - BAR_H - 6)
   return (
     <div
       className="ink-selbar"
-      style={{ left: x, top: y, width: BAR_W, height: BAR_H }}
+      style={{ left: x, top: y, width: barW, height: BAR_H }}
       onPointerDown={(e) => e.stopPropagation()}
       role="toolbar"
       aria-label={`Đã chọn ${count} nét`}
     >
-      {PEN_COLORS.map((c) => (
-        <button key={c} onClick={() => onColor(c)} aria-label={`Đổi sang màu ${c}`} aria-pressed={color === c} className="ink-selbar-color">
-          <span style={{ background: c }} />
-        </button>
-      ))}
-      <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
+      {canColor && (
+        <>
+          {PEN_COLORS.map((c) => (
+            <button key={c} onClick={() => onColor(c)} aria-label={`Đổi sang màu ${c}`} aria-pressed={color === c} className="ink-selbar-color">
+              <span style={{ background: c }} />
+            </button>
+          ))}
+          <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
+        </>
+      )}
       <button onClick={onDuplicate} className="ink-selbar-btn" aria-label="Nhân bản" title="Nhân bản (⌘D)">
         <CopyPlus size={16} strokeWidth={1.75} />
       </button>

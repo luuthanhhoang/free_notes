@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { Eraser, Highlighter, Lasso, PenLine, Redo2, Undo2 } from 'lucide-react'
+import { Eraser, Highlighter, ImagePlus, Lasso, PenLine, Redo2, Type, Undo2 } from 'lucide-react'
 import type { InkSettings, ToolId } from './InkSurface'
 import { readLocal, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
@@ -12,12 +12,14 @@ export const HIGHLIGHT_COLORS = ['#ffd43b', '#8ce99a', '#74c0fc', '#ffa8c5', '#c
 export const PEN_SIZES = [2.2, 3.4, 5, 8]
 export const HIGHLIGHT_SIZES = [12, 18, 26]
 export const ERASER_SIZES = [6, 14, 28]
+export const TEXT_SIZES = [15, 20, 28, 40]
 
 interface ToolState {
   tool: ToolId
   pen: { color: string; size: number }
   highlighter: { color: string; size: number }
   eraserSize: number
+  text: { color: string; size: number }
   penOnly: boolean
 }
 
@@ -26,6 +28,7 @@ const DEFAULTS: ToolState = {
   pen: { color: PEN_COLORS[0], size: PEN_SIZES[1] },
   highlighter: { color: HIGHLIGHT_COLORS[0], size: HIGHLIGHT_SIZES[1] },
   eraserSize: ERASER_SIZES[1],
+  text: { color: PEN_COLORS[0], size: TEXT_SIZES[1] },
   penOnly: false,
 }
 
@@ -43,8 +46,8 @@ export function useInkTools(key = 'fn:tools') {
   const settings: InkSettings = useMemo(
     () => ({
       tool: st.tool,
-      color: st.tool === 'highlighter' ? st.highlighter.color : st.pen.color,
-      size: st.tool === 'highlighter' ? st.highlighter.size : st.pen.size,
+      color: st.tool === 'highlighter' ? st.highlighter.color : st.tool === 'text' ? st.text.color : st.pen.color,
+      size: st.tool === 'highlighter' ? st.highlighter.size : st.tool === 'text' ? st.text.size : st.pen.size,
       eraserSize: st.eraserSize,
       penOnly: st.penOnly,
     }),
@@ -60,6 +63,7 @@ const TOOL_META: { id: ToolId; label: string; key: string; Icon: typeof PenLine 
   { id: 'highlighter', label: 'Bút dạ quang', key: 'H', Icon: Highlighter },
   { id: 'eraser', label: 'Tẩy', key: 'E', Icon: Eraser },
   { id: 'lasso', label: 'Chọn vùng (lasso)', key: 'L', Icon: Lasso },
+  { id: 'text', label: 'Hộp chữ', key: 'T', Icon: Type },
 ]
 
 function Tip({ label, kbd, children }: { label: string; kbd?: string; children: ReactNode }) {
@@ -76,6 +80,7 @@ function Tip({ label, kbd, children }: { label: string; kbd?: string; children: 
 
 
 interface PaletteProps {
+  isText?: boolean
   isEraser: boolean
   isHL: boolean
   colors: string[]
@@ -87,7 +92,7 @@ interface PaletteProps {
   setSize: (n: number) => void
 }
 
-function Palette({ isEraser, isHL, colors, sizes, curColor, curSize, compact, setColor, setSize }: PaletteProps) {
+function Palette({ isText, isEraser, isHL, colors, sizes, curColor, curSize, compact, setColor, setSize }: PaletteProps) {
   return (
     <>
       {!isEraser && (
@@ -141,7 +146,7 @@ function Palette({ isEraser, isHL, colors, sizes, curColor, curSize, compact, se
           <button
             key={sz}
             onClick={() => setSize(sz)}
-            aria-label={`Cỡ ${i + 1}`}
+            aria-label={isText ? `Cỡ chữ ${sz}` : `Cỡ ${i + 1}`}
             aria-pressed={curSize === sz}
             className={cn(
               'grid shrink-0 place-items-center rounded-xl text-foreground/70 transition-colors hover:bg-accent',
@@ -149,6 +154,11 @@ function Palette({ isEraser, isHL, colors, sizes, curColor, curSize, compact, se
               curSize === sz && 'bg-accent text-foreground',
             )}
           >
+            {isText ? (
+              <span className="font-semibold leading-none" style={{ fontSize: 10 + i * 2.5 }}>
+                A
+              </span>
+            ) : (
             <span
               className="block rounded-full"
               style={{
@@ -159,6 +169,7 @@ function Palette({ isEraser, isHL, colors, sizes, curColor, curSize, compact, se
                 opacity: isHL ? 0.8 : 1,
               }}
             />
+            )}
           </button>
         )
       })}
@@ -178,8 +189,16 @@ export function ToolDock({
   canRedo,
   compact,
   extra,
+  allowText,
+  onInsertImage,
+  narrow,
 }: {
+  /** vùng viết hẹp (vd: thanh bên + danh sách trang đang mở) → gộp bảng màu vào một nút */
+  narrow?: boolean
   tools: InkTools
+  /** sổ tay có hộp chữ; khung vẽ trong trang văn bản thì không */
+  allowText?: boolean
+  onInsertImage?: () => void
   onUndo?: () => void
   onRedo?: () => void
   canUndo?: boolean
@@ -190,16 +209,19 @@ export function ToolDock({
   const { st, update } = tools
   const isHL = st.tool === 'highlighter'
   const isEraser = st.tool === 'eraser'
+  const isText = st.tool === 'text'
   const colors = isHL ? HIGHLIGHT_COLORS : PEN_COLORS
-  const sizes = isEraser ? ERASER_SIZES : isHL ? HIGHLIGHT_SIZES : PEN_SIZES
-  const curColor = isHL ? st.highlighter.color : st.pen.color
-  const curSize = isEraser ? st.eraserSize : isHL ? st.highlighter.size : st.pen.size
+  const sizes = isEraser ? ERASER_SIZES : isHL ? HIGHLIGHT_SIZES : isText ? TEXT_SIZES : PEN_SIZES
+  const curColor = isHL ? st.highlighter.color : isText ? st.text.color : st.pen.color
+  const curSize = isEraser ? st.eraserSize : isHL ? st.highlighter.size : isText ? st.text.size : st.pen.size
 
   const setColor = (color: string) =>
     update((s) =>
       s.tool === 'highlighter'
         ? { ...s, highlighter: { ...s.highlighter, color } }
-        : { ...s, tool: 'pen', pen: { ...s.pen, color } },
+        : s.tool === 'text'
+          ? { ...s, text: { ...s.text, color } }
+          : { ...s, tool: 'pen', pen: { ...s.pen, color } },
     )
   const setSize = (size: number) =>
     update((s) =>
@@ -207,11 +229,13 @@ export function ToolDock({
         ? { ...s, eraserSize: size }
         : s.tool === 'highlighter'
           ? { ...s, highlighter: { ...s.highlighter, size } }
-          : { ...s, pen: { ...s.pen, size } },
+          : s.tool === 'text'
+            ? { ...s, text: { ...s.text, size } }
+            : { ...s, pen: { ...s.pen, size } },
     )
 
   const isLasso = st.tool === 'lasso'
-  const paletteProps = { isEraser, isHL, colors, sizes, curColor, curSize, compact, setColor, setSize }
+  const paletteProps = { isText, isEraser, isHL, colors, sizes, curColor, curSize, compact, setColor, setSize }
   const btn = compact ? 'size-8' : 'size-10'
   const icon = compact ? 16 : 19
 
@@ -227,7 +251,7 @@ export function ToolDock({
           : 'rounded-2xl border border-border/70 bg-card/85 p-1.5 shadow-dock backdrop-blur-xl supports-[backdrop-filter]:bg-card/70',
       )}
     >
-      {TOOL_META.map(({ id, label, key, Icon }) => {
+      {TOOL_META.filter((t) => t.id !== 'text' || allowText).map(({ id, label, key, Icon }) => {
         const active = st.tool === id
         return (
           <Tip key={id} label={label} kbd={compact ? undefined : key}>
@@ -242,10 +266,10 @@ export function ToolDock({
               )}
             >
               <Icon size={icon} strokeWidth={1.75} />
-              {(id === 'pen' || id === 'highlighter') && (
+              {(id === 'pen' || id === 'highlighter' || id === 'text') && (
                 <span
                   className={cn('absolute bottom-1 h-[3px] rounded-full transition-all', active ? 'w-4' : 'w-2.5 opacity-70')}
-                  style={{ background: id === 'pen' ? st.pen.color : st.highlighter.color }}
+                  style={{ background: id === 'pen' ? st.pen.color : id === 'text' ? st.text.color : st.highlighter.color }}
                 />
               )}
             </button>
@@ -254,11 +278,11 @@ export function ToolDock({
       })}
 
       {/* Màn hình rộng: hiện thẳng bảng màu và cỡ nét */}
-      <div className={cn('items-center gap-0.5', compact || isLasso ? 'hidden' : 'hidden sm:flex')}>
+      <div className={cn('items-center gap-0.5', compact || narrow || isLasso ? 'hidden' : 'hidden sm:flex')}>
         <Palette {...paletteProps} />
       </div>
       {/* Màn hình hẹp / khung vẽ nhúng: gộp vào một nút */}
-      <div className={cn('items-center', isLasso ? 'hidden' : compact ? 'flex' : 'flex sm:hidden')}>
+      <div className={cn('items-center', isLasso ? 'hidden' : compact || narrow ? 'flex' : 'flex sm:hidden')}>
         <Sep />
         <Popover>
           <PopoverTrigger asChild>
@@ -278,7 +302,7 @@ export function ToolDock({
               <span className="text-xs tabular-nums text-muted-foreground">{sizes.indexOf(curSize) + 1}</span>
             </button>
           </PopoverTrigger>
-          <PopoverContent side={compact ? 'bottom' : 'top'} align="center" className="w-auto p-2">
+          <PopoverContent side={compact ? 'bottom' : 'top'} align="center" className="w-auto p-2" onOpenAutoFocus={(e) => e.preventDefault()}>
             <div className="flex w-[15.5rem] flex-wrap items-center gap-x-0.5 gap-y-1.5 [&>[aria-hidden]]:hidden">
               <Palette {...paletteProps} />
             </div>
@@ -286,6 +310,20 @@ export function ToolDock({
         </Popover>
       </div>
 
+      {onInsertImage && (
+        <>
+        <Sep />
+        <Tip label="Chèn ảnh" kbd={compact ? undefined : '⌘V'}>
+          <button
+            onClick={onInsertImage}
+            aria-label="Chèn ảnh"
+            className={cn('grid shrink-0 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95', btn)}
+          >
+            <ImagePlus size={icon} strokeWidth={1.75} />
+          </button>
+        </Tip>
+        </>
+      )}
       {(onUndo || onRedo) && (
         <>
           <Sep />

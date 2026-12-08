@@ -13,6 +13,7 @@ import {
 import { drawPaper } from './paper'
 import { drawAll } from './render'
 import { PdfLayer } from './pdf'
+import { ItemsLayer } from './items'
 
 const THUMB_W = 132
 
@@ -48,6 +49,11 @@ const SheetThumb = memo(function SheetThumb({ sheet, paper, pdfId }: { sheet: Sh
       {pdfId && sheet.pdfPage && visible && (
         <div className="absolute inset-0 [&>canvas]:size-full">
           <PdfLayer pdfId={pdfId} pageNum={sheet.pdfPage} displayWidth={THUMB_W} />
+        </div>
+      )}
+      {visible && !!sheet.items?.length && (
+        <div className="absolute inset-0 [&>.ink-items]:absolute [&>.ink-items]:inset-0">
+          <ItemsLayer items={sheet.items} ds={THUMB_W / sheet.width} />
         </div>
       )}
       <canvas ref={ref} className="absolute inset-0 size-full mix-blend-multiply" />

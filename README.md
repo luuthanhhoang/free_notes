@@ -32,7 +32,7 @@ Thư xác nhận / đặt lại mật khẩu khi chạy local xem ở Mailpit: h
 ## Đưa lên mạng (Supabase + Vercel, đều có gói miễn phí)
 
 1. **Supabase** → tạo project mới (chọn vùng Singapore cho nhanh ở Việt Nam).
-   - *SQL Editor* → dán toàn bộ `supabase/migrations/20261208000000_init.sql` → Run. (Hoặc `npx supabase link --project-ref <ref> && npx supabase db push`.)
+   - *SQL Editor* → lần lượt dán và chạy từng tệp trong `supabase/migrations/` theo thứ tự tên. (Hoặc `npx supabase link --project-ref <ref> && npx supabase db push`.)
    - *Authentication → URL Configuration*: **Site URL** = `https://<tên-miền-vercel>`; **Redirect URLs** thêm `https://<tên-miền-vercel>/**`.
    - *Authentication → Sign In / Providers*: bật Email (nên bật *Confirm email*). Muốn đăng nhập Google: bật Google, dán Client ID/Secret tạo ở Google Cloud Console (redirect URI: `https://<ref>.supabase.co/auth/v1/callback`).
    - *Project Settings → API*: chép **Project URL** và **anon / publishable key** (KHÔNG dùng service_role).
@@ -41,7 +41,7 @@ Thư xác nhận / đặt lại mật khẩu khi chạy local xem ở Mailpit: h
    - Deploy. Mỗi lần push lên `main`, Vercel tự build lại.
 3. Quay lại Supabase cập nhật Site URL nếu tên miền Vercel thay đổi.
 
-Gói miễn phí Supabase: 500 MB cơ sở dữ liệu, 1 GB lưu tệp (PDF), 50.000 người dùng/tháng.
+Gói miễn phí Supabase: 500 MB cơ sở dữ liệu, 1 GB lưu tệp (PDF, ảnh trong sổ — ảnh lớn được tự thu nhỏ còn tối đa 2000px), 50.000 người dùng/tháng.
 
 ## Kiến trúc
 
@@ -70,7 +70,8 @@ Mã nguồn chính:
 | ⌘/Ctrl K | Tìm trang theo tên và nội dung (gõ không dấu được) |
 | ⌘/Ctrl \\ | Ẩn/hiện thanh bên |
 | ⌘/Ctrl , | Cài đặt |
-| P / H / E / L | Bút mực / dạ quang / tẩy / chọn vùng (trong sổ) |
+| P / H / E / L / T | Bút mực / dạ quang / tẩy / chọn vùng / hộp chữ (trong sổ) |
+| ⌘/Ctrl V, kéo thả | Chèn ảnh vào trang sổ đang xem |
 | Giữ yên bút ~0,5 giây | Tự nắn nét thành đường thẳng, tam giác, chữ nhật, tròn, elip |
 | Delete, ⌘/Ctrl D, Esc | Xoá / nhân bản / bỏ chọn vùng đã khoanh |
 | ⌘/Ctrl Z, ⇧⌘Z | Hoàn tác / làm lại |
@@ -78,7 +79,7 @@ Mã nguồn chính:
 
 ## Lộ trình tiếp theo
 
-1. Sổ viết tay: hộp chữ, chèn ảnh, chép/dán vùng chọn giữa các trang. (Đã có: lasso, tự nắn hình, danh sách trang, giấy Cornell và kế hoạch tuần, xuất PDF.)
+1. Sổ viết tay: chép/dán vùng chọn giữa các trang, dọn ảnh không còn dùng. (Đã có: lasso, tự nắn hình, hộp chữ, chèn ảnh, danh sách trang, giấy Cornell và kế hoạch tuần, xuất PDF.)
 2. Văn bản: bảng, khối thu gọn, công thức (KaTeX), tô màu mã, màu chữ, @nhắc trang, nhập/xuất Markdown.
 3. Thêm mẫu giấy (lịch học, khuông nhạc) và lịch sử phiên bản.
 4. Cơ sở dữ liệu kiểu Notion (bảng, Kanban, lịch).

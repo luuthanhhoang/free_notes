@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, FileDown, FilePlus2, GalleryVerticalEnd, Hand, Loader2, Minus, Plus, Trash2 } from 'lucide-react'
 import { nanoid } from 'nanoid'
-import { db, newSheet, type NotebookData, type PageMeta, type Paper, type Sheet, type Stroke } from '@/db'
-import { InkSurface } from '@/ink/InkSurface'
+import { db, newSheet, type NotebookData, type PageMeta, type Paper, type Sheet, type SheetItem, type Stroke } from '@/db'
+import { InkSurface, selectAfterInsert } from '@/ink/InkSurface'
+import { makeImageItem, storeImage } from '@/ink/items'
 import { PdfLayer } from '@/ink/pdf'
 import { PAPERS } from '@/ink/render'
 import { PagesPanel } from '@/ink/PagesPanel'
@@ -130,12 +131,16 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
   }, [flush])
 
   // Callback ổn định cho từng trang → trang không đổi thì không render lại
-  const sheetHandlers = useRef(new Map<string, (s: Stroke[]) => void>())
+  const sheetHandlers = useRef(new Map<string, (s: Stroke[], items?: SheetItem[]) => void>())
   const handlerFor = useCallback(
     (sheetId: string) => {
       let h = sheetHandlers.current.get(sheetId)
       if (!h) {
-        h = (strokes) => commit((cur) => ({ ...cur, sheets: cur.sheets.map((s) => (s.id === sheetId ? { ...s, strokes } : s)) }))
+        h = (strokes, items) =>
+          commit((cur) => ({
+            ...cur,
+            sheets: cur.sheets.map((s) => (s.id === sheetId ? { ...s, strokes, ...(items ? { items } : null) } : s)),
+          }))
         sheetHandlers.current.set(sheetId, h)
       }
       return h
@@ -156,7 +161,12 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
   const duplicateSheet = (index: number) =>
     commit((cur) => {
       const src = cur.sheets[index]
-      const copy: Sheet = { ...src, id: nanoid(10), strokes: src.strokes.map((st) => ({ ...st, id: nanoid(10) })) }
+      const copy: Sheet = {
+        ...src,
+        id: nanoid(10),
+        strokes: src.strokes.map((st) => ({ ...st, id: nanoid(10) })),
+        items: src.items?.map((it) => ({ ...it, id: nanoid(10) })),
+      }
       const sheets = cur.sheets.slice()
       sheets.splice(index + 1, 0, copy)
       return { ...cur, sheets }
@@ -211,6 +221,87 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
     const el = deskRef.current?.querySelector<HTMLElement>(`[data-sheet="${i}"]`)
     el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
     if (window.innerWidth < 768) setPagesOpen(false)
+  }
+
+  /* ---------- Chèn ảnh: nút, dán (⌘V), kéo thả ---------- */
+  const imageInput = useRef<HTMLInputElement>(null)
+  const insertImages = async (files: File[], sheetIndex?: number, at?: { x: number; y: number }) => {
+    const imgs = files.filter((f) => f.type.startsWith('image/'))
+    const data = nbRef.current
+    if (!imgs.length || !data) return
+    const idx = Math.min(sheetIndex ?? current, data.sheets.length - 1)
+    const sheet = data.sheets[idx]
+    // Mặc định đặt ảnh giữa phần trang đang nhìn thấy
+    let cx = sheet.width / 2
+    let cy = sheet.height / 3
+    if (!at) {
+      const surf = deskRef.current?.querySelector<HTMLElement>(`[data-sheet="${idx}"] .ink-surface`)
+      const desk = deskRef.current?.getBoundingClientRect()
+      if (surf && desk) {
+        const r = surf.getBoundingClientRect()
+        const mid = (Math.max(r.top, desk.top) + Math.min(r.bottom, desk.bottom)) / 2
+        cy = ((mid - r.top) * sheet.height) / r.height
+      }
+    } else {
+      cx = at.x
+      cy = at.y
+    }
+    try {
+      const made: ReturnType<typeof makeImageItem>[] = []
+      for (let i = 0; i < imgs.length; i++) {
+        const stored = await storeImage(imgs[i], imgs[i].name)
+        made.push(makeImageItem(stored, sheet.width, sheet.height, cx + i * 24, cy + i * 24))
+      }
+      selectAfterInsert(made.map((m) => m.id))
+      updateTools((s) => ({ ...s, tool: 'lasso' }))
+      commit((cur) => ({
+        ...cur,
+        sheets: cur.sheets.map((s) => (s.id === sheet.id ? { ...s, items: [...(s.items ?? []), ...made] } : s)),
+      }))
+    } catch (err) {
+      console.error(err)
+      toast('Không đọc được ảnh này. Thử ảnh JPG hoặc PNG nhé.')
+    }
+  }
+  const insertRef = useRef(insertImages)
+  insertRef.current = insertImages
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t?.closest?.('input, textarea, [contenteditable="true"]')) return
+      const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'))
+      if (!files.length) return
+      e.preventDefault()
+      insertRef.current(files)
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
+
+  const [dropping, setDropping] = useState(false)
+  const onDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    if (!dropping) setDropping(true)
+  }
+  const onDrop = (e: React.DragEvent) => {
+    if (!e.dataTransfer.files.length) return
+    e.preventDefault()
+    setDropping(false)
+    const files = Array.from(e.dataTransfer.files)
+    const sec = (e.target as HTMLElement).closest<HTMLElement>('[data-sheet]')
+    const surf = sec?.querySelector<HTMLElement>('.ink-surface')
+    const idx = sec ? Number(sec.dataset.sheet) : undefined
+    const sheet = idx !== undefined ? nbRef.current?.sheets[idx] : undefined
+    if (surf && sheet) {
+      const r = surf.getBoundingClientRect()
+      insertImages(files, idx, {
+        x: ((e.clientX - r.left) * sheet.width) / r.width,
+        y: ((e.clientY - r.top) * sheet.height) / r.height,
+      })
+    } else insertImages(files)
   }
 
   /* ---------- Xuất PDF ---------- */
@@ -326,6 +417,7 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         else if (k === 'h') updateTools((s) => ({ ...s, tool: 'highlighter' }))
         else if (k === 'e') updateTools((s) => ({ ...s, tool: 'eraser' }))
         else if (k === 'l') updateTools((s) => ({ ...s, tool: 'lasso' }))
+        else if (k === 't') updateTools((s) => ({ ...s, tool: 'text' }))
       }
     }
     window.addEventListener('keydown', onKey)
@@ -448,7 +540,17 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         </>
       )}
       <div className="relative min-w-0 flex-1">
-      <div ref={deskRef} onScroll={onDeskScroll} className="thin-scroll absolute inset-0 overflow-auto overscroll-contain">
+      <div
+        ref={deskRef}
+        onScroll={onDeskScroll}
+        onDragOver={onDragOver}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropping(false)}
+        onDrop={onDrop}
+        className={cn(
+          'thin-scroll absolute inset-0 overflow-auto overscroll-contain transition-[box-shadow]',
+          dropping && 'shadow-[inset_0_0_0_2px_var(--ink)]',
+        )}
+      >
         {nb ? (
           <div className="mx-auto flex flex-col items-center gap-2 px-6 pt-6 pb-36" style={{ width: displayW + 48 }}>
             {nb.sheets.map((s, i) => (
@@ -459,6 +561,7 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                     height={s.height}
                     displayWidth={displayW}
                     strokes={s.strokes}
+                    items={s.items ?? NO_ITEMS}
                     onChange={handlerFor(s.id)}
                     settings={settings}
                     paper={s.pdfPage ? undefined : (s.paper ?? nb.paper)}
@@ -530,6 +633,20 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
             onRedo={redo}
             canUndo={past.current.length > 0}
             canRedo={future.current.length > 0}
+            allowText
+            narrow={deskW < 760}
+            onInsertImage={() => imageInput.current?.click()}
+          />
+          <input
+            ref={imageInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              insertImages(Array.from(e.target.files ?? []))
+              e.target.value = ''
+            }}
           />
         </div>
       </div>
@@ -538,6 +655,8 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
     </div>
   )
 }
+
+const NO_ITEMS: SheetItem[] = []
 
 function PaperSwatch({ paper }: { paper: Paper }) {
   const bg =

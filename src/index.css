@@ -191,6 +191,39 @@
   .ink-live.tool-eraser {
     cursor: none;
   }
+  .ink-surface > .ink-items {
+    pointer-events: none;
+  }
+  .ink-item {
+    position: absolute;
+    transform-origin: 0 0;
+  }
+  .ink-text {
+    box-sizing: border-box;
+    font-family: 'Be Vietnam Pro', ui-sans-serif, system-ui, sans-serif;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ink-text-editor {
+    position: absolute;
+    z-index: 3;
+    pointer-events: auto;
+    resize: none;
+    overflow: hidden;
+    border: 0;
+    border-radius: 4px;
+    outline: 1.5px dashed oklch(0.47 0.2 287 / 0.75);
+    outline-offset: 2px;
+    background: rgb(255 255 255 / 0.65);
+    caret-color: oklch(0.47 0.2 287);
+  }
+  .ink-text-editor::placeholder {
+    color: #9aa1b1;
+  }
+  .ink-live.tool-text {
+    cursor: text;
+  }
   .ink-surface > .ink-overlay {
     pointer-events: none;
     z-index: 2;

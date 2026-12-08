@@ -1,5 +1,6 @@
 import { BlendMode, LineCapStyle, PDFDocument, degrees, rgb, type PDFImage, type PDFPage } from 'pdf-lib'
-import { db, type NotebookData, type Paper } from '@/db'
+import { db, type NotebookData, type Paper, type TextItem } from '@/db'
+import { TEXT_FONT, TEXT_LINE, TEXT_PAD, layoutText } from './items'
 import { fetchRemoteFile } from '@/sync/engine'
 import { drawPaper } from './paper'
 import { HIGHLIGHT_ALPHA, shapeWidth, strokeSvg } from './render'
@@ -32,6 +33,50 @@ async function paperImage(doc: PDFDocument, paper: Paper, w: number, h: number) 
   // JPEG được nhúng nguyên byte (PNG thì pdf-lib phải giải mã bằng JS — chậm hơn nhiều)
   const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('canvas'))), 'image/jpeg', 0.9))
   return doc.embedJpg(await blob.arrayBuffer())
+}
+
+async function canvasJpeg(c: HTMLCanvasElement, type: 'image/jpeg' | 'image/png' = 'image/jpeg') {
+  const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('canvas'))), type, 0.9))
+  return blob.arrayBuffer()
+}
+
+/** Ảnh chèn trên trang: JPEG/PNG nhúng thẳng, định dạng khác (WebP, GIF…) đổi sang JPEG */
+async function embedFileImage(doc: PDFDocument, fileId: string): Promise<PDFImage | null> {
+  const rec = await db.files.get(fileId).catch(() => undefined)
+  const blob = rec?.blob ?? (await fetchRemoteFile(fileId))
+  if (!blob) return null
+  if (blob.type === 'image/jpeg') return doc.embedJpg(await blob.arrayBuffer())
+  if (blob.type === 'image/png') return doc.embedPng(await blob.arrayBuffer())
+  const bmp = await createImageBitmap(blob)
+  const c = document.createElement('canvas')
+  c.width = bmp.width
+  c.height = bmp.height
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, c.width, c.height)
+  ctx.drawImage(bmp, 0, 0)
+  bmp.close()
+  return doc.embedJpg(await canvasJpeg(c))
+}
+
+/** Hộp chữ vẽ thành ảnh PNG độ phân giải cao (phông Standard 14 của PDF không có dấu tiếng Việt) */
+async function textImage(doc: PDFDocument, it: TextItem) {
+  const scale = 3
+  const c = document.createElement('canvas')
+  const ctx = c.getContext('2d')!
+  const font = `400 ${it.size}px ${TEXT_FONT}`
+  ctx.font = font
+  const lines = layoutText(ctx, it.text, it.w - TEXT_PAD * 2)
+  const lh = it.size * TEXT_LINE
+  const h = Math.max(it.h, lines.length * lh + TEXT_PAD * 2)
+  c.width = Math.ceil(it.w * scale)
+  c.height = Math.ceil(h * scale)
+  ctx.scale(scale, scale)
+  ctx.font = font
+  ctx.fillStyle = it.color
+  ctx.textBaseline = 'middle'
+  lines.forEach((ln, i) => ctx.fillText(ln, TEXT_PAD, TEXT_PAD + lh * i + lh / 2))
+  return { img: await doc.embedPng(await canvasJpeg(c, 'image/png')), h }
 }
 
 export async function exportNotebookPdf(nb: NotebookData, title: string, onProgress?: (done: number, total: number) => void) {
@@ -84,6 +129,17 @@ export async function exportNotebookPdf(nb: NotebookData, title: string, onProgr
 
     const { width: pw, height: ph } = page.getSize()
     const k = pw / sheet.width
+
+    // Ảnh và hộp chữ nằm dưới nét mực, giống trên màn hình
+    for (const it of sheet.items ?? []) {
+      if (it.type === 'image') {
+        const img = await embedFileImage(out, it.fileId).catch(() => null)
+        if (img) page.drawImage(img, { x: it.x * k, y: ph - (it.y + it.h) * k, width: it.w * k, height: it.h * k })
+      } else if (it.text.trim()) {
+        const { img, h } = await textImage(out, it)
+        page.drawImage(img, { x: it.x * k, y: ph - (it.y + h) * k, width: it.w * k, height: h * k })
+      }
+    }
     const ordered = [
       ...sheet.strokes.filter((s) => s.tool === 'highlighter'),
       ...sheet.strokes.filter((s) => s.tool !== 'highlighter'),

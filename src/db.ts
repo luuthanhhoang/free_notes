@@ -20,11 +20,34 @@ export interface Stroke {
 
 export type Paper = 'blank' | 'lined' | 'grid' | 'dotted' | 'cornell' | 'weekly'
 
+/** Đối tượng đặt trên trang (nằm dưới nét mực để có thể viết đè lên) */
+interface ItemBase {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+export interface TextItem extends ItemBase {
+  type: 'text'
+  text: string
+  color: string
+  /** cỡ chữ theo đơn vị logic của trang */
+  size: number
+}
+export interface ImageItem extends ItemBase {
+  type: 'image'
+  /** ảnh nằm trong bảng files (đồng bộ lên Storage như PDF) */
+  fileId: string
+}
+export type SheetItem = TextItem | ImageItem
+
 export interface Sheet {
   id: string
   width: number
   height: number
   strokes: Stroke[]
+  items?: SheetItem[]
   paper?: Paper
   /** số trang PDF (bắt đầu từ 1) làm nền */
   pdfPage?: number
@@ -34,6 +57,15 @@ export interface NotebookData {
   paper: Paper
   sheets: Sheet[]
   pdfId?: string
+}
+
+/** Mọi tệp một sổ tay dùng: PDF nền và ảnh chèn trên trang */
+export function notebookFileIds(nb?: NotebookData): string[] {
+  if (!nb) return []
+  const ids = new Set<string>()
+  if (nb.pdfId) ids.add(nb.pdfId)
+  for (const s of nb.sheets) for (const it of s.items ?? []) if (it.type === 'image') ids.add(it.fileId)
+  return [...ids]
 }
 
 export type PageKind = 'doc' | 'notebook'
@@ -251,17 +283,23 @@ export async function deleteForever(id: string) {
   const all = await db.pages.toArray()
   const ids = collectDescendants(id, all)
   const contents = await db.contents.bulkGet(ids)
+  // Tệp còn được sổ khác dùng (vd: bản sao) thì giữ lại
+  const doomed = new Set(ids)
+  const inUse = new Set<string>()
+  await db.contents.each((c) => {
+    if (c.notebook && !doomed.has(c.id)) for (const f of notebookFileIds(c.notebook)) inUse.add(f)
+  })
   await db.transaction('rw', db.pages, db.contents, db.files, async () => {
     for (let i = 0; i < ids.length; i++) {
-      const pdfId = contents[i]?.notebook?.pdfId
+      const fileIds = notebookFileIds(contents[i]?.notebook).filter((f) => !inUse.has(f))
       await db.pages.update(ids[i], {
         deleted: 1,
         trashed: 1,
         isPublic: 0,
         title: '',
-        fileIds: pdfId ? [pdfId] : [],
+        fileIds,
       })
-      if (pdfId) await db.files.delete(pdfId)
+      if (fileIds.length) await db.files.bulkDelete(fileIds)
     }
     await db.contents.bulkDelete(ids)
   })
@@ -272,7 +310,14 @@ export async function duplicatePage(id: string): Promise<string | null> {
   const content = await db.contents.get(id)
   if (!meta || !content) return null
   const notebook = content.notebook
-    ? { ...content.notebook, sheets: content.notebook.sheets.map((s) => ({ ...s, id: nanoid(10) })) }
+    ? {
+        ...content.notebook,
+        sheets: content.notebook.sheets.map((s) => ({
+          ...s,
+          id: nanoid(10),
+          items: s.items?.map((it) => ({ ...it, id: nanoid(10) })),
+        })),
+      }
     : undefined
   return createPage(meta.kind, meta.parentId, {
     title: meta.title ? `${meta.title} (bản sao)` : '',

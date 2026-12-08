@@ -124,6 +124,8 @@ function SharedNotebook({ page }: { page: Shared }) {
               height={s.height}
               displayWidth={w}
               strokes={s.strokes}
+              items={s.items}
+              ownerId={page.user_id}
               onChange={() => {}}
               settings={NOOP_SETTINGS}
               paper={s.pdfPage ? undefined : (s.paper ?? nb.paper)}
