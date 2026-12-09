@@ -381,8 +381,8 @@ export function BlockHandle({ editor, container }: { editor: Editor; container: 
             className={cn(
               btn,
               'cursor-grab active:cursor-grabbing',
-              touch && 'h-7 w-6 touch-none bg-background/80 shadow-xs ring-1 ring-border',
-              touch && dragging && 'bg-ink text-primary-foreground',
+              touch && 'h-7 w-6 touch-none bg-background/80 shadow-card ring-1 ring-border',
+              touch && dragging && 'bg-ink text-ink-foreground',
               menuOpen && 'bg-accent text-foreground',
             )}
             draggable={!touch}

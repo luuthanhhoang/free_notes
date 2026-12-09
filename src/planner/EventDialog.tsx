@@ -132,7 +132,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
                   <button
                     key={d}
                     onClick={() => setDays((s) => (s.includes(d) ? s.filter((x) => x !== d) : [...s, d]))}
-                    className={cn('grid size-8 place-items-center rounded-full border text-xs', days.includes(d) ? 'border-ink bg-ink text-primary-foreground' : 'hover:bg-accent')}
+                    className={cn('grid size-8 place-items-center rounded-full border text-xs', days.includes(d) ? 'border-ink bg-ink text-ink-foreground' : 'hover:bg-accent')}
                   >
                     {WEEKDAYS[d]}
                   </button>

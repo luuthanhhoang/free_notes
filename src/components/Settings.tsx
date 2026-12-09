@@ -98,7 +98,7 @@ function AccountTab({ onClose }: { onClose: () => void }) {
         </p>
         {cloudEnabled ? (
           <div className="mt-6 flex gap-2">
-            <Button className="bg-ink text-white hover:bg-ink/90 dark:text-background" onClick={() => (onClose(), navigate('/signup'))}>
+            <Button onClick={() => (onClose(), navigate('/signup'))}>
               Tạo tài khoản
             </Button>
             <Button variant="outline" onClick={() => (onClose(), navigate('/login'))}>
@@ -326,7 +326,7 @@ function SyncTab() {
       ) : (
         <Section title="Đồng bộ" desc="Đang ở chế độ khách: ghi chú chỉ lưu trên trình duyệt này.">
           {cloudEnabled && (
-            <Button className="bg-ink text-white hover:bg-ink/90 dark:text-background" onClick={() => navigate('/signup')}>
+            <Button onClick={() => navigate('/signup')}>
               <Cloud /> Bật đồng bộ bằng tài khoản miễn phí
             </Button>
           )}

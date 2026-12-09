@@ -70,7 +70,7 @@ export default function TemplateGallery({
                 disabled={!!busy}
                 className="group text-left outline-none disabled:cursor-wait"
               >
-                <div className="relative aspect-[4/3] overflow-hidden rounded-xl border bg-muted/60 transition-[border-color,box-shadow] duration-200 group-hover:border-foreground/15 group-hover:shadow-md group-focus-visible:ring-2 group-focus-visible:ring-ring">
+                <div className="relative aspect-[4/3] overflow-hidden rounded-xl border bg-muted/60 transition-[border-color,box-shadow] duration-200 group-hover:border-foreground/15 group-hover:shadow-pop group-focus-visible:ring-2 group-focus-visible:ring-ring">
                   <div className="absolute inset-x-[9%] top-[11%] -bottom-2 overflow-hidden rounded-t-[7px] bg-paper shadow-[0_1px_3px_rgb(0_0_0/0.08),0_0_0_1px_rgb(0_0_0/0.05)] transition-transform duration-300 ease-out group-hover:-translate-y-1">
                     <TemplatePreview t={t} />
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-paper to-transparent" />

@@ -85,8 +85,7 @@ export default function FocusPage() {
       <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-4" style={{ color: 'var(--scene-fg)' }}>
         <div className="flex min-w-0 items-center gap-2 rounded-full bg-white/25 py-1 pr-3 pl-1.5 text-[12.5px] font-medium shadow-[inset_0_0_0_1px_rgba(255,255,255,.35)] backdrop-blur-md dark:bg-black/10">
           <span className="relative grid size-5 place-items-center">
-            {active && !paused && <span className="absolute inset-0 animate-ping rounded-full bg-current opacity-25" />}
-            {isBreak ? <Coffee className="size-3.5" /> : <span className={cn('size-2 rounded-full bg-current', !active || paused ? 'opacity-50' : '')} />}
+                        {isBreak ? <Coffee className="size-3.5" /> : <span className={cn('size-2 rounded-full bg-current', !active || paused ? 'opacity-50' : '')} />}
           </span>
           <span className="truncate">
             {status}
@@ -134,24 +133,24 @@ export default function FocusPage() {
 
   const runControls = isBreak ? (
     <>
-      <Button size="lg" className="h-12 rounded-full px-6" onClick={nextFocus}>
+      <Button size="lg" className="h-10 rounded-full px-5" onClick={nextFocus}>
         <Play className="fill-current" /> Vào phiên mới
       </Button>
-      <Button size="lg" variant="outline" className="h-12 rounded-full px-5" onClick={skipBreak}>
+      <Button size="lg" variant="outline" className="h-10 rounded-full px-5" onClick={skipBreak}>
         Kết thúc nghỉ
       </Button>
     </>
   ) : (
     <>
-      <Button size="lg" className="h-12 min-w-40 rounded-full px-6 text-[15px] shadow-[0_8px_24px_-8px_var(--ink)]" onClick={paused ? resumeFocus : pauseFocus}>
+      <Button size="lg" className="h-12 min-w-40 rounded-full px-6 text-[15px] " onClick={paused ? resumeFocus : pauseFocus}>
         {paused ? <Play className="fill-current" /> : <Pause className="fill-current" />} {paused ? 'Tiếp tục' : 'Tạm dừng'}
       </Button>
       {stopwatch && (
-        <Button size="lg" variant="outline" className="h-12 rounded-full px-5" onClick={stopStopwatch}>
+        <Button size="lg" variant="outline" className="h-10 rounded-full px-5" onClick={stopStopwatch}>
           <Square className="fill-current" /> Xong
         </Button>
       )}
-      <Button size="lg" variant="ghost" className="h-12 rounded-full text-muted-foreground hover:text-destructive" onClick={() => setConfirm(true)}>
+      <Button size="lg" variant="ghost" className="h-10 rounded-full text-muted-foreground hover:text-destructive" onClick={() => setConfirm(true)}>
         <X /> Bỏ cuộc
       </Button>
     </>
@@ -172,10 +171,10 @@ export default function FocusPage() {
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto grid max-w-6xl gap-6 px-4 pt-3 pb-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:px-10">
           {/* ---------- Khu vườn + đồng hồ ---------- */}
-          <section className="focus-rise self-start overflow-hidden rounded-[28px] border bg-card shadow-[0_1px_0_rgba(255,255,255,.6)_inset,0_24px_60px_-32px_rgba(30,20,80,.35)]">
+          <section className="focus-rise self-start overflow-hidden rounded-2xl border bg-card shadow-card">
             {!zen && scene}
             <div className="flex flex-col items-center px-5 pt-6 pb-8 sm:px-8">
-              <div className="text-[11px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+              <div className="eyebrow">
                 {isBreak ? 'Nghỉ ngơi' : stopwatch ? 'Bấm giờ' : active ? 'Còn lại' : 'Thời lượng'}
               </div>
               <div className="mt-1">{clock()}</div>
@@ -267,7 +266,7 @@ function Setup({
                 onClick={() => setPrefs({ minutes: m })}
                 className={cn(
                   'h-9 min-w-10 rounded-full px-2.5 text-sm tabular-nums transition-all',
-                  prefs.minutes === m ? 'bg-ink text-white shadow-[0_6px_16px_-6px_var(--ink)] dark:text-background' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                  prefs.minutes === m ? 'bg-ink text-ink-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
               >
                 {m}′
@@ -279,7 +278,7 @@ function Setup({
       {prefs.mode === 'stopwatch' && <p className="-mt-2 text-center text-sm text-muted-foreground">Đếm lên tới khi bạn bấm Xong. Cần ít nhất 10 phút để cây lớn.</p>}
 
       {/* Ý định của phiên */}
-      <div className="flex h-12 w-full items-center gap-2 rounded-2xl border bg-background pr-1.5 pl-3.5 shadow-xs transition focus-within:border-ink/40 focus-within:ring-4 focus-within:ring-ink-soft">
+      <div className="flex h-11 w-full items-center gap-2 rounded-lg border bg-background pr-1.5 pl-3 shadow-card transition focus-within:border-ink/40 focus-within:ring-4 focus-within:ring-ink-soft">
         <Target className="size-4 shrink-0 text-ink" />
         {task ? (
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
@@ -300,7 +299,7 @@ function Setup({
         {openTasks.length > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="shrink-0 rounded-xl text-muted-foreground">
+              <Button variant="ghost" size="sm" className="shrink-0 rounded-md text-muted-foreground">
                 <ListTodo /> Chọn việc
               </Button>
             </DropdownMenuTrigger>
@@ -325,7 +324,7 @@ function Setup({
       {/* Hạt giống */}
       <div className="w-full">
         <div className="mb-2 flex items-baseline justify-between px-1">
-          <span className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Hạt giống</span>
+          <span className="eyebrow">Hạt giống</span>
           <span className="text-xs text-muted-foreground">{PLANTS.find((p) => p.id === prefs.plant)?.hint}</span>
         </div>
         <div className="grid grid-cols-6 gap-1.5" role="radiogroup" aria-label="Loại cây">
@@ -339,8 +338,8 @@ function Setup({
                 onClick={() => setPrefs({ plant: pl.id })}
                 title={`${pl.name} — ${pl.hint}`}
                 className={cn(
-                  'group flex flex-col items-center gap-1 rounded-2xl border px-1 pt-2 pb-1.5 transition-all',
-                  on ? 'border-ink/50 bg-ink-soft shadow-[0_8px_20px_-12px_var(--ink)]' : 'border-transparent bg-muted/50 hover:-translate-y-0.5 hover:bg-muted',
+                  'group flex flex-col items-center gap-1 rounded-xl border px-1 pt-2 pb-1.5 transition-all',
+                  on ? 'border-ink/50 bg-ink-soft' : 'border-transparent bg-muted/50 hover:-translate-y-0.5 hover:bg-muted',
                 )}
               >
                 <Plant kind={pl.id} p={1} ground={false} tight className={cn('h-11 w-auto transition-transform group-hover:scale-105', on && 'scale-110')} />
@@ -359,16 +358,10 @@ function Setup({
         <Switch checked={prefs.strict} onCheckedChange={(v) => setPrefs({ strict: v })} />
       </label>
 
-      <button
-        onClick={onStart}
-        className="group relative h-14 w-full overflow-hidden rounded-full bg-ink text-[15px] font-medium text-white shadow-[0_14px_34px_-14px_var(--ink)] transition active:scale-[.99] dark:text-background"
-      >
-        <span className="absolute inset-0 bg-[linear-gradient(110deg,transparent_30%,rgba(255,255,255,.28)_50%,transparent_70%)] bg-[length:250%_100%] bg-[position:120%_0] transition-[background-position] duration-700 group-hover:bg-[position:-20%_0]" />
-        <span className="relative flex items-center justify-center gap-2">
-          <Sprout className="size-5" /> Gieo hạt {plantName.toLowerCase()}
-          <span className="opacity-70">· {prefs.mode === 'timer' ? `${prefs.minutes} phút` : 'bấm giờ'}</span>
-        </span>
-      </button>
+      <Button size="lg" onClick={onStart} className="h-11 w-full text-[15px]">
+        <Sprout className="size-[18px]" /> Gieo hạt {plantName.toLowerCase()}
+        <span className="font-normal opacity-60">· {prefs.mode === 'timer' ? `${prefs.minutes} phút` : 'bấm giờ'}</span>
+      </Button>
       {!notificationsAllowed() && (
         <button onClick={askNotifications} className="-mt-2 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
           <BellRing className="size-3.5" /> Bật thông báo để được báo khi hết giờ dù đang ở tab khác
@@ -505,12 +498,12 @@ function FocusStats({ sessions, tasks, goal, live, now }: { sessions?: FocusSess
   }, [grown, tasks])
 
   const recent = (sessions ?? []).slice().sort((a, b) => b.end - a.end).slice(0, 5)
-  const card = 'focus-rise rounded-3xl border bg-card p-5'
+  const card = 'focus-rise rounded-xl border bg-card p-5 shadow-card'
 
   return (
     <aside className="space-y-4">
       {/* Hôm nay: vòng mục tiêu */}
-      <div className={cn(card, 'relative overflow-hidden bg-[radial-gradient(120%_80%_at_100%_0%,var(--ink-soft),transparent_60%)]')}>
+      <div className={card}>
         <div className="flex items-center gap-4">
           <GoalRing p={goalP}>
             <div className="text-center leading-none">
@@ -519,7 +512,7 @@ function FocusStats({ sessions, tasks, goal, live, now }: { sessions?: FocusSess
             </div>
           </GoalRing>
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Hôm nay</div>
+            <div className="eyebrow">Hôm nay</div>
             <div className="mt-1 font-heading text-lg leading-snug">
               {goalP >= 1 ? 'Đạt mục tiêu rồi! 🎉' : todayMin === 0 ? 'Gieo hạt đầu tiên nào' : `Còn ${hm(goal - todayMin)} nữa`}
             </div>
@@ -553,7 +546,7 @@ function FocusStats({ sessions, tasks, goal, live, now }: { sessions?: FocusSess
                   <div
                     className={cn(
                       'w-full max-w-7 rounded-full transition-[height] duration-700',
-                      d.min >= goal ? 'bg-gradient-to-t from-emerald-500 to-emerald-300' : d.today ? 'bg-gradient-to-t from-ink to-ink/60' : d.min ? 'bg-ink/25' : 'bg-muted',
+                      d.min >= goal ? 'bg-emerald-500 dark:bg-emerald-400' : d.today ? 'bg-ink' : d.min ? 'bg-ink/30' : 'bg-muted',
                     )}
                     style={{ height: Math.max(6, (d.min / maxMin) * 112) }}
                     title={`${d.min} phút`}
@@ -575,7 +568,7 @@ function FocusStats({ sessions, tasks, goal, live, now }: { sessions?: FocusSess
           </div>
           <div className="inline-flex rounded-full bg-muted p-0.5 text-xs">
             {(['week', 'month'] as const).map((r) => (
-              <button key={r} onClick={() => setRange(r)} className={cn('rounded-full px-2.5 py-1 transition-all', range === r ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground')}>
+              <button key={r} onClick={() => setRange(r)} className={cn('rounded-full px-2.5 py-1 transition-all', range === r ? 'bg-background font-medium shadow-card' : 'text-muted-foreground')}>
                 {r === 'week' ? 'Tuần' : 'Tháng'}
               </button>
             ))}

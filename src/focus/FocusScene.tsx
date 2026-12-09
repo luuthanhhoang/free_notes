@@ -123,7 +123,7 @@ export const FocusScene = memo(function FocusScene({
 
   return (
     <div
-      className={cn('focus-scene relative isolate overflow-hidden transition-[filter] duration-700', dim && 'saturate-[.45] brightness-[.97]', !running && 'is-still', className)}
+      className={cn('focus-scene relative isolate overflow-hidden transition-[filter] duration-700 dark:brightness-[.88]', dim && 'saturate-[.45] brightness-[.97]', !running && 'is-still', className)}
       style={style}
     >
       {/* Sao + đom đóm (đêm) */}

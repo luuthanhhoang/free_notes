@@ -466,7 +466,7 @@ function SlashMenu({ state, onPick, onHover }: { state: SlashState; onPick: (i: 
     <div
       role="listbox"
       aria-label="Chèn khối"
-      className="fixed z-50 w-72 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-50 w-72 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-pop animate-in fade-in zoom-in-95 duration-100"
       style={below ? { left, top: state.y + 6 } : { left, bottom: window.innerHeight - state.y + 28 }}
       onMouseDown={(e) => e.preventDefault()}
     >
@@ -564,7 +564,7 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
 
   return createPortal(
     <div
-      className="fixed z-50 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-50 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-pop animate-in fade-in zoom-in-95 duration-100"
       style={{ left: Math.max(150, Math.min(pos.x, window.innerWidth - 150)), top: Math.max(8, pos.y - 8) }}
     >
       {linkMode ? (

@@ -83,7 +83,7 @@ export function MentionMenu({
     <div
       role="listbox"
       aria-label="Nhắc tới trang"
-      className="fixed z-50 w-72 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-50 w-72 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-pop animate-in fade-in zoom-in-95 duration-100"
       style={below ? { left, top: state.y + 6 } : { left, bottom: window.innerHeight - state.y + 28 }}
       onMouseDown={(e) => e.preventDefault()}
     >
@@ -191,7 +191,7 @@ export function MathEditor({ draft, onSave, onRemove, onClose }: {
       ref={boxRef}
       role="dialog"
       aria-label={draft.kind === 'block' ? 'Sửa công thức khối' : 'Sửa công thức trong dòng'}
-      className="fixed z-50 w-[min(26rem,calc(100vw-16px))] rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-50 w-[min(26rem,calc(100vw-16px))] rounded-xl border bg-popover p-2 text-popover-foreground shadow-pop animate-in fade-in zoom-in-95 duration-100"
       style={pos}
     >
       <textarea
@@ -310,7 +310,7 @@ export function TableToolbar({ editor }: { editor: Editor }) {
     <div
       role="toolbar"
       aria-label="Thao tác bảng"
-      className="fixed z-40 flex -translate-y-full items-center gap-0.5 rounded-lg border bg-popover p-0.5 text-popover-foreground shadow-md animate-in fade-in duration-100"
+      className="fixed z-40 flex -translate-y-full items-center gap-0.5 rounded-lg border bg-popover p-0.5 text-popover-foreground shadow-pop animate-in fade-in duration-100"
       style={{ left: Math.max(8, rect.left), top: Math.max(56, rect.top - 6) }}
     >
       {item('Thêm hàng', ArrowDownToLine, () => c().addRowAfter().run())}

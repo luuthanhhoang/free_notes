@@ -127,7 +127,7 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
               role="tab"
               aria-selected={layout === id}
               onClick={() => setL(id)}
-              className={cn('flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors', layout === id ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}
+              className={cn('flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors', layout === id ? 'bg-background font-medium shadow-card' : 'text-muted-foreground hover:text-foreground')}
             >
               <Icon className="size-3.5" /> {label}
             </button>
@@ -326,7 +326,7 @@ export function QuickAdd({ defaults, lists, className, autoFocus }: { defaults: 
   const hasMeta = parsed.due || parsed.dueTime || parsed.priority !== undefined || parsed.tags.length || parsed.listName
   return (
     <div className={cn('mt-4 mb-3', className)}>
-      <div className="flex items-center gap-3 rounded-xl border bg-card px-3 py-2 shadow-xs transition-shadow focus-within:shadow-md focus-within:ring-2 focus-within:ring-ring/40">
+      <div className="flex items-center gap-3 rounded-xl border bg-card px-3 py-2 shadow-card transition-shadow focus-within:shadow-pop focus-within:ring-2 focus-within:ring-ring/40">
         <Plus className="size-[18px] shrink-0 text-ink" />
         <input
           ref={ref}
@@ -483,7 +483,7 @@ function Board({
                     e.dataTransfer.setData('text/plain', t.id)
                     e.dataTransfer.effectAllowed = 'move'
                   }}
-                  className="rounded-xl border bg-card shadow-xs transition-shadow hover:shadow-md active:cursor-grabbing"
+                  className="rounded-xl border bg-card shadow-card transition-shadow hover:shadow-pop active:cursor-grabbing"
                 >
                   <TaskRow t={t} list={t.listId ? lists.get(t.listId) : undefined} page={t.pageId ? pages.get(t.pageId) : null} pomos={pomos.get(t.id)} onOpen={onOpen} />
                 </div>
@@ -506,7 +506,7 @@ function EmptyState({ view }: { view: View | null }) {
         : ['Không có việc nào ở đây', 'Thêm việc mới ở ô phía trên.']
   return (
     <div className="mt-10 flex flex-col items-center text-center">
-      <div className="grid size-16 place-items-center rounded-3xl bg-ink-soft">
+      <div className="grid size-16 place-items-center rounded-2xl bg-ink-soft">
         <CheckCheck className="size-7 text-ink" />
       </div>
       <h3 className="mt-4 font-medium">{msg[0]}</h3>

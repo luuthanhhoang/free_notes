@@ -228,7 +228,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
                   </p>
                 )}
 
-                <Button type="submit" size="lg" className="h-11 bg-ink text-white hover:bg-ink/90 dark:text-background" disabled={!!busy}>
+                <Button type="submit" size="lg" className="h-11" disabled={!!busy}>
                   {busy === 'submit' && <Loader2 className="animate-spin" />}
                   {h.cta}
                 </Button>

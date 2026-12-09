@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { BookOpen, Check, Download, FileUp, Library, Loader2, Search, Sparkles, Trash2, Upload, Users } from 'lucide-react'
+import { BookA, BookOpen, Check, Download, FileUp, Layers, LayoutTemplate, Library, Loader2, Search, Trash2, Upload, Users, type LucideIcon } from 'lucide-react'
 import { SidebarToggle } from '@/components/Topbar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -29,10 +29,18 @@ import { STARTER } from './starter'
 
 /* Thư viện: gói từ điển, bộ thẻ, mẫu trang — do Mực soạn sẵn hoặc cộng đồng đóng góp. */
 
-const TONE: Record<PackKind, { cover: string; chip: string; icon: string }> = {
-  dictionary: { cover: 'from-indigo-500/20 via-violet-400/10 to-transparent', chip: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300', icon: '📘' },
-  deck: { cover: 'from-amber-400/25 via-orange-300/10 to-transparent', chip: 'bg-amber-500/10 text-amber-700 dark:text-amber-300', icon: '🗂️' },
-  template: { cover: 'from-emerald-400/25 via-teal-300/10 to-transparent', chip: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300', icon: '📄' },
+const TONE: Record<PackKind, { Icon: LucideIcon; tint: string }> = {
+  dictionary: { Icon: BookA, tint: 'text-sky-700 dark:text-sky-300' },
+  deck: { Icon: Layers, tint: 'text-amber-700 dark:text-amber-300' },
+  template: { Icon: LayoutTemplate, tint: 'text-emerald-700 dark:text-emerald-300' },
+}
+function KindTile({ kind, className }: { kind: PackKind; className?: string }) {
+  const { Icon, tint } = TONE[kind]
+  return (
+    <span className={cn('grid size-9 shrink-0 place-items-center rounded-lg border bg-muted/60', tint, className)}>
+      <Icon className="size-[18px]" strokeWidth={1.75} />
+    </span>
+  )
 }
 const unit = (k: PackKind) => (k === 'dictionary' ? 'mục từ' : k === 'deck' ? 'thẻ' : 'trang')
 
@@ -95,7 +103,7 @@ export default function LibraryPage() {
           <Button variant="ghost" size="sm" onClick={() => setImportOpen(true)}>
             <FileUp /> <span className="max-sm:hidden">Nhập tệp</span>
           </Button>
-          <Button size="sm" className="rounded-full" onClick={() => setShareOpen(true)}>
+          <Button size="sm" onClick={() => setShareOpen(true)}>
             <Upload /> Đóng góp
           </Button>
         </div>
@@ -104,11 +112,9 @@ export default function LibraryPage() {
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-6xl px-4 pt-6 pb-20 sm:px-8">
           {/* Mở đầu */}
-          <section className="focus-rise relative overflow-hidden rounded-[28px] border bg-[radial-gradient(90%_120%_at_0%_0%,var(--ink-soft),transparent_55%),radial-gradient(70%_100%_at_100%_100%,rgba(16,185,129,.10),transparent_60%)] px-6 py-8 sm:px-10">
+          <section className="focus-rise rounded-2xl border bg-card px-6 py-8 shadow-card sm:px-10">
             <div className="max-w-2xl">
-              <div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.18em] text-ink uppercase">
-                <Sparkles className="size-3.5" /> Học cùng cộng đồng
-              </div>
+              <div className="eyebrow">Thư viện cộng đồng</div>
               <h2 className="mt-2 font-heading text-3xl leading-tight font-semibold sm:text-4xl">Từ điển, bộ thẻ và mẫu — cài một lần, dùng ở mọi trang</h2>
               <p className="mt-2 text-[15px] text-muted-foreground">
                 Cài từ điển rồi bôi đen bất kỳ từ nào để tra nghĩa, nghe phát âm và lưu thành thẻ ôn tập. Bộ thẻ và mẫu sẽ thành trang của riêng bạn.
@@ -165,7 +171,7 @@ export default function LibraryPage() {
                 action={
                   <div className="inline-flex rounded-full bg-muted p-0.5 text-xs">
                     {(['popular', 'new'] as const).map((s) => (
-                      <button key={s} onClick={() => setSort(s)} className={cn('rounded-full px-2.5 py-1', sort === s ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground')}>
+                      <button key={s} onClick={() => setSort(s)} className={cn('rounded-full px-2.5 py-1', sort === s ? 'bg-background font-medium shadow-card' : 'text-muted-foreground')}>
                         {s === 'popular' ? 'Nhiều lượt cài' : 'Mới nhất'}
                       </button>
                     ))}
@@ -173,7 +179,7 @@ export default function LibraryPage() {
                 }
               >
                 {community === null ? (
-                  Array.from({ length: 3 }, (_, i) => <div key={i} className="h-52 animate-pulse rounded-3xl border bg-muted/40" />)
+                  Array.from({ length: 3 }, (_, i) => <div key={i} className="h-48 animate-pulse rounded-xl border bg-muted/40" />)
                 ) : community.length ? (
                   community.map((p, i) => (
                     <PackCard
@@ -227,62 +233,61 @@ function Shelf({ title, hint, action, children }: { title: string; hint?: string
 }
 
 function PackCard({ p, i, installed, busy, onInstall, onDelete }: { p: Pack; i: number; installed?: InstalledPack; busy: boolean; onInstall: () => void; onDelete?: () => void }) {
-  const tone = TONE[p.kind]
   return (
     <article
-      className="focus-rise group relative flex flex-col overflow-hidden rounded-3xl border bg-card transition-[transform,box-shadow] duration-300 hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-24px_rgba(30,20,80,.35)]"
+      className="focus-rise flex flex-col rounded-xl border bg-card p-5 shadow-card transition-[border-color,box-shadow] duration-200 hover:border-foreground/15 hover:shadow-pop"
       style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
     >
-      <div className={cn('relative h-20 bg-gradient-to-br', tone.cover)}>
-        <span className="absolute bottom-[-18px] left-5 grid size-12 place-items-center rounded-2xl border bg-card text-2xl shadow-sm transition-transform group-hover:-rotate-6">{p.icon ?? tone.icon}</span>
-        <span className={cn('absolute top-3 right-3 rounded-full px-2 py-0.5 text-[11px] font-medium', tone.chip)}>{KIND_LABEL[p.kind]}</span>
+      <div className="flex items-start gap-3">
+        <KindTile kind={p.kind} />
+        <div className="min-w-0 flex-1">
+          <h4 className="line-clamp-2 leading-snug font-medium">{p.title}</h4>
+          <div className="text-xs text-muted-foreground">
+            {KIND_LABEL[p.kind]} · <span className="tabular-nums">{p.size}</span> {unit(p.kind)}
+          </div>
+        </div>
       </div>
-      <div className="flex flex-1 flex-col px-5 pt-7 pb-4">
-        <h4 className="leading-snug font-semibold">{p.title}</h4>
-        <p className="mt-1 line-clamp-2 text-[13px] text-muted-foreground">{p.description}</p>
-        {!!p.tags?.length && (
-          <div className="mt-2 flex flex-wrap gap-1">
-            {p.tags.slice(0, 4).map((t) => (
-              <span key={t} className="rounded-md bg-muted px-1.5 py-px text-[11px] text-muted-foreground">
-                #{t}
-              </span>
-            ))}
-          </div>
-        )}
-        <div className="mt-auto flex items-center gap-2 pt-4">
-          <div className="min-w-0 flex-1 text-[11.5px] text-muted-foreground">
-            <span className="tabular-nums">
-              {p.size} {unit(p.kind)}
+      <p className="mt-3 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">{p.description}</p>
+      {!!p.tags?.length && (
+        <div className="mt-3 flex flex-wrap gap-1">
+          {p.tags.slice(0, 4).map((t) => (
+            <span key={t} className="rounded-md border px-1.5 py-px text-[11px] text-muted-foreground">
+              {t}
             </span>
-            {p.installs !== undefined && (
-              <span className="tabular-nums">
-                {' '}
-                · <Download className="inline size-3" /> {p.installs}
-              </span>
-            )}
-            {p.author && <span className="block truncate">bởi {p.author}</span>}
-          </div>
-          {onDelete && (
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" onClick={onDelete} aria-label="Gỡ khỏi cộng đồng" title="Gỡ gói của bạn khỏi Thư viện">
-              <Trash2 />
-            </Button>
-          )}
-          {installed ? (
-            installed.pageId ? (
-              <Button size="sm" variant="outline" className="rounded-full" onClick={() => openPage(installed.pageId!)}>
-                <Check /> Mở trang
-              </Button>
-            ) : (
-              <Button size="sm" variant="outline" className="rounded-full text-emerald-700 dark:text-emerald-300" disabled>
-                <Check /> Đã cài
-              </Button>
-            )
-          ) : (
-            <Button size="sm" className="rounded-full" onClick={onInstall} disabled={busy}>
-              {busy ? <Loader2 className="animate-spin" /> : <Download />} {p.kind === 'dictionary' ? 'Cài' : 'Thêm'}
-            </Button>
+          ))}
+        </div>
+      )}
+      <div className="mt-auto pt-4" />
+      <div className="flex items-center gap-2 border-t pt-3">
+        <div className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          {p.author && <>bởi {p.author}</>}
+          {p.installs !== undefined && (
+            <span className="tabular-nums">
+              {' '}
+              · <Download className="inline size-3 align-[-1px]" /> {p.installs}
+            </span>
           )}
         </div>
+        {onDelete && (
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" onClick={onDelete} aria-label="Gỡ khỏi cộng đồng" title="Gỡ gói của bạn khỏi Thư viện">
+            <Trash2 />
+          </Button>
+        )}
+        {installed ? (
+          installed.pageId ? (
+            <Button size="sm" variant="outline" onClick={() => openPage(installed.pageId!)}>
+              Mở trang
+            </Button>
+          ) : (
+            <span className="flex h-7 items-center gap-1 px-1 text-[0.8rem] text-muted-foreground">
+              <Check className="size-3.5" /> Đã cài
+            </span>
+          )
+        ) : (
+          <Button size="sm" variant="outline" onClick={onInstall} disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" /> : <Download />} {p.kind === 'dictionary' ? 'Cài' : 'Thêm'}
+          </Button>
+        )}
       </div>
     </article>
   )
@@ -297,7 +302,7 @@ function EmptyCommunity({ reason, onShare }: { reason: 'offline' | 'missing' | '
     empty: 'Chưa có ai đóng góp. Hãy là người đầu tiên chia sẻ bộ thẻ hoặc từ điển của bạn!',
   }[reason]
   return (
-    <div className="col-span-full flex flex-col items-center gap-3 rounded-3xl border border-dashed px-6 py-10 text-center">
+    <div className="col-span-full flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
       <Users className="size-8 text-muted-foreground/60" />
       <p className="max-w-md text-sm text-muted-foreground">{text}</p>
       {(reason === 'empty' || reason === 'nomatch') && (
@@ -312,18 +317,18 @@ function EmptyCommunity({ reason, onShare }: { reason: 'offline' | 'missing' | '
 function Installed({ list }: { list: InstalledPack[] }) {
   if (!list.length)
     return (
-      <div className="mt-8 rounded-3xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
+      <div className="mt-8 rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
         Chưa cài gói nào. Vào tab Khám phá để bắt đầu.
       </div>
     )
   return (
-    <ul className="mt-6 divide-y rounded-3xl border bg-card">
+    <ul className="mt-6 divide-y rounded-xl border bg-card shadow-card">
       {list
         .slice()
         .sort((a, b) => b.installedAt - a.installedAt)
         .map((p) => (
           <li key={p.id} className="flex items-center gap-3 px-5 py-3.5">
-            <span className={cn('grid size-10 shrink-0 place-items-center rounded-xl text-xl', TONE[p.kind].chip)}>{TONE[p.kind].icon}</span>
+            <KindTile kind={p.kind} />
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium">{p.title}</div>
               <div className="text-xs text-muted-foreground">
@@ -381,8 +386,8 @@ function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
         </DialogHeader>
         <div className="grid grid-cols-2 gap-2">
           {(['dictionary', 'deck'] as const).map((k) => (
-            <button key={k} onClick={() => setKind(k)} className={cn('rounded-2xl border p-3 text-left transition', kind === k ? 'border-ink/50 bg-ink-soft' : 'hover:bg-accent')}>
-              <div className="text-xl">{TONE[k].icon}</div>
+            <button key={k} onClick={() => setKind(k)} className={cn('rounded-xl border p-3 text-left transition', kind === k ? 'border-ink/50 bg-ink-soft' : 'hover:bg-accent')}>
+              <KindTile kind={k} />
               <div className="mt-1 text-sm font-medium">{KIND_LABEL[k]}</div>
               <div className="text-xs text-muted-foreground">{k === 'dictionary' ? 'Tra nghĩa khi bôi đen chữ' : 'Tạo trang thẻ để ôn tập'}</div>
             </button>
@@ -475,8 +480,8 @@ function ShareDialog({ open, onOpenChange, author, signedIn, onDone }: { open: b
           <div className="space-y-3">
             <div className="grid grid-cols-3 gap-2">
               {(['deck', 'template', 'dictionary'] as const).map((k) => (
-                <button key={k} onClick={() => setKind(k)} className={cn('rounded-2xl border p-2.5 text-left transition', kind === k ? 'border-ink/50 bg-ink-soft' : 'hover:bg-accent')}>
-                  <div className="text-lg">{TONE[k].icon}</div>
+                <button key={k} onClick={() => setKind(k)} className={cn('rounded-xl border p-2.5 text-left transition', kind === k ? 'border-ink/50 bg-ink-soft' : 'hover:bg-accent')}>
+                  <KindTile kind={k} className="size-8" />
                   <div className="text-[13px] font-medium">{KIND_LABEL[k]}</div>
                 </button>
               ))}

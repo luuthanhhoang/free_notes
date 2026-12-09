@@ -115,7 +115,7 @@ export default function Review({ open, onOpenChange }: { open: boolean; onOpenCh
                   <PageIcon meta={meta} size={12} /> {pageTitle(meta)} <ArrowUpRight className="size-3" />
                 </button>
               )}
-              <div key={cur.card.id + done} className="rounded-2xl border bg-card px-6 py-7 shadow-xs">
+              <div key={cur.card.id + done} className="rounded-2xl border bg-card px-6 py-7 shadow-card">
                 <div className="text-[1.15rem] font-medium [&_.doc-prose]:text-[1.15rem]">
                   <ReadOnlyDoc content={{ type: 'doc', content: [{ type: 'paragraph', content: cur.front }] }} />
                 </div>

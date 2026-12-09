@@ -60,7 +60,7 @@ export default function TodayPanel() {
       </div>
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         {/* Việc hôm nay */}
-        <div className="rounded-2xl border bg-card p-3 shadow-xs">
+        <div className="rounded-xl border bg-card p-3 shadow-card">
           <CardHead icon={<CheckCheck />} title="Việc cần làm" count={openCount} onMore={() => goTasks()} />
           <QuickAdd defaults={{ due: today }} lists={lists ?? []} className="mt-1 mb-1" />
           {todayTasks.length ? (
@@ -76,7 +76,7 @@ export default function TodayPanel() {
 
         <div className="grid gap-3">
           {/* Tập trung */}
-          <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-emerald-50 to-card p-3 shadow-xs dark:from-emerald-950/30">
+          <div className="relative overflow-hidden rounded-xl border bg-card p-3 shadow-card">
             <CardHead icon={<Sprout />} title="Tập trung" onMore={goFocus} />
             <div className="flex items-center gap-3">
               <Plant kind={running ? s.plant : prefs.plant} p={running && s.phase === 'focus' ? progress(s, now) : 1} className="size-20 shrink-0" />
@@ -103,7 +103,7 @@ export default function TodayPanel() {
           </div>
 
           {/* Lịch học */}
-          <div className="rounded-2xl border bg-card p-3 shadow-xs">
+          <div className="rounded-xl border bg-card p-3 shadow-card">
             <CardHead icon={<CalendarDays />} title="Lịch học hôm nay" onMore={goCalendar} />
             {classes.length ? (
               <ul className="space-y-1">

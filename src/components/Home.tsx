@@ -58,7 +58,7 @@ export function Home() {
 
           <button
             onClick={openPalette}
-            className="mt-8 flex h-11 w-full max-w-md items-center gap-2.5 rounded-xl border bg-card px-3.5 text-left text-sm text-muted-foreground shadow-xs transition-colors hover:border-foreground/20 hover:text-foreground"
+            className="mt-8 flex h-11 w-full max-w-md items-center gap-2.5 rounded-xl border bg-card px-3.5 text-left text-sm text-muted-foreground shadow-card transition-colors hover:border-foreground/20 hover:text-foreground"
           >
             <Search className="size-4" />
             <span className="flex-1">Tìm trang, sổ tay, nội dung…</span>
@@ -74,7 +74,7 @@ export function Home() {
             <h2 id="start" className="mb-3 text-sm font-medium text-foreground/80">
               Bắt đầu
             </h2>
-            <div className="grid grid-cols-2 gap-3 rounded-2xl bg-desk p-3 sm:p-4 md:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 rounded-2xl border bg-desk p-3 sm:p-4 md:grid-cols-4">
               <DeskItem title="Trang văn bản" desc="Gõ “/” để chèn bảng, việc cần làm, công thức" onClick={() => newPage('doc')}>
                 <SheetArt />
               </DeskItem>
@@ -168,7 +168,7 @@ function PdfArt() {
   return (
     <div className="relative h-[124px] w-[96px] rotate-[2.5deg] bg-paper shadow-sheet">
       {/* giấy dán đánh dấu */}
-      <span className="absolute -top-2 right-3 h-5 w-3 rounded-[1px] bg-marker shadow-xs" />
+      <span className="absolute -top-2 right-3 h-5 w-3 rounded-[1px] bg-marker shadow-card" />
       <span className="absolute top-2 left-2 rounded-[2px] bg-[#d1323f] px-1 text-[7px] leading-3 font-bold text-white">PDF</span>
       <div className="space-y-2 p-3 pt-7">
         <div className={line} />

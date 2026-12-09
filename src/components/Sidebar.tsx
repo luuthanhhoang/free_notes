@@ -166,7 +166,7 @@ export function Sidebar({ route }: { route: Route }) {
 
       <div className="space-y-0.5 px-2 pb-2">
         <CreateMenu>
-          <button className="mb-2 flex h-9 w-full items-center gap-2 rounded-lg bg-ink px-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-[filter,transform] hover:brightness-110 active:scale-[0.98] data-[state=open]:brightness-110">
+          <button className="mb-2 flex h-9 w-full items-center gap-2 rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground shadow-card transition-[opacity,transform] hover:opacity-90 active:scale-[0.98] data-[state=open]:opacity-90">
             <Plus className="size-4" strokeWidth={2.2} />
             Tạo mới
             <ChevronDown className="ml-auto size-3.5 opacity-70" />
@@ -329,7 +329,7 @@ function ReviewButton() {
       <SideButton onClick={() => setOpen(true)} icon={<Layers className="size-4" />}>
         Ôn tập
         {due > 0 && (
-          <span className="ml-auto rounded-full bg-ink px-1.5 py-px text-[11px] leading-4 font-semibold text-primary-foreground tabular-nums">{due > 99 ? '99+' : due}</span>
+          <span className="ml-auto rounded-full bg-ink px-1.5 py-px text-[11px] leading-4 font-semibold text-ink-foreground tabular-nums">{due > 99 ? '99+' : due}</span>
         )}
       </SideButton>
       {open && (

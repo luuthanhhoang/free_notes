@@ -241,7 +241,7 @@ export function PlayerBar({
   }
 
   return (
-    <div className="pointer-events-auto flex w-[min(36rem,calc(100%-1.5rem))] items-center gap-2 rounded-2xl border bg-popover/95 px-2.5 py-2 shadow-lg backdrop-blur-md">
+    <div className="pointer-events-auto flex w-[min(36rem,calc(100%-1.5rem))] items-center gap-2 rounded-2xl border bg-popover/95 px-2.5 py-2 shadow-float backdrop-blur-md">
       {url && (
         <audio
           ref={audio}

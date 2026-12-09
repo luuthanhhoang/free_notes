@@ -122,7 +122,7 @@ export default function CalendarPage() {
             <div key={k} className="min-w-0 flex-1 border-l px-1.5 py-1.5">
               <button onClick={() => narrow || setAnchor(d)} className="flex items-baseline gap-1.5 px-1">
                 <span className={cn('text-xs text-muted-foreground', isToday && 'text-ink')}>{WEEKDAYS[d.getDay()]}</span>
-                <span className={cn('grid size-7 place-items-center rounded-full text-sm font-semibold tabular-nums', isToday && 'bg-ink text-primary-foreground')}>{d.getDate()}</span>
+                <span className={cn('grid size-7 place-items-center rounded-full text-sm font-semibold tabular-nums', isToday && 'bg-ink text-ink-foreground')}>{d.getDate()}</span>
               </button>
               <div className="mt-1 max-h-20 space-y-0.5 overflow-y-auto">
                 {dayTasks.slice(0, 4).map((t) => (
@@ -188,7 +188,7 @@ export default function CalendarPage() {
                       key={o.e.id + o.at}
                       onClick={() => setDraft({ ...o.e, occurrence: o.at })}
                       className={cn(
-                        'absolute overflow-hidden rounded-lg border-l-[3px] px-1.5 py-1 text-left text-[11.5px] leading-tight shadow-xs transition-[transform,box-shadow] hover:z-10 hover:shadow-md',
+                        'absolute overflow-hidden rounded-lg border-l-[3px] px-1.5 py-1 text-left text-[11.5px] leading-tight shadow-card transition-[transform,box-shadow] hover:z-10 hover:shadow-pop',
                         past && 'opacity-60',
                       )}
                       style={{

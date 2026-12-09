@@ -110,7 +110,7 @@ export function CheckCircle({ done, priority, onToggle }: { done: boolean; prior
       className={cn(
         'group/check grid size-[18px] shrink-0 place-items-center rounded-full border-[1.5px] transition-[background,border-color,transform] active:scale-90',
         done
-          ? 'border-ink bg-ink text-primary-foreground'
+          ? 'border-ink bg-ink text-ink-foreground'
           : priority === 3
             ? 'border-red-500 bg-red-500/8'
             : priority === 2

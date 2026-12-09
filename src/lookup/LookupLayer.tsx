@@ -99,7 +99,7 @@ export function LookupLayer() {
           <button
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setReq(pill)}
-            className="flex h-8 items-center gap-1.5 rounded-full border bg-popover/95 px-3 text-[12.5px] font-medium text-popover-foreground shadow-[0_6px_24px_-6px_rgba(0,0,0,.25)] backdrop-blur-md transition hover:border-ink/40 hover:text-ink"
+            className="flex h-8 items-center gap-1.5 rounded-full border bg-popover/95 px-3 text-[12.5px] font-medium text-popover-foreground shadow-pop backdrop-blur-md transition hover:border-ink/40 hover:text-ink"
             title={`Tra cứu (${modKey}⇧L)`}
           >
             {pill.text.split(' ').length > 6 ? <Languages className="size-3.5 text-ink" /> : <BookOpen className="size-3.5 text-ink" />}
@@ -188,7 +188,7 @@ function LookupPanel({ req, onClose }: { req: Req; onClose: () => void }) {
       role="dialog"
       aria-label="Tra cứu"
       className={cn(
-        'fixed z-[75] flex flex-col overflow-hidden border bg-popover text-popover-foreground shadow-[0_24px_60px_-20px_rgba(20,10,60,.35)]',
+        'fixed z-[75] flex flex-col overflow-hidden border bg-popover text-popover-foreground shadow-float',
         mobile ? 'inset-x-0 bottom-0 max-h-[78dvh] rounded-t-3xl animate-in slide-in-from-bottom-8 duration-200' : 'max-h-[min(560px,80vh)] w-96 rounded-2xl animate-in fade-in-0 zoom-in-95 duration-150',
         !mobile && !pos && 'invisible',
       )}
@@ -366,14 +366,14 @@ function SaveCard({ term, mean: initial, ipa, pos, ex }: { term: string; mean: s
       </div>
     )
   return (
-    <div className="mt-4 rounded-2xl border bg-card p-3">
-      <div className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">Lưu thành thẻ ôn tập</div>
+    <div className="mt-4 rounded-xl border bg-card p-3">
+      <div className="eyebrow">Lưu thành thẻ ôn tập</div>
       <div className="mt-2 flex flex-wrap gap-1">
         {VOCAB_TYPES.map((t) => (
           <button
             key={t}
             onClick={() => setType(t)}
-            className={cn('rounded-full px-2.5 py-1 text-[11.5px] transition', type === t ? 'bg-ink text-white dark:text-background' : 'bg-muted text-muted-foreground hover:text-foreground')}
+            className={cn('rounded-full px-2.5 py-1 text-[11.5px] transition', type === t ? 'bg-ink text-ink-foreground' : 'bg-muted text-muted-foreground hover:text-foreground')}
           >
             {t}
           </button>
@@ -400,7 +400,7 @@ function SaveCard({ term, mean: initial, ipa, pos, ex }: { term: string; mean: s
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mt-4">
-      <div className="mb-1.5 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">{title}</div>
+      <div className="mb-1.5 eyebrow">{title}</div>
       <div className="space-y-2">{children}</div>
     </div>
   )
