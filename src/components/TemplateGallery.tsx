@@ -3,7 +3,7 @@ import { FileText, FolderClosed, Loader2, NotebookPen } from 'lucide-react'
 import type { Paper } from '@/db'
 import { openPage, toast } from '@/lib/app'
 import { cn } from '@/lib/utils'
-import { TEMPLATES, TEMPLATE_CATEGORIES, type Template, type TemplateCategory } from '@/lib/templates'
+import { TEMPLATES, TEMPLATE_CATEGORIES, type PreviewBlock, type Template, type TemplateCategory } from '@/lib/templates'
 import { PAPER_COLORS, paperGeometry } from '@/ink/paper'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 
@@ -70,19 +70,22 @@ export default function TemplateGallery({
                 disabled={!!busy}
                 className="group text-left outline-none disabled:cursor-wait"
               >
-                <div className="relative aspect-[4/3] overflow-hidden rounded-xl border bg-paper shadow-sm transition-[transform,box-shadow] duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-focus-visible:ring-2 group-focus-visible:ring-ring">
-                  <TemplatePreview t={t} />
+                <div className="relative aspect-[4/3] overflow-hidden rounded-xl border bg-muted/60 transition-[border-color,box-shadow] duration-200 group-hover:border-foreground/15 group-hover:shadow-md group-focus-visible:ring-2 group-focus-visible:ring-ring">
+                  <div className="absolute inset-x-[9%] top-[11%] -bottom-2 overflow-hidden rounded-t-[7px] bg-paper shadow-[0_1px_3px_rgb(0_0_0/0.08),0_0_0_1px_rgb(0_0_0/0.05)] transition-transform duration-300 ease-out group-hover:-translate-y-1">
+                    <TemplatePreview t={t} />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-paper to-transparent" />
+                  </div>
                   {busy === t.id && (
                     <div className="absolute inset-0 grid place-items-center bg-background/60">
                       <Loader2 className="size-5 animate-spin text-ink" />
                     </div>
                   )}
                 </div>
-                <div className="mt-2 flex items-center gap-1.5 text-sm font-medium">
+                <div className="mt-2.5 flex items-center gap-1.5 px-0.5 text-sm font-medium">
                   <KindIcon kind={t.kind} />
                   <span className="truncate">{t.title}</span>
                 </div>
-                <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-muted-foreground">{t.desc}</p>
+                <p className="mt-0.5 line-clamp-2 px-0.5 text-xs leading-snug text-muted-foreground">{t.desc}</p>
               </button>
             ))}
           </div>
@@ -98,34 +101,101 @@ function KindIcon({ kind }: { kind: Template['kind'] }) {
 }
 
 function TemplatePreview({ t }: { t: Template }) {
-  if (!Array.isArray(t.preview)) return <PaperPreview paper={t.preview.paper} />
-  if (t.kind === 'folder') {
+  const pv = t.preview
+  if ('paper' in pv) return <PaperPreview paper={pv.paper} />
+  if ('items' in pv) {
     return (
-      <div className="flex h-full flex-col justify-center gap-1.5 bg-muted/40 p-3">
-        {t.preview.map((line) => (
-          <div key={line} className="truncate rounded-md border bg-card px-2 py-1.5 text-[11px] text-zinc-700 shadow-xs">
-            {line}
+      <div className="flex h-full flex-col gap-1.5 p-3 text-zinc-700 *:shrink-0">
+        <div className="mb-0.5 flex items-center gap-1.5">
+          <span className="text-[15px] leading-none">{t.icon}</span>
+          <span className="truncate font-heading text-[11px] font-semibold text-zinc-800">{t.title}</span>
+        </div>
+        {pv.items.map((line) => (
+          <div key={line} className="flex items-center gap-1.5 rounded-[5px] border border-zinc-200 px-1.5 py-1 text-[9.5px] leading-tight">
+            <span className="truncate">{line}</span>
           </div>
         ))}
       </div>
     )
   }
   return (
-    <div className="h-full p-3 text-zinc-800">
-      <div className="mb-1.5 flex items-center gap-1.5">
-        <span className="text-base leading-none">{t.icon}</span>
-        <span className="truncate font-heading text-[13px] font-semibold">{t.title}</span>
-      </div>
-      <div className="space-y-1.5">
-        {t.preview.map((line, i) => (
-          <div key={i}>
-            <div className="truncate text-[10px] font-semibold text-zinc-600">{line}</div>
-            <div className="mt-0.5 h-1 w-full rounded-full bg-zinc-900/10" />
-          </div>
-        ))}
-      </div>
+    <div className="flex h-full flex-col gap-[5px] px-3 pt-3 text-zinc-700 *:shrink-0">
+      <span className="text-[17px] leading-none">{t.icon}</span>
+      <div className="truncate font-heading text-[11.5px] leading-tight font-semibold text-zinc-900">{t.title}</div>
+      {pv.blocks.map((b, i) => (
+        <MiniBlock key={i} b={b} />
+      ))}
     </div>
   )
+}
+
+const Bar = ({ w = '100%' }: { w?: string }) => <div className="h-[3px] shrink-0 rounded-full bg-zinc-200" style={{ width: w }} />
+
+/** Một khối nội dung vẽ thu nhỏ: đủ để nhận ra bố cục, không cần đọc được */
+function MiniBlock({ b }: { b: PreviewBlock }) {
+  switch (b.t) {
+    case 'h':
+      return <div className="mt-1 truncate text-[8.5px] leading-tight font-semibold text-zinc-800">{b.text}</div>
+    case 'p':
+      return (
+        <div className="space-y-[3px]">
+          <Bar />
+          <Bar w="62%" />
+        </div>
+      )
+    case 'callout':
+      return (
+        <div className="flex items-center gap-1 rounded-[4px] bg-zinc-100 px-1.5 py-1">
+          <span className="text-[8px] leading-none">{b.emoji}</span>
+          <Bar w="70%" />
+        </div>
+      )
+    case 'table':
+      return (
+        <div className="grid overflow-hidden rounded-[3px] border border-zinc-200" style={{ gridTemplateColumns: `repeat(${b.cols}, 1fr)` }}>
+          {Array.from({ length: b.cols * b.rows }, (_, i) => (
+            <div key={i} className={cn('h-[7px] border-zinc-200', i < b.cols && 'bg-zinc-100', i % b.cols && 'border-l', i >= b.cols && 'border-t')} />
+          ))}
+        </div>
+      )
+    case 'todo':
+      return (
+        <div className="space-y-[4px]">
+          {Array.from({ length: b.n }, (_, i) => (
+            <div key={i} className="flex items-center gap-1">
+              <span className="size-[6px] shrink-0 rounded-[1.5px] border border-zinc-400" />
+              <Bar w={i % 2 ? '48%' : '66%'} />
+            </div>
+          ))}
+        </div>
+      )
+    case 'list':
+      return (
+        <div className="space-y-[4px]">
+          {Array.from({ length: b.n }, (_, i) => (
+            <div key={i} className="flex items-center gap-1">
+              <span className="size-[3px] shrink-0 rounded-full bg-zinc-400" />
+              <Bar w={i % 2 ? '52%' : '72%'} />
+            </div>
+          ))}
+        </div>
+      )
+    case 'toggle':
+      return (
+        <div className="flex items-center gap-1 text-[8px] leading-tight text-zinc-600">
+          <span className="text-[6px] text-zinc-400">▶</span>
+          <span className="truncate">{b.text}</span>
+        </div>
+      )
+    case 'quote':
+      return (
+        <div className="border-l-2 border-zinc-300 py-px pl-1.5">
+          <Bar w="80%" />
+        </div>
+      )
+    case 'math':
+      return <div className="py-0.5 text-center font-serif text-[8.5px] text-zinc-600 italic">f′(x) = lim (f(x+h) − f(x)) / h</div>
+  }
 }
 
 /** Xem trước mẫu giấy: vẽ phần đầu trang A4 bằng SVG */
@@ -134,7 +204,7 @@ function PaperPreview({ paper }: { paper: Paper }) {
   const H = 1123
   const items = paper === 'blank' ? [] : paperGeometry(paper, W, H)
   return (
-    <svg viewBox={`0 0 ${W} ${W * 0.75}`} className="size-full" aria-hidden>
+    <svg viewBox={`0 0 ${W} ${W * 0.8}`} preserveAspectRatio="xMidYMin slice" className="size-full" aria-hidden>
       {items.map((it, i) =>
         it.t === 'line' ? (
           <line key={i} x1={it.x1} y1={it.y1} x2={it.x2} y2={it.y2} stroke={PAPER_COLORS[it.tone]} strokeWidth={it.w * 1.6} />

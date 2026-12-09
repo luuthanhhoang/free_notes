@@ -121,10 +121,30 @@ export function Sidebar({ route }: { route: Route }) {
     await db.pages.update(dragged, { parentId: target.parentId ?? null, order })
   }
 
+  /** Thả vào thùng rác: chuyển trang (cùng các trang con) vào thùng rác, có Hoàn tác */
+  const [overTrash, setOverTrash] = useState(false)
+  const onDropTrash = async () => {
+    const id = drag?.id
+    setDrag(null)
+    setOverTrash(false)
+    const meta = id && pages?.find((p) => p.id === id)
+    if (!meta) return
+    await trashPage(meta.id)
+    if (location.pathname.includes(meta.id)) goHome()
+    toast(`Đã chuyển “${pageTitle(meta)}” vào thùng rác.`, { label: 'Hoàn tác', run: () => restoreAndOpen(meta.id) })
+  }
+
   return (
     <aside className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground" aria-label="Thanh bên">
       <div className="flex h-12 shrink-0 items-center gap-1 px-2">
-        <AccountMenu />
+        <button
+          onClick={goHome}
+          className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left transition-colors hover:bg-sidebar-accent"
+          aria-label="Về trang chủ"
+        >
+          <Logo />
+          <span className="truncate font-heading text-[1.1rem] font-semibold tracking-tight text-foreground">Mực</span>
+        </button>
         <button
           onClick={toggleSidebar}
           className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
@@ -191,19 +211,36 @@ export function Sidebar({ route }: { route: Route }) {
       </div>
 
       <div className="shrink-0 space-y-0.5 border-t border-sidebar-border px-2 py-2">
-        <SideButton onClick={goTrash} active={route.name === 'trash'} icon={<Trash2 className="size-4" />}>
-          Thùng rác
-        </SideButton>
-        <div className="flex items-center">
-          <div className="min-w-0 flex-1">
-            <SideButton onClick={() => openSettings('sync')} icon={<Settings2 className="size-4" />}>
-              Cài đặt
-            </SideButton>
-          </div>
-          <button onClick={() => openSettings('sync')} className="shrink-0 rounded-md px-2 py-1.5 hover:bg-sidebar-accent" aria-label="Trạng thái đồng bộ">
-            <SyncBadge compact />
-          </button>
+        <div
+          onDragOver={(e) => {
+            if (!drag) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            if (!overTrash) setOverTrash(true)
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOverTrash(false)
+          }}
+          onDrop={(e) => {
+            e.preventDefault()
+            onDropTrash()
+          }}
+          className={cn(
+            'rounded-md transition-[background-color,box-shadow,transform] duration-150',
+            drag && 'outline-1 outline-offset-[-1px] outline-muted-foreground/40 outline-dashed',
+            overTrash && 'scale-[1.02] bg-destructive/10 outline-destructive/60 [&_*]:text-destructive',
+          )}
+        >
+          <SideButton onClick={goTrash} active={route.name === 'trash' && !drag} icon={<Trash2 className={cn('size-4', overTrash && 'animate-bounce')} />}>
+            {overTrash ? 'Thả để bỏ vào thùng rác' : 'Thùng rác'}
+          </SideButton>
         </div>
+        <SideButton onClick={() => openSettings('sync')} icon={<Settings2 className="size-4" />}>
+          Cài đặt
+        </SideButton>
+      </div>
+      <div className="shrink-0 border-t border-sidebar-border p-2">
+        <AccountMenu />
       </div>
     </aside>
   )
@@ -478,23 +515,32 @@ function RowMenu({ meta }: { meta: PageMeta }) {
   )
 }
 
+/** Tài khoản ở đáy thanh bên (giống Slack, Linear, Notion…): ảnh, tên, trạng thái đồng bộ */
 function AccountMenu() {
   const { user, profile } = useAuth()
   const { openSettings } = useShell()
-  const name = user ? profile?.display_name || user.email || '' : 'Mực'
+  const name = user ? profile?.display_name || user.email || '' : 'Khách'
+  const sub = user ? (profile?.display_name ? user.email : null) : cloudEnabled ? 'Chưa đăng nhập' : 'Lưu trên máy này'
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left transition-colors hover:bg-sidebar-accent">
-          {user ? <Avatar name={name} url={profile?.avatar_url} size={24} /> : <Logo />}
-          <span className="min-w-0 flex-1">
-            <span className={cn('block truncate text-sm font-semibold text-foreground', !user && 'font-heading text-[1.05rem] tracking-tight')}>{name}</span>
-            {!user && cloudEnabled && <span className="-mt-0.5 block truncate text-[11px] text-muted-foreground">Chưa đăng nhập</span>}
+        <button className="flex h-11 w-full min-w-0 items-center gap-2.5 rounded-lg px-1.5 text-left transition-colors hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent">
+          {user ? (
+            <Avatar name={name} url={profile?.avatar_url} size={28} />
+          ) : (
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-sidebar-accent text-muted-foreground ring-1 ring-sidebar-border">
+              <UserRound className="size-4" />
+            </span>
+          )}
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="block truncate text-sm font-medium text-foreground">{name}</span>
+            {sub && <span className="block truncate text-[11px] text-muted-foreground">{sub}</span>}
           </span>
+          <SyncBadge compact />
           <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
+      <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-(--radix-dropdown-menu-trigger-width) min-w-60">
         {user ? (
           <>
             <div className="flex items-center gap-2.5 px-2 py-2">

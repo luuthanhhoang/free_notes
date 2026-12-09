@@ -14,6 +14,44 @@ export const TEMPLATE_CATEGORIES: { id: TemplateCategory | 'all'; label: string 
   { id: 'handwriting', label: 'Viết tay' },
 ]
 
+/** Khối thu gọn để vẽ trang giấy mini trong thư viện mẫu */
+export type PreviewBlock =
+  | { t: 'h'; text: string }
+  | { t: 'callout'; emoji: string }
+  | { t: 'table'; cols: number; rows: number }
+  | { t: 'todo'; n: number }
+  | { t: 'list'; n: number }
+  | { t: 'toggle'; text: string }
+  | { t: 'quote' }
+  | { t: 'p' }
+  | { t: 'math' }
+
+const toPreview = (n: JSONContent): PreviewBlock | null => {
+  switch (n.type) {
+    case 'heading':
+      return { t: 'h', text: n.content?.[0]?.text ?? '' }
+    case 'callout':
+      return { t: 'callout', emoji: n.attrs?.emoji ?? '💡' }
+    case 'table':
+      return { t: 'table', cols: n.content?.[0]?.content?.length ?? 2, rows: Math.min(n.content?.length ?? 2, 4) }
+    case 'taskList':
+      return { t: 'todo', n: Math.min(n.content?.length ?? 1, 3) }
+    case 'bulletList':
+    case 'orderedList':
+      return { t: 'list', n: Math.min(n.content?.length ?? 1, 3) }
+    case 'details':
+      return { t: 'toggle', text: n.content?.[0]?.content?.[0]?.text ?? '' }
+    case 'blockquote':
+      return { t: 'quote' }
+    case 'blockMath':
+      return { t: 'math' }
+    case 'paragraph':
+      return { t: 'p' }
+    default:
+      return null
+  }
+}
+
 export interface Template {
   id: string
   title: string
@@ -21,8 +59,8 @@ export interface Template {
   icon: string
   kind: PageKind
   category: TemplateCategory
-  /** gợi ý xem trước: dòng tiêu đề các phần, hoặc loại giấy */
-  preview: string[] | { paper: Paper }
+  /** gợi ý xem trước: khối nội dung (trang), loại giấy (sổ) hoặc danh sách trang con (thư mục) */
+  preview: { blocks: PreviewBlock[] } | { paper: Paper } | { items: string[] }
   create: (parentId: string | null) => Promise<string>
 }
 
@@ -97,18 +135,13 @@ const docTemplate = (
     icon,
     kind: 'doc',
     category,
-    preview: (sample.content ?? [])
-      .filter((n) => n.type === 'heading' || n.type === 'callout' || n.type === 'table' || n.type === 'taskList')
-      .slice(0, 5)
-      .map((n) =>
-        n.type === 'heading'
-          ? (n.content?.[0]?.text ?? '')
-          : n.type === 'table'
-            ? '▦ Bảng'
-            : n.type === 'taskList'
-              ? '☐ Việc cần làm'
-              : `${n.attrs?.emoji ?? '💡'} Ghi chú`,
-      ),
+    preview: {
+      blocks: (sample.content ?? [])
+        .slice(0, -1) // bỏ đoạn trống cuối
+        .map(toPreview)
+        .filter((x): x is PreviewBlock => !!x)
+        .slice(0, 8),
+    },
     create: (parentId) => {
       const r = build()
       return createPage('doc', parentId, { title: r.title ?? title, icon, doc: r.doc })
@@ -299,7 +332,7 @@ export const TEMPLATES: Template[] = [
     icon: '📁',
     kind: 'folder',
     category: 'study',
-    preview: ['🎓 Ghi chú bài giảng', '📒 Sổ ghi chép Cornell', '🧠 Đề cương ôn thi'],
+    preview: { items: ['🎓 Ghi chú bài giảng', '📒 Sổ ghi chép Cornell', '🧠 Đề cương ôn thi'] },
     create: async (parentId) => {
       const id = await createPage('folder', parentId, { title: 'Môn học mới', icon: '📁' })
       for (const tid of ['lecture', 'nb-cornell', 'exam']) await TEMPLATES.find((x) => x.id === tid)!.create(id)
@@ -313,7 +346,7 @@ export const TEMPLATES: Template[] = [
     icon: '🗂️',
     kind: 'folder',
     category: 'work',
-    preview: ['🚀 Kế hoạch dự án', '📋 Biên bản cuộc họp', '✅ Việc cần làm'],
+    preview: { items: ['🚀 Kế hoạch dự án', '📋 Biên bản cuộc họp', '✅ Việc cần làm'] },
     create: async (parentId) => {
       const id = await createPage('folder', parentId, { title: 'Dự án mới', icon: '🗂️' })
       for (const tid of ['project', 'meeting', 'todo']) await TEMPLATES.find((x) => x.id === tid)!.create(id)

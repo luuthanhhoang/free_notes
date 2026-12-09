@@ -19,6 +19,7 @@ import {
   type MentionState,
 } from './menus'
 import { filterSlash, imageToDataUrl, type SlashItem } from './commands'
+import { BlockHandle } from './BlockHandle'
 import { Topbar } from '@/components/Topbar'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { EmojiPicker } from '@/components/EmojiPicker'
@@ -165,6 +166,7 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
   const dismissedAt = useRef<number | null>(null)
   const saveTimer = useRef<number | undefined>(undefined)
   const editorRef = useRef<Editor | null>(null)
+  const editorBox = useRef<HTMLDivElement>(null)
 
   /* @ nhắc trang */
   const pages = usePages()
@@ -380,7 +382,10 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
 
   return (
     <>
-      <EditorContent editor={editor} />
+      <div ref={editorBox} className="relative">
+        <EditorContent editor={editor} />
+        {editor && <BlockHandle editor={editor} container={editorBox} />}
+      </div>
       {/* Bấm vào khoảng trống dưới nội dung → con trỏ xuống cuối trang (như Notion) */}
       <div
         aria-hidden
