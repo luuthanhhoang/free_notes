@@ -4,6 +4,7 @@ import { Loader2, Mic, Pause, Play, RotateCcw, Square, Trash2, X } from 'lucide-
 import { db, type Recording } from '@/db'
 import { fetchRemoteFile } from '@/sync/engine'
 import { toast } from '@/lib/app'
+import { audioExt, baseMime, isWebKit, pickRecordingMime, sniffAudioType } from './media'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,10 +28,26 @@ export const fmtTime = (ms: number) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
-const pickMime = () =>
-  ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(
-    (t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t),
-  ) ?? ''
+/** Safari 17+: báo hệ thống đang ghi/phát → âm thanh ra loa ngoài, không lí nhí ở loa thoại,
+ *  và vẫn phát khi gạt nút im lặng */
+function setAudioSession(type: 'play-and-record' | 'playback' | 'auto') {
+  const s = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+  if (s) {
+    try {
+      s.type = type
+    } catch {
+      /* trình duyệt không cho đổi: bỏ qua */
+    }
+  }
+}
+
+/** Blob phát được trên Safari: đúng kiểu MIME (đoán từ nội dung nếu mất), nằm trong bộ nhớ
+ *  chứ không trỏ vào IndexedDB (WebKit hay lỗi khi phát media thẳng từ Blob của IndexedDB) */
+async function playableBlob(blob: Blob): Promise<Blob> {
+  const buf = await blob.arrayBuffer()
+  const type = sniffAudioType(new Uint8Array(buf.slice(0, 16))) ?? baseMime(blob.type || '', 'audio/mp4')
+  return new Blob([buf], { type })
+}
 
 /** Ghi âm bằng micro; dừng → lưu tệp vào kho và trả về bản ghi */
 export function useRecorder(onSaved: (r: Recording) => void) {
@@ -48,37 +65,72 @@ export function useRecorder(onSaved: (r: Recording) => void) {
 
   const start = useCallback(async () => {
     if (rec.current) return
+    if (!window.isSecureContext) {
+      toast('Ghi âm chỉ chạy trên trang https:// (hoặc localhost).')
+      return
+    }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      toast('Trình duyệt này chưa hỗ trợ ghi âm.')
+      toast('Trình duyệt này chưa hỗ trợ ghi âm. Trên iPad hãy dùng Safari iPadOS 14.5 trở lên.')
       return
     }
     let stream: MediaStream
     try {
+      setAudioSession('play-and-record')
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-    } catch {
-      toast('Chưa được phép dùng micro. Hãy cho phép trong cài đặt trình duyệt rồi thử lại.')
+    } catch (err) {
+      setAudioSession('auto')
+      const name = (err as DOMException)?.name
+      toast(
+        name === 'NotAllowedError'
+          ? 'Mực chưa được dùng micro. Trên iPad: Cài đặt › Safari › Micrô (hoặc chạm “aA” trên thanh địa chỉ › Cài đặt trang web) rồi chọn Cho phép.'
+          : name === 'NotFoundError'
+            ? 'Không tìm thấy micro trên thiết bị này.'
+            : 'Không mở được micro (có thể ứng dụng khác đang dùng). Thử lại nhé.',
+      )
       return
     }
-    const mime = pickMime()
-    const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 48_000 } : undefined)
+    const webkit = isWebKit()
+    const mime = pickRecordingMime((t) => MediaRecorder.isTypeSupported(t), webkit)
+    let mr: MediaRecorder
+    try {
+      mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64_000 } : undefined)
+    } catch {
+      mr = new MediaRecorder(stream)
+    }
     const chunks: Blob[] = []
     const startedAt = Date.now()
-    mr.ondataavailable = (e) => e.data.size && chunks.push(e.data)
+    mr.ondataavailable = (e) => {
+      if (e.data && e.data.size) chunks.push(e.data)
+    }
+    mr.onerror = () => toast('Ghi âm bị gián đoạn. Phần đã ghi vẫn được lưu.')
     mr.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop())
+      setAudioSession('auto')
       rec.current = null
       setState(null)
       setElapsed(0)
       const duration = Date.now() - startedAt
-      if (duration < 1000 || !chunks.length) return
-      const type = mr.mimeType || chunks[0].type || 'audio/webm'
+      if (duration < 1000 || !chunks.length) {
+        if (duration >= 1000) toast('Không thu được âm thanh nào. Kiểm tra micro rồi thử lại.')
+        return
+      }
+      const raw = new Blob(chunks, { type: chunks[0].type || mr.mimeType || mime })
+      const head = new Uint8Array(await raw.slice(0, 16).arrayBuffer())
+      const type = sniffAudioType(head) ?? baseMime(mr.mimeType || chunks[0].type || mime || '', webkit ? 'audio/mp4' : 'audio/webm')
       const blob = new Blob(chunks, { type })
       const fileId = nanoid(12)
-      const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm'
-      await db.files.add({ id: fileId, name: `ghi-am-${new Date(startedAt).toISOString().slice(0, 16)}.${ext}`, type, size: blob.size, blob, createdAt: Date.now() })
+      try {
+        await db.files.add({ id: fileId, name: `ghi-am-${new Date(startedAt).toISOString().slice(0, 16)}.${audioExt(type)}`, type, size: blob.size, blob, createdAt: Date.now() })
+      } catch (err) {
+        console.error(err)
+        toast('Không lưu được bản ghi (bộ nhớ trình duyệt đầy?).')
+        return
+      }
       savedRef.current({ id: nanoid(10), fileId, startedAt, duration })
     }
-    mr.start(1000)
+    // Safari ghi MP4: cắt lát theo giây có thể sinh tệp không phát được → để trình duyệt tự gom một lần
+    if (webkit) mr.start()
+    else mr.start(1000)
     rec.current = mr
     setState({ startedAt })
   }, [])
@@ -91,6 +143,19 @@ export function useRecorder(onSaved: (r: Recording) => void) {
   useEffect(() => stop, [stop])
 
   return { recording: !!state, startedAt: state?.startedAt ?? 0, elapsed, start, stop }
+}
+
+/** Tua an toàn: Safari ném lỗi nếu tua trước khi tải xong thông tin tệp → chờ rồi tua */
+function seek(a: HTMLAudioElement, ms: number) {
+  const go = () => {
+    try {
+      a.currentTime = ms / 1000
+    } catch {
+      /* chưa tua được: bỏ qua */
+    }
+  }
+  if (a.readyState >= 1) go()
+  else a.addEventListener('loadedmetadata', go, { once: true })
 }
 
 const when = (ts: number) =>
@@ -194,15 +259,24 @@ export function PlayerBar({
     setUrl(null)
     setFailed(false)
     ;(async () => {
-      const blob = (await db.files.get(rec.fileId))?.blob ?? (await fetchRemoteFile(rec.fileId))
-      if (!alive) return
-      if (!blob) return setFailed(true)
-      u = URL.createObjectURL(blob)
-      setUrl(u)
+      try {
+        const stored = (await db.files.get(rec.fileId))?.blob ?? (await fetchRemoteFile(rec.fileId))
+        if (!alive) return
+        if (!stored) return setFailed(true)
+        const blob = await playableBlob(stored)
+        if (!alive) return
+        u = URL.createObjectURL(blob)
+        setAudioSession('playback')
+        setUrl(u)
+      } catch (err) {
+        console.error(err)
+        if (alive) setFailed(true)
+      }
     })()
     return () => {
       alive = false
       if (u) URL.revokeObjectURL(u)
+      setAudioSession('auto')
     }
   }, [rec.fileId])
 
@@ -212,7 +286,7 @@ export function PlayerBar({
   useEffect(() => {
     const a = audio.current
     if (!a || !seekTo) return
-    a.currentTime = seekTo.ms / 1000
+    seek(a, seekTo.ms)
     setT(seekTo.ms)
     a.play().catch(() => {})
   }, [seekTo])
@@ -232,12 +306,17 @@ export function PlayerBar({
   const toggle = () => {
     const a = audio.current
     if (!a) return
-    if (a.paused) a.play().catch(() => toast('Không phát được bản ghi này.'))
-    else a.pause()
+    if (a.paused) {
+      // Safari: phát từ đầu sau khi đã hết bài
+      if (a.ended) seek(a, 0)
+      a.play().catch((err: DOMException) =>
+        toast(err?.name === 'NotAllowedError' ? 'Chạm nút phát thêm lần nữa để nghe.' : 'Không phát được bản ghi này.'),
+      )
+    } else a.pause()
   }
   const back10 = () => {
     const a = audio.current
-    if (a) a.currentTime = Math.max(0, a.currentTime - 10)
+    if (a) seek(a, Math.max(0, a.currentTime * 1000 - 10_000))
   }
 
   return (
@@ -247,6 +326,8 @@ export function PlayerBar({
           ref={audio}
           src={url}
           autoPlay
+          playsInline
+          preload="auto"
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
@@ -271,7 +352,7 @@ export function PlayerBar({
         onChange={(e) => {
           const v = Number(e.target.value)
           setT(v)
-          if (audio.current) audio.current.currentTime = v / 1000
+          if (audio.current) seek(audio.current, v)
         }}
         className="h-1 min-w-0 flex-1 cursor-pointer accent-[var(--ink)]"
         aria-label="Vị trí phát"

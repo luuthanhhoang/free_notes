@@ -63,6 +63,7 @@ function InkBlockView({ node, updateAttributes, deleteNode, selected, editor }: 
             strokes={strokes}
             onChange={(next) => updateAttributes({ strokes: next })}
             settings={tools.settings}
+            onPenDetected={() => !tools.st.penOnly && tools.update((s) => ({ ...s, penOnly: true }))}
             paper="dotted"
             readOnly={!editable}
           />

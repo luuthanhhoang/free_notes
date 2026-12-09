@@ -186,6 +186,10 @@
   #root {
     height: 100%;
   }
+  /* Bỏ chạm đúp để phóng cả trang (và độ trễ 300ms của nó) — vẫn cuộn, vẫn chụm được */
+  html {
+    touch-action: manipulation;
+  }
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-feature-settings: 'ss01', 'cv11';
@@ -244,9 +248,16 @@
   }
   .ink-live {
     cursor: crosshair;
+  }
+  /* Không chọn chữ, không hiện kính lúp/menu khi nhấn giữ bút hay ngón tay trên trang */
+  .ink-surface,
+  .ink-desk {
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
+  }
+  .ink-desk-content {
+    transform-origin: 0 0;
   }
   .ink-live.tool-eraser {
     cursor: none;
@@ -277,6 +288,8 @@
     outline-offset: 2px;
     background: rgb(255 255 255 / 0.65);
     caret-color: oklch(0.47 0.2 287);
+    user-select: text;
+    -webkit-user-select: text;
   }
   .ink-text-editor::placeholder {
     color: #9aa1b1;

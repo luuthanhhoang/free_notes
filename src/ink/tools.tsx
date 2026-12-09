@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { Eraser, Highlighter, ImagePlus, Lasso, PenLine, Redo2, Type, Undo2 } from 'lucide-react'
+import { Eraser, Highlighter, Hourglass, ImagePlus, Lasso, PenLine, Redo2, Settings2, Type, Undo2 } from 'lucide-react'
 import type { InkSettings, ToolId } from './InkSurface'
 import { readLocal, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
@@ -14,46 +14,70 @@ export const HIGHLIGHT_SIZES = [12, 18, 26]
 export const ERASER_SIZES = [6, 14, 28]
 export const TEXT_SIZES = [15, 20, 28, 40]
 
-interface ToolState {
+export interface ToolState {
   tool: ToolId
+  /** công cụ dùng ngay trước — để chạm đúp đổi qua lại (thay cho chạm đúp thân bút) */
+  prevTool: ToolId
   pen: { color: string; size: number }
   highlighter: { color: string; size: number }
+  laser: { color: string; size: number }
   eraserSize: number
   text: { color: string; size: number }
   penOnly: boolean
+  /** gạch đi gạch lại lên nét để xoá */
+  scribbleErase: boolean
+  /** giữ yên bút cuối nét để nắn thành hình */
+  holdToShape: boolean
+  /** chạm đúp một ngón lên trang để đổi qua lại công cụ (khi chỉ bút mới viết) */
+  fingerSwap: boolean
 }
 
 const DEFAULTS: ToolState = {
   tool: 'pen',
+  prevTool: 'eraser',
   pen: { color: PEN_COLORS[0], size: PEN_SIZES[1] },
   highlighter: { color: HIGHLIGHT_COLORS[0], size: HIGHLIGHT_SIZES[1] },
+  laser: { color: PEN_COLORS[3], size: PEN_SIZES[2] },
   eraserSize: ERASER_SIZES[1],
   text: { color: PEN_COLORS[0], size: TEXT_SIZES[1] },
   penOnly: false,
+  scribbleErase: true,
+  holdToShape: true,
+  fingerSwap: true,
 }
 
+/** Đổi công cụ, nhớ công cụ trước đó */
+export const withTool = (s: ToolState, tool: ToolId): ToolState =>
+  s.tool === tool ? s : { ...s, tool, prevTool: s.tool }
+
 export function useInkTools(key = 'fn:tools') {
-  const [st, setSt] = useState<ToolState>(() => readLocal(key, DEFAULTS))
+  // gộp với mặc định: bản lưu cũ có thể thiếu các trường mới
+  const [st, setSt] = useState<ToolState>(() => ({ ...DEFAULTS, ...readLocal<Partial<ToolState>>(key, DEFAULTS) }))
   const update = useCallback(
     (fn: (s: ToolState) => ToolState) =>
       setSt((s) => {
-        const n = fn(s)
+        let n = fn(s)
+        if (n.tool !== s.tool && n.prevTool === s.prevTool) n = { ...n, prevTool: s.tool }
         writeLocal(key, n)
         return n
       }),
     [key],
   )
-  const settings: InkSettings = useMemo(
-    () => ({
+  /** quay về công cụ trước (chạm đúp) */
+  const swap = useCallback(() => update((s) => ({ ...s, tool: s.prevTool, prevTool: s.tool })), [update])
+  const settings: InkSettings = useMemo(() => {
+    const cur = st.tool === 'highlighter' ? st.highlighter : st.tool === 'text' ? st.text : st.tool === 'laser' ? st.laser : st.pen
+    return {
       tool: st.tool,
-      color: st.tool === 'highlighter' ? st.highlighter.color : st.tool === 'text' ? st.text.color : st.pen.color,
-      size: st.tool === 'highlighter' ? st.highlighter.size : st.tool === 'text' ? st.text.size : st.pen.size,
+      color: cur.color,
+      size: cur.size,
       eraserSize: st.eraserSize,
       penOnly: st.penOnly,
-    }),
-    [st],
-  )
-  return { st, settings, update }
+      scribbleErase: st.scribbleErase,
+      holdToShape: st.holdToShape,
+    }
+  }, [st])
+  return { st, settings, update, swap }
 }
 
 export type InkTools = ReturnType<typeof useInkTools>
@@ -63,6 +87,7 @@ const TOOL_META: { id: ToolId; label: string; key: string; Icon: typeof PenLine 
   { id: 'highlighter', label: 'Bút dạ quang', key: 'H', Icon: Highlighter },
   { id: 'eraser', label: 'Tẩy', key: 'E', Icon: Eraser },
   { id: 'lasso', label: 'Chọn vùng (lasso)', key: 'L', Icon: Lasso },
+  { id: 'laser', label: 'Bút tạm — nét tự phai', key: 'K', Icon: Hourglass },
   { id: 'text', label: 'Hộp chữ', key: 'T', Icon: Type },
 ]
 
@@ -212,8 +237,9 @@ export function ToolDock({
   const isText = st.tool === 'text'
   const colors = isHL ? HIGHLIGHT_COLORS : PEN_COLORS
   const sizes = isEraser ? ERASER_SIZES : isHL ? HIGHLIGHT_SIZES : isText ? TEXT_SIZES : PEN_SIZES
-  const curColor = isHL ? st.highlighter.color : isText ? st.text.color : st.pen.color
-  const curSize = isEraser ? st.eraserSize : isHL ? st.highlighter.size : isText ? st.text.size : st.pen.size
+  const isLaser = st.tool === 'laser'
+  const curColor = isHL ? st.highlighter.color : isText ? st.text.color : isLaser ? st.laser.color : st.pen.color
+  const curSize = isEraser ? st.eraserSize : isHL ? st.highlighter.size : isText ? st.text.size : isLaser ? st.laser.size : st.pen.size
 
   const setColor = (color: string) =>
     update((s) =>
@@ -221,7 +247,9 @@ export function ToolDock({
         ? { ...s, highlighter: { ...s.highlighter, color } }
         : s.tool === 'text'
           ? { ...s, text: { ...s.text, color } }
-          : { ...s, tool: 'pen', pen: { ...s.pen, color } },
+          : s.tool === 'laser'
+            ? { ...s, laser: { ...s.laser, color } }
+            : withTool({ ...s, pen: { ...s.pen, color } }, 'pen'),
     )
   const setSize = (size: number) =>
     update((s) =>
@@ -231,7 +259,9 @@ export function ToolDock({
           ? { ...s, highlighter: { ...s.highlighter, size } }
           : s.tool === 'text'
             ? { ...s, text: { ...s.text, size } }
-            : { ...s, pen: { ...s.pen, size } },
+            : s.tool === 'laser'
+              ? { ...s, laser: { ...s.laser, size } }
+              : { ...s, pen: { ...s.pen, size } },
     )
 
   const isLasso = st.tool === 'lasso'
@@ -256,7 +286,7 @@ export function ToolDock({
         return (
           <Tip key={id} label={label} kbd={compact ? undefined : key}>
             <button
-              onClick={() => update((s) => ({ ...s, tool: id }))}
+              onClick={() => update((s) => withTool(s, id))}
               aria-pressed={active}
               aria-label={label}
               className={cn(
@@ -266,10 +296,10 @@ export function ToolDock({
               )}
             >
               <Icon size={icon} strokeWidth={1.75} />
-              {(id === 'pen' || id === 'highlighter' || id === 'text') && (
+              {(id === 'pen' || id === 'highlighter' || id === 'text' || id === 'laser') && (
                 <span
                   className={cn('absolute bottom-1 h-[3px] rounded-full transition-all', active ? 'w-4' : 'w-2.5 opacity-70')}
-                  style={{ background: id === 'pen' ? st.pen.color : id === 'text' ? st.text.color : st.highlighter.color }}
+                  style={{ background: id === 'pen' ? st.pen.color : id === 'text' ? st.text.color : id === 'laser' ? st.laser.color : st.highlighter.color }}
                 />
               )}
             </button>
@@ -350,6 +380,107 @@ export function ToolDock({
         </>
       )}
       {extra}
+      {!compact && (
+        <>
+          <Sep />
+          <PencilSettings tools={tools} btn={btn} icon={icon} />
+        </>
+      )}
     </div>
+  )
+}
+
+/* ---------- Cài đặt bút & cử chỉ ---------- */
+
+function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      className="flex w-full items-start gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-accent"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm">{label}</span>
+        <span className="block text-xs leading-snug text-muted-foreground">{hint}</span>
+      </span>
+      <span
+        aria-hidden
+        className={cn(
+          'mt-0.5 flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors',
+          on ? 'bg-foreground' : 'bg-foreground/15',
+        )}
+      >
+        <span className={cn('size-4 rounded-full bg-background shadow-sm transition-transform', on && 'translate-x-4')} />
+      </span>
+    </button>
+  )
+}
+
+const GESTURES: [string, string][] = [
+  ['Chụm hai ngón', 'Phóng to, thu nhỏ trang'],
+  ['Chạm hai ngón', 'Hoàn tác'],
+  ['Chạm ba ngón', 'Làm lại'],
+  ['Gạch đi gạch lại lên chữ', 'Xoá những nét bị gạch'],
+  ['Vẽ rồi giữ yên bút', 'Nắn thành đường thẳng, tròn, tam giác, chữ nhật'],
+  ['Chạm đúp một ngón', 'Đổi qua lại công cụ vừa dùng'],
+]
+
+function PencilSettings({ tools, btn, icon }: { tools: InkTools; btn: string; icon: number }) {
+  const { st, update } = tools
+  const set = (patch: Partial<ToolState>) => update((s) => ({ ...s, ...patch }))
+  return (
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <button
+              aria-label="Cài đặt bút và cử chỉ"
+              className={cn('grid shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground active:scale-95', btn)}
+            >
+              <Settings2 size={icon - 1} strokeWidth={1.75} />
+            </button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="top">Bút và cử chỉ</TooltipContent>
+      </Tooltip>
+      <PopoverContent side="top" align="end" className="w-80 p-1.5" onOpenAutoFocus={(e) => e.preventDefault()}>
+        <div className="px-2 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">Bút cảm ứng</div>
+        <Toggle
+          on={st.penOnly}
+          onChange={(v) => set({ penOnly: v })}
+          label="Chỉ bút mới viết"
+          hint="Ngón tay dùng để cuộn, chụm, chạm cử chỉ; tay tì lên màn hình không để lại vết."
+        />
+        <Toggle
+          on={st.scribbleErase}
+          onChange={(v) => set({ scribbleErase: v })}
+          label="Gạch để xoá"
+          hint="Gạch đi gạch lại thật nhanh lên chữ để xoá chữ đó."
+        />
+        <Toggle
+          on={st.holdToShape}
+          onChange={(v) => set({ holdToShape: v })}
+          label="Giữ để nắn hình"
+          hint="Vẽ xong giữ yên bút nửa giây để nắn thành hình gọn."
+        />
+        <Toggle
+          on={st.fingerSwap}
+          onChange={(v) => set({ fingerSwap: v })}
+          label="Chạm đúp ngón tay để đổi công cụ"
+          hint="Thay cho chạm đúp thân bút (trình duyệt không nhận được cử chỉ đó)."
+        />
+        <div className="mx-2 my-1.5 h-px bg-border" />
+        <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">Cử chỉ</div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-2 pb-1.5 text-xs">
+          {GESTURES.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-foreground">{k}</dt>
+              <dd className="text-muted-foreground">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </PopoverContent>
+    </Popover>
   )
 }

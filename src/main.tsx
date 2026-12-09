@@ -6,6 +6,9 @@ import App from './App'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthProvider } from '@/sync/auth'
+import { installPenTapFallback } from '@/lib/penTap'
+
+installPenTapFallback()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

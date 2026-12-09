@@ -23,10 +23,32 @@ function Tooltip({
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
 }
 
+/* Chỉ chuột mới mở chú thích khi lướt qua. Apple Pencil (lơ lửng trên iPad) cũng phát pointermove;
+ * nếu chú thích bật ra ngay lúc đó, Safari coi là "nội dung đổi khi hover" và nuốt mất cú chạm
+ * đầu tiên → bút không bấm được nút. Chặn trước khi Radix xử lý (Radix bỏ qua khi defaultPrevented). */
+const mouseOnly = (e: React.PointerEvent) => {
+  if (e.pointerType !== 'mouse') e.preventDefault()
+}
+
 function TooltipTrigger({
+  onPointerMove,
+  onPointerEnter,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
+  return (
+    <TooltipPrimitive.Trigger
+      data-slot="tooltip-trigger"
+      onPointerMove={(e) => {
+        mouseOnly(e)
+        onPointerMove?.(e)
+      }}
+      onPointerEnter={(e) => {
+        mouseOnly(e)
+        onPointerEnter?.(e)
+      }}
+      {...props}
+    />
+  )
 }
 
 function TooltipContent({

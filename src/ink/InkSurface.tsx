@@ -7,10 +7,11 @@ import type { Paper, SheetItem, Stroke, TextItem } from '../db'
 import { ItemsLayer, TextEditor, TEXT_LINE, TEXT_PAD, hitItem, itemsBounds, transformItem } from './items'
 import { boundsOf, drawAll, drawStroke, hitStroke, isFuture, type Replay } from './render'
 import { recognizeShape } from './shapes'
+import { isScribble, mapPressure, scribbleTargets, smoothPressure } from './gestures'
 import { PAPER_COLORS, paperGeometry } from './paper'
 import { PEN_COLORS } from './tools'
 
-export type ToolId = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'text'
+export type ToolId = 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'text' | 'laser'
 
 /* Yêu cầu chọn sẵn đối tượng vừa chèn (vd: ảnh) — trang nào chứa nó sẽ tự chọn */
 const pendingSelect = new Set<string>()
@@ -25,7 +26,15 @@ export interface InkSettings {
   eraserSize: number
   /** Chỉ vẽ bằng bút (Apple Pencil/S Pen); ngón tay dùng để cuộn */
   penOnly: boolean
+  /** gạch đi gạch lại lên nét để xoá (mặc định bật) */
+  scribbleErase?: boolean
+  /** giữ yên bút cuối nét để nắn hình (mặc định bật) */
+  holdToShape?: boolean
 }
+
+/** Bút tạm: nét giữ nguyên trong lúc đang viết, phai dần sau khi ngừng viết */
+const LASER_HOLD = 1100
+const LASER_FADE = 650
 
 interface Props {
   /** kích thước logic của trang */
@@ -230,14 +239,19 @@ export const InkSurface = memo(function InkSurface(props: Props) {
   }, [strokes, hidden, pxW, pxH, near, width, replayKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- Lớp nét đang vẽ (độ trễ thấp) ---------- */
-  type Active =
-    | { pointerId: number; mode: 'draw'; stroke: Stroke; snapped?: boolean }
-    | { pointerId: number; mode: 'erase'; hidden: Set<string> }
-    | { pointerId: number; mode: 'lasso'; path: number[][] }
-    | { pointerId: number; mode: 'move' | 'scale'; start: number[]; ox: number; oy: number; dx: number; dy: number; k: number; d0: number }
+  type Active = { pointerId: number; touch: boolean } & (
+    | { mode: 'draw'; stroke: Stroke; snapped?: boolean; laser?: boolean; pen: boolean }
+    | { mode: 'erase'; hidden: Set<string> }
+    | { mode: 'lasso'; path: number[][] }
+    | { mode: 'move' | 'scale'; start: number[]; ox: number; oy: number; dx: number; dy: number; k: number; d0: number }
+  )
   const active = useRef<Active | null>(null)
   const predicted = useRef<number[][]>([])
-  const cursor = useRef<{ x: number; y: number } | null>(null)
+  const cursor = useRef<{ x: number; y: number; pen?: boolean } | null>(null)
+  /** ngón tay đang đặt trên trang — từ 2 ngón trở lên là cử chỉ, không phải nét vẽ */
+  const touches = useRef(new Set<number>())
+  /** nét của bút tạm đang phai */
+  const lasers = useRef<{ strokes: Stroke[]; last: number }>({ strokes: [], last: 0 })
   const raf = useRef(0)
   const liveCtx = useRef<CanvasRenderingContext2D | null>(null)
   const hold = useRef<{ timer: number; x: number; y: number }>({ timer: 0, x: 0, y: 0 })
@@ -258,10 +272,31 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     ctx.clearRect(0, 0, c.width, c.height)
     ctx.setTransform(k, 0, 0, k, 0, 0)
     const a = active.current
+    // Bút tạm: các nét giữ nguyên khi đang viết, ngừng viết một lúc thì phai cùng nhau
+    const lz = lasers.current
+    let again = false
+    if (lz.strokes.length) {
+      const idle = a?.mode === 'draw' && a.laser ? 0 : performance.now() - lz.last
+      const alpha = idle < LASER_HOLD ? 1 : 1 - (idle - LASER_HOLD) / LASER_FADE
+      if (alpha <= 0) lz.strokes = []
+      else {
+        ctx.shadowColor = lz.strokes[0].color
+        ctx.shadowBlur = 6 / k
+        for (const st of lz.strokes) drawStroke(ctx, st, false, alpha)
+        ctx.shadowBlur = 0
+        ctx.globalAlpha = 1
+        again = true
+      }
+    }
     if (a?.mode === 'draw') {
       const s =
         predicted.current.length && !a.snapped ? { ...a.stroke, points: a.stroke.points.concat(predicted.current) } : a.stroke
+      if (a.laser) {
+        ctx.shadowColor = s.color
+        ctx.shadowBlur = 6 / k
+      }
       drawStroke(ctx, s, true)
+      ctx.shadowBlur = 0
       ctx.globalAlpha = 1
     } else if (a?.mode === 'lasso') {
       const p = a.path
@@ -288,18 +323,29 @@ export const InkSurface = memo(function InkSurface(props: Props) {
       ctx.globalAlpha = 1
     }
     const cur = cursor.current
-    if (cur && propsRef.current.settings.tool === 'eraser') {
+    const st = propsRef.current.settings
+    if (cur && st.tool === 'eraser') {
       ctx.setTransform(k, 0, 0, k, 0, 0)
       ctx.beginPath()
-      ctx.arc(cur.x, cur.y, propsRef.current.settings.eraserSize, 0, Math.PI * 2)
+      ctx.arc(cur.x, cur.y, st.eraserSize, 0, Math.PI * 2)
       ctx.lineWidth = 1.2 / k
       ctx.strokeStyle = 'rgba(40,40,48,.55)'
       ctx.fillStyle = 'rgba(255,255,255,.35)'
       ctx.fill()
       ctx.stroke()
+    } else if (cur?.pen && !a && (st.tool === 'pen' || st.tool === 'highlighter' || st.tool === 'laser')) {
+      // Bút lơ lửng (iPad có hỗ trợ): xem trước chỗ và cỡ nét sắp viết
+      ctx.setTransform(k, 0, 0, k, 0, 0)
+      ctx.beginPath()
+      ctx.arc(cur.x, cur.y, Math.max(1.2, st.size * (st.tool === 'highlighter' ? 0.5 : 0.42)), 0, Math.PI * 2)
+      ctx.globalAlpha = st.tool === 'highlighter' ? HOVER_HL_ALPHA : 0.45
+      ctx.fillStyle = st.color
+      ctx.fill()
+      ctx.globalAlpha = 1
     }
+    if (again) schedule()
   }
-  const schedule = () => {
+  function schedule() {
     if (!raf.current) raf.current = requestAnimationFrame(paintLive)
   }
   useEffect(
@@ -334,7 +380,8 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     const r = liveRef.current!.getBoundingClientRect()
     const x = ((e.clientX - r.left) * width) / r.width
     const y = ((e.clientY - r.top) * height) / r.height
-    const p = e.pointerType === 'pen' ? Math.max(0.08, e.pressure || 0.5) : 0.5
+    // Bút: áp lực thật, nâng phần nhẹ lên để nét liền mạch. Chuột/ngón tay: áp lực giả lập
+    const p = e.pointerType === 'pen' ? (e.pressure > 0 ? mapPressure(e.pressure) : 0.5) : 0.5
     return [Math.round(x * 100) / 100, Math.round(y * 100) / 100, Math.round(p * 1000) / 1000]
   }
   /** đổi px màn hình → đơn vị logic */
@@ -352,9 +399,27 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     return changed
   }
 
+  /** Huỷ thao tác đang dở (ngón thứ hai chạm xuống, bút đè lên ngón tay, trình duyệt cướp cử chỉ) */
+  const cancelActive = () => {
+    const a = active.current
+    if (!a) return
+    active.current = null
+    predicted.current = []
+    clearTimeout(hold.current.timer)
+    if (a.mode === 'erase') setHidden(null)
+    else if (a.mode === 'move' || a.mode === 'scale') {
+      xform.current = null
+      setHidden(null)
+      if (boxRef.current) boxRef.current.style.transform = ''
+      itemsRef.current?.querySelectorAll<HTMLElement>('[data-item]').forEach((el) => (el.style.transform = ''))
+    }
+    schedule()
+  }
+
   /* Giữ yên bút → nắn hình */
   const armHold = (pt: number[]) => {
     clearTimeout(hold.current.timer)
+    if (propsRef.current.settings.holdToShape === false) return
     hold.current = {
       x: pt[0],
       y: pt[1],
@@ -368,7 +433,7 @@ export const InkSurface = memo(function InkSurface(props: Props) {
         predicted.current = []
         navigator.vibrate?.(8)
         schedule()
-      }, 480),
+      }, 520),
     }
   }
 
@@ -383,10 +448,31 @@ export const InkSurface = memo(function InkSurface(props: Props) {
   }
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (readOnly || active.current) return
+    if (readOnly) return
+    const isTouch = e.pointerType === 'touch'
+    const isPen = e.pointerType === 'pen'
+    if (isTouch) {
+      // ngón đầu tiên của một lần chạm mới: dọn các ngón cũ bị sót (nhấc tay ngoài trang)
+      if (e.isPrimary) touches.current.clear()
+      touches.current.add(e.pointerId)
+      // Ngón thứ hai: đây là cử chỉ (chụm, chạm hai ngón) → bỏ nét ngón tay đang vẽ dở
+      if (touches.current.size > 1) {
+        if (active.current?.touch) cancelActive()
+        return
+      }
+    }
+    if (active.current) {
+      // Bút luôn được ưu tiên: lòng bàn tay/ngón tay chạm trước thì bỏ, nhường cho bút
+      if (isPen && active.current.touch) cancelActive()
+      else return
+    }
     const { settings, onPenDetected } = propsRef.current
-    if (e.pointerType === 'pen') onPenDetected?.()
-    if (settings.penOnly && e.pointerType === 'touch') return
+    if (isPen) onPenDetected?.()
+    if (isTouch) {
+      if (settings.penOnly) return
+      // Vết chạm to bất thường = lòng bàn tay tì lên màn hình
+      if (e.width > 80 || e.height > 80) return
+    }
     if (e.pointerType === 'mouse' && e.button !== 0) return
     e.preventDefault()
     const pt = toPoint(e.nativeEvent)
@@ -433,7 +519,7 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     const erasing = settings.tool === 'eraser' || (e.pointerType === 'pen' && (e.buttons & 32) === 32)
     if (erasing) {
       const set = new Set<string>()
-      active.current = { pointerId: e.pointerId, mode: 'erase', hidden: set }
+      active.current = { pointerId: e.pointerId, touch: isTouch, mode: 'erase', hidden: set }
       if (eraseAt(pt, set)) setHidden(new Set(set))
       cursor.current = { x: pt[0], y: pt[1] }
     } else if (settings.tool === 'lasso') {
@@ -445,6 +531,7 @@ export const InkSurface = memo(function InkSurface(props: Props) {
         const oy = region === 'scale' ? b[1] - pad : 0
         active.current = {
           pointerId: e.pointerId,
+          touch: isTouch,
           mode: region,
           start: pt,
           ox,
@@ -458,23 +545,28 @@ export const InkSurface = memo(function InkSurface(props: Props) {
         setHidden(new Set(sel))
       } else {
         if (sel.length) setSel([])
-        active.current = { pointerId: e.pointerId, mode: 'lasso', path: [pt] }
+        active.current = { pointerId: e.pointerId, touch: isTouch, mode: 'lasso', path: [pt] }
       }
     } else {
+      const laser = settings.tool === 'laser'
+      cursor.current = null
       active.current = {
         pointerId: e.pointerId,
+        touch: isTouch,
         mode: 'draw',
+        laser,
+        pen: isPen,
         stroke: {
           id: nanoid(10),
-          tool: settings.tool as 'pen' | 'highlighter',
+          tool: settings.tool === 'highlighter' ? 'highlighter' : 'pen',
           color: settings.color,
           size: settings.size,
           points: [pt],
-          sim: e.pointerType !== 'pen',
+          sim: !isPen || !(e.pressure > 0),
           at: Date.now(),
         },
       }
-      armHold(pt)
+      if (!laser) armHold(pt)
     }
     schedule()
   }
@@ -485,10 +577,10 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     if (!a) {
       if (readOnly || e.pointerType === 'touch') return
       const tool = propsRef.current.settings.tool
-      // Con trỏ tẩy khi di chuột/bút lơ lửng
-      if (tool === 'eraser') {
+      // Con trỏ tẩy khi di chuột/bút lơ lửng; bút lơ lửng thì xem trước đầu bút
+      if (tool === 'eraser' || (e.pointerType === 'pen' && e.buttons === 0 && tool !== 'lasso' && tool !== 'text')) {
         const pt = toPoint(ne)
-        cursor.current = { x: pt[0], y: pt[1] }
+        cursor.current = { x: pt[0], y: pt[1], pen: e.pointerType === 'pen' }
         schedule()
       } else if (tool === 'lasso') {
         const r = selRegion(toPoint(ne))
@@ -511,13 +603,21 @@ export const InkSurface = memo(function InkSurface(props: Props) {
         for (const ev of list) {
           const p = toPoint(ev)
           const q = pts[pts.length - 1]
-          // bỏ điểm trùng để giữ dữ liệu gọn
-          if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 0.35) pts.push(p)
+          // áp lực làm mượt theo thời gian: nét không phình xẹp theo rung tay
+          if (a.pen && !a.stroke.sim) p[2] = smoothPressure(q[2], p[2])
+          // bỏ điểm trùng để giữ dữ liệu gọn (nhưng vẫn cập nhật áp lực)
+          if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 0.3) pts.push(p)
+          else if (pts.length > 1) q[2] = p[2]
         }
         const last = pts[pts.length - 1]
-        if (Math.hypot(last[0] - hold.current.x, last[1] - hold.current.y) > px(3)) armHold(last)
-        const pred = ne.getPredictedEvents?.() ?? []
-        predicted.current = pred.slice(0, 2).map(toPoint)
+        if (!a.laser && Math.hypot(last[0] - hold.current.x, last[1] - hold.current.y) > px(3)) armHold(last)
+        // Điểm đoán trước (Safari/Chrome): nét bám sát đầu bút, độ trễ cảm nhận thấp hơn
+        const pred = a.pen ? (ne.getPredictedEvents?.() ?? []) : []
+        predicted.current = pred.slice(0, 3).map((ev) => {
+          const p = toPoint(ev)
+          p[2] = last[2]
+          return p
+        })
       }
     } else if (a.mode === 'erase') {
       let changed = false
@@ -564,13 +664,35 @@ export const InkSurface = memo(function InkSurface(props: Props) {
   }
 
   const finish = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') touches.current.delete(e.pointerId)
     const a = active.current
     if (!a || a.pointerId !== e.pointerId) return
+    // Trình duyệt cướp cử chỉ của ngón tay (cuộn/chụm) → bỏ nét dở, không lưu vết lạ
+    if (e.type === 'pointercancel' && a.touch) {
+      cancelActive()
+      return
+    }
     active.current = null
     predicted.current = []
     clearTimeout(hold.current.timer)
-    const { strokes: cur, onChange } = propsRef.current
-    if (a.mode === 'draw') {
+    const { strokes: cur, onChange, settings } = propsRef.current
+    if (a.mode === 'draw' && a.laser) {
+      lasers.current.strokes.push(a.stroke)
+      lasers.current.last = performance.now()
+      schedule()
+    } else if (a.mode === 'draw' && !a.snapped && a.stroke.tool === 'pen' && settings.scribbleErase !== false && isScribble(a.stroke.points)) {
+      // Gạch xoá: nét gạch đè lên chữ → xoá chữ đó, không để lại nét gạch
+      const ids = new Set(scribbleTargets(cur, a.stroke.points, px(3)))
+      if (ids.size) {
+        navigator.vibrate?.(10)
+        schedule()
+        onChange(cur.filter((s) => !ids.has(s.id)))
+      } else {
+        pending.current = { ...a.stroke, points: a.stroke.points }
+        schedule()
+        onChange([...cur, pending.current])
+      }
+    } else if (a.mode === 'draw') {
       // Vẫn hiển thị trên lớp tạm cho tới khi lớp chính nhận nét → không giật hình
       pending.current = { ...a.stroke, points: a.stroke.points }
       schedule()
@@ -611,7 +733,8 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     }
   }
 
-  const onPointerLeave = () => {
+  const onPointerLeave = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') touches.current.delete(e.pointerId)
     if (!active.current && cursor.current) {
       cursor.current = null
       schedule()
@@ -728,6 +851,7 @@ export const InkSurface = memo(function InkSurface(props: Props) {
             onPointerUp={finish}
             onPointerCancel={finish}
             onPointerLeave={onPointerLeave}
+            onContextMenu={(e) => e.preventDefault()}
           />
         </>
       )}
@@ -777,6 +901,7 @@ export const InkSurface = memo(function InkSurface(props: Props) {
 })
 
 const r2 = (v: number) => Math.round(v * 100) / 100
+const HOVER_HL_ALPHA = 0.3
 const EMPTY_ITEMS: SheetItem[] = []
 
 function selColor(strokes: Stroke[], items: SheetItem[]): string | null {

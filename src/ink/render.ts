@@ -45,7 +45,7 @@ export function strokeOptions(s: Pick<Stroke, 'tool' | 'size' | 'sim'>, last: bo
   }
   return {
     size: s.size,
-    thinning: s.sim ? 0.55 : 0.68,
+    thinning: s.sim ? 0.55 : 0.6,
     smoothing: 0.62,
     streamline: s.sim ? 0.42 : 0.32,
     simulatePressure: !!s.sim,

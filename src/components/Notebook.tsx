@@ -9,6 +9,7 @@ import { PdfLayer } from '@/ink/pdf'
 import { PAPERS } from '@/ink/render'
 import { PagesPanel } from '@/ink/PagesPanel'
 import { ToolDock, useInkTools } from '@/ink/tools'
+import { useDeskGestures } from '@/ink/useDeskGestures'
 import { pageTitle, readLocal, toast, writeLocal } from '@/lib/app'
 import { onRemoteContent } from '@/sync/engine'
 import { onContentReplaced, saveWithHistory } from '@/lib/versions'
@@ -383,9 +384,40 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
 
   /* ---------- Thu phóng ---------- */
   const deskRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
   const [deskW, setDeskW] = useState(900)
   const [zoom, setZoom] = useState(1)
-  const anchor = useRef<{ rx: number; ry: number; mx: number; my: number } | null>(null)
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+  /** điểm neo khi thu phóng: một vị trí trên một trang giấy, và chỗ nó phải nằm trên màn hình sau khi phóng */
+  const anchor = useRef<{ sheet: string; fx: number; fy: number; mx: number; my: number } | null>(null)
+
+  /** Neo theo trang giấy nằm dưới điểm (clientX, clientY); sau khi phóng, điểm đó sẽ nằm ở (toX, toY) */
+  const anchorAt = (clientX: number, clientY: number, toX = clientX, toY = clientY) => {
+    const el = deskRef.current
+    if (!el) return
+    const d = el.getBoundingClientRect()
+    let best: { sheet: string; r: DOMRect } | null = null
+    let bestDist = Infinity
+    for (const sec of el.querySelectorAll<HTMLElement>('[data-sheet]')) {
+      const surf = sec.querySelector<HTMLElement>('.ink-surface')
+      if (!surf) continue
+      const r = surf.getBoundingClientRect()
+      const dist = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0
+      if (dist < bestDist) {
+        bestDist = dist
+        best = { sheet: sec.dataset.sheet!, r }
+      }
+    }
+    if (!best) return
+    anchor.current = {
+      sheet: best.sheet,
+      fx: (clientX - best.r.left) / best.r.width,
+      fy: (clientY - best.r.top) / best.r.height,
+      mx: toX - d.left,
+      my: toY - d.top,
+    }
+  }
 
   useLayoutEffect(() => {
     const el = deskRef.current
@@ -399,26 +431,55 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
     const el = deskRef.current
     if (!el) return
     const nz = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z))
-    const px = mx ?? el.clientWidth / 2
-    const py = my ?? el.clientHeight / 2
-    anchor.current = {
-      rx: (el.scrollLeft + px) / Math.max(1, el.scrollWidth),
-      ry: (el.scrollTop + py) / Math.max(1, el.scrollHeight),
-      mx: px,
-      my: py,
-    }
+    const d = el.getBoundingClientRect()
+    anchorAtRef.current(d.left + (mx ?? el.clientWidth / 2), d.top + (my ?? el.clientHeight / 2))
     setZoom(nz)
   }, [])
+  const anchorAtRef = useRef(anchorAt)
+  anchorAtRef.current = anchorAt
 
-  // Giữ nguyên điểm dưới con trỏ khi thu phóng
+  // Giữ nguyên điểm dưới con trỏ/ngón tay khi thu phóng; gỡ bản xem trước của cử chỉ chụm
   useLayoutEffect(() => {
     const el = deskRef.current
+    if (contentRef.current) contentRef.current.style.transform = ''
     const a = anchor.current
     if (!el || !a) return
     anchor.current = null
-    el.scrollLeft = a.rx * el.scrollWidth - a.mx
-    el.scrollTop = a.ry * el.scrollHeight - a.my
+    const surf = el.querySelector<HTMLElement>(`[data-sheet="${a.sheet}"] .ink-surface`)
+    if (!surf) return
+    const r = surf.getBoundingClientRect()
+    const d = el.getBoundingClientRect()
+    el.scrollLeft += r.left + a.fx * r.width - (d.left + a.mx)
+    el.scrollTop += r.top + a.fy * r.height - (d.top + a.my)
   }, [zoom])
+
+  /* Cử chỉ ngón tay: chụm để phóng, chạm hai/ba ngón để hoàn tác/làm lại, chạm đúp để đổi công cụ */
+  useDeskGestures({
+    deskRef,
+    contentRef,
+    enabled: nb !== null,
+    clampScale: (s) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoomRef.current * s)) / zoomRef.current,
+    onPinchEnd: ({ scale, from, to }) => {
+      const z = zoomRef.current
+      const nz = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z * scale)) * 100) / 100
+      if (nz === z) {
+        // không đổi mức phóng: chỉ kéo trang theo hai ngón
+        if (contentRef.current) contentRef.current.style.transform = ''
+        deskRef.current?.scrollBy(from.x - to.x, from.y - to.y)
+        return
+      }
+      anchorAtRef.current(from.x, from.y, to.x, to.y)
+      setZoom(nz)
+    },
+    onUndo: () => undoRef.current(),
+    onRedo: () => redoRef.current(),
+    onDoubleTap: () => {
+      const st = toolsRef.current.st
+      if (!st.penOnly || !st.fingerSwap) return
+      toolsRef.current.swap()
+      toast(`Đã đổi sang ${TOOL_NAMES[st.prevTool] ?? 'công cụ trước'}`)
+    },
+  })
 
   useEffect(() => {
     const el = deskRef.current
@@ -426,17 +487,8 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
-      const r = el.getBoundingClientRect()
-      setZoom((z) => {
-        const nz = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z * Math.exp(-e.deltaY * 0.008)))
-        anchor.current = {
-          rx: (el.scrollLeft + e.clientX - r.left) / el.scrollWidth,
-          ry: (el.scrollTop + e.clientY - r.top) / el.scrollHeight,
-          mx: e.clientX - r.left,
-          my: e.clientY - r.top,
-        }
-        return nz
-      })
+      anchorAtRef.current(e.clientX, e.clientY)
+      setZoom((z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z * Math.exp(-e.deltaY * 0.008))))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -474,11 +526,19 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         else if (k === 'e') updateTools((s) => ({ ...s, tool: 'eraser' }))
         else if (k === 'l') updateTools((s) => ({ ...s, tool: 'lasso' }))
         else if (k === 't') updateTools((s) => ({ ...s, tool: 'text' }))
+        else if (k === 'k') updateTools((s) => ({ ...s, tool: 'laser' }))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [undo, redo, zoom, zoomTo, updateTools])
+
+  const undoRef = useRef(undo)
+  undoRef.current = undo
+  const redoRef = useRef(redo)
+  redoRef.current = redo
+  const toolsRef = useRef(tools)
+  toolsRef.current = tools
 
   const onPenDetected = useCallback(() => {
     if (tools.st.penOnly) return
@@ -674,13 +734,14 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         onDragOver={onDragOver}
         onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropping(false)}
         onDrop={onDrop}
+        style={{ touchAction: 'pan-x pan-y' }}
         className={cn(
-          'thin-scroll absolute inset-0 overflow-auto overscroll-contain transition-[box-shadow]',
+          'ink-desk thin-scroll absolute inset-0 overflow-auto overscroll-contain transition-[box-shadow]',
           dropping && 'shadow-[inset_0_0_0_2px_var(--ink)]',
         )}
       >
         {nb ? (
-          <div className="mx-auto flex flex-col items-center gap-2 px-6 pt-6 pb-36" style={{ width: displayW + 48 }}>
+          <div ref={contentRef} className="ink-desk-content mx-auto flex flex-col items-center gap-2 px-6 pt-6 pb-36" style={{ width: displayW + 48 }}>
             {nb.sheets.map((s, i) => (
               <section key={s.id} data-sheet={i} onPointerDownCapture={() => (lastSheet.current = i)} aria-label={`Trang ${i + 1}`} className="group/sheet flex w-full scroll-mt-4 flex-col items-center">
                 <div className="overflow-hidden rounded-[3px] shadow-sheet" style={{ width: displayW }}>
@@ -804,6 +865,14 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
 }
 
 const NO_ITEMS: SheetItem[] = []
+const TOOL_NAMES: Record<string, string> = {
+  pen: 'bút mực',
+  highlighter: 'bút dạ quang',
+  eraser: 'tẩy',
+  lasso: 'chọn vùng',
+  text: 'hộp chữ',
+  laser: 'bút tạm',
+}
 
 function PaperSwatch({ paper }: { paper: Paper }) {
   const bg =
