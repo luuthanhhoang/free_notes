@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { JSONContent } from '@tiptap/react'
-import { FilePlus2, FileUp, FolderPlus, LayoutTemplate, Moon, NotebookPen, Sun, Trash2 } from 'lucide-react'
+import { CalendarDays, CheckCheck, FilePlus2, FileUp, FolderPlus, LayoutTemplate, Moon, NotebookPen, Sprout, Sun, Trash2 } from 'lucide-react'
 import { useTheme } from '@/lib/theme'
 import { db } from '@/db'
-import { goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
+import { goCalendar, goFocus, goTasks, goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
+import { dayLabel, useItems } from '@/lib/planner'
+import { getFocus, getPrefs, startFocus } from '@/focus/store'
 import {
   Command,
   CommandDialog,
@@ -69,6 +71,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   }, [list, texts, inkTexts, q])
 
   const cmd = (keywords: string) => !q || keywords.includes(q)
+  const allTasks = useItems('task')
+  const taskHits = useMemo(
+    () => (q ? (allTasks ?? []).filter((t) => normalize(t.title).includes(q)).sort((a, b) => (a.status === 'done' ? 1 : 0) - (b.status === 'done' ? 1 : 0)).slice(0, 6) : []),
+    [allTasks, q],
+  )
 
   const snippet = (id: string) => {
     const q = normalize(query)
@@ -115,6 +122,36 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               )
             })}
           </CommandGroup>
+          )}
+          {taskHits.length > 0 && (
+            <CommandGroup heading="Việc cần làm">
+              {taskHits.map((t) => (
+                <CommandItem key={t.id} value={'task-' + t.id} onSelect={() => run(() => goTasks(t.listId ?? 'all'))}>
+                  <CheckCheck className={t.status === 'done' ? 'opacity-40' : ''} />
+                  <span className={t.status === 'done' ? 'truncate text-muted-foreground line-through' : 'truncate'}>{t.title}</span>
+                  {t.due && <CommandShortcut className="tracking-normal">{dayLabel(t.due)}</CommandShortcut>}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {['bat dau tap trung focus pomodoro trong cay hen gio', 'viec can lam todo task', 'lich hoc calendar lich nhac hen', 'nghi giai lao'].some(cmd) && (
+            <CommandGroup heading="Học tập">
+              {cmd('bat dau tap trung focus pomodoro trong cay hen gio') && (
+                <CommandItem value="focus-start" onSelect={() => run(() => (getFocus().phase === 'idle' ? startFocus() : goFocus()))}>
+                  <Sprout /> {getFocus().phase === 'idle' ? `Bắt đầu tập trung ${getPrefs().minutes} phút` : 'Mở phiên tập trung đang chạy'}
+                </CommandItem>
+              )}
+              {cmd('viec can lam todo task') && (
+                <CommandItem value="tasks" onSelect={() => run(() => goTasks())}>
+                  <CheckCheck /> Việc cần làm hôm nay
+                </CommandItem>
+              )}
+              {cmd('lich hoc calendar lich nhac hen') && (
+                <CommandItem value="calendar" onSelect={() => run(goCalendar)}>
+                  <CalendarDays /> Lịch học
+                </CommandItem>
+              )}
+            </CommandGroup>
           )}
           {['tao trang moi new page', 'tao so viet tay moi notebook', 'nhap pdf chu thich import', 'doi giao dien sang toi dark light theme', 'thung rac trash'].some(cmd) && (
           <CommandGroup heading="Lệnh">

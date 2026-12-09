@@ -16,6 +16,9 @@ import {
   FolderPlus,
   LayoutTemplate,
   Layers,
+  CalendarDays,
+  CheckCheck,
+  Sprout,
   MoreHorizontal,
   NotebookPen,
   Plus,
@@ -26,9 +29,12 @@ import {
 } from 'lucide-react'
 import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageKind, type PageMeta } from '@/db'
 import { importPdf } from '@/ink/pdf'
-import { goHome, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
+import { goCalendar, goFocus, goHome, goTasks, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
 import { cloudEnabled } from '@/lib/supabase'
 import { collectCards, isDue, onCardsChanged } from '@/lib/flashcards'
+import { elapsed, remaining, useFocus, useNow } from '@/focus/store'
+import { fmtClock } from '@/focus/FocusWidget'
+import { hhmm, occurrences, startOfDay, todayKey, useItems } from '@/lib/planner'
 import { useAuth } from '@/sync/auth'
 import { Avatar } from './Avatar'
 import { SyncBadge } from './Settings'
@@ -173,6 +179,7 @@ export function Sidebar({ route }: { route: Route }) {
           Mẫu ghi chú
         </SideButton>
         <ReviewButton />
+        <StudyNav route={route} />
       </div>
 
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4" onDragEnd={() => setDrag(null)}>
@@ -246,6 +253,46 @@ export function Sidebar({ route }: { route: Route }) {
         <AccountMenu />
       </div>
     </aside>
+  )
+}
+
+/** Học tập: tập trung, việc cần làm, lịch học — kèm số liệu sống */
+function StudyNav({ route }: { route: Route }) {
+  const { s } = useFocus()
+  const running = s.phase !== 'idle'
+  const now = useNow(true, running ? 1000 : 60_000)
+  const tasks = useItems('task')
+  const events = useItems('event')
+  const today = todayKey()
+  const dueToday = (tasks ?? []).filter((t) => t.status !== 'done' && t.due && t.due <= today).length
+  const next = useMemo(() => {
+    const to = startOfDay(now).getTime() + 86_400_000
+    let best: number | null = null
+    for (const e of events ?? []) for (const at of occurrences(e, now, to)) if (at >= now && (best === null || at < best)) best = at
+    return best
+  }, [events, now])
+  const badge = 'ml-auto text-xs text-muted-foreground tabular-nums'
+  return (
+    <div className="pt-2">
+      <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">Học tập</div>
+      <SideButton onClick={goFocus} active={route.name === 'focus'} icon={<Sprout className={cn('size-4', running && s.phase === 'focus' && 'text-emerald-600 dark:text-emerald-400')} />}>
+        Tập trung
+        {running && (
+          <span className={cn(badge, 'font-mono font-medium text-foreground')}>
+            {s.pausedAt ? '⏸ ' : s.phase === 'break' ? '☕ ' : ''}
+            {fmtClock(s.mode === 'stopwatch' && s.phase === 'focus' ? elapsed(s, now) : remaining(s, now))}
+          </span>
+        )}
+      </SideButton>
+      <SideButton onClick={() => goTasks()} active={route.name === 'tasks'} icon={<CheckCheck className="size-4" />}>
+        Việc cần làm
+        {dueToday > 0 && <span className={badge}>{dueToday}</span>}
+      </SideButton>
+      <SideButton onClick={goCalendar} active={route.name === 'calendar'} icon={<CalendarDays className="size-4" />}>
+        Lịch học
+        {next !== null && <span className={badge}>{hhmm(next)}</span>}
+      </SideButton>
+    </div>
   )
 }
 

@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ChevronDown, Coffee, Maximize2, Pause, Play, Plus, Square, X } from 'lucide-react'
+import { goFocus, openPage, readLocal, writeLocal } from '@/lib/app'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Plant } from './Plant'
+import { addMinutes, elapsed, giveUp, pauseFocus, progress, remaining, resumeFocus, skipBreak, stopStopwatch, useFocus, useNow, STOPWATCH_MIN } from './store'
+
+/* Hẹn giờ nổi: đi theo bạn qua mọi trang, kéo đặt ở đâu cũng được (nhớ vị trí),
+ * thu gọn thành viên thuốc nhỏ hoặc mở rộng để điều khiển. */
+
+export const fmtClock = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const ss = String(s % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${String(m).padStart(2, '0')}:${ss}`
+}
+
+type Pos = { right: number; bottom: number }
+const POS_KEY = 'fn:focus-pos'
+const MARGIN = 12
+
+export function FocusWidget({ hidden }: { hidden?: boolean }) {
+  const { s } = useFocus()
+  const active = s.phase !== 'idle'
+  const now = useNow(active && !hidden)
+  const [open, setOpen] = useState(() => localStorage.getItem(POS_KEY + ':open') === '1')
+  const [pos, setPos] = useState<Pos>(() => readLocal(POS_KEY, { right: 20, bottom: 20 }))
+  const [confirm, setConfirm] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ id: number; x: number; y: number; r: number; b: number; moved: boolean } | null>(null)
+
+  const setOpenSaved = (o: boolean) => {
+    setOpen(o)
+    localStorage.setItem(POS_KEY + ':open', o ? '1' : '0')
+  }
+
+  // Giữ ô hẹn giờ trong màn hình khi đổi kích thước cửa sổ / mở rộng
+  const clampPos = useCallback((p: Pos): Pos => {
+    const el = ref.current
+    const w = el?.offsetWidth ?? 200
+    const h = el?.offsetHeight ?? 56
+    return {
+      right: Math.min(Math.max(MARGIN, p.right), window.innerWidth - w - MARGIN),
+      bottom: Math.min(Math.max(MARGIN, p.bottom), window.innerHeight - h - MARGIN),
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (!active || hidden) return
+    setPos((p) => clampPos(p))
+  }, [open, active, hidden, clampPos])
+  useEffect(() => {
+    const on = () => setPos((p) => clampPos(p))
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [clampPos])
+
+  if (!active || hidden) return null
+
+  const isBreak = s.phase === 'break'
+  const stopwatch = s.mode === 'stopwatch' && !isBreak
+  const shown = stopwatch ? elapsed(s, now) : remaining(s, now)
+  const p = progress(s, now)
+  const paused = !!s.pausedAt
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button, a, input')) return
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, r: pos.right, b: pos.bottom, moved: false }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      /* bỏ qua */
+    }
+  }
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d || d.id !== e.pointerId) return
+    const dx = e.clientX - d.x
+    const dy = e.clientY - d.y
+    if (!d.moved && Math.hypot(dx, dy) < 4) return
+    d.moved = true
+    setPos(clampPos({ right: d.r - dx, bottom: d.b - dy }))
+  }
+  const onPointerUp = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d || d.id !== e.pointerId) return
+    drag.current = null
+    if (d.moved) writeLocal(POS_KEY, pos)
+    else if (!open) setOpenSaved(true)
+  }
+
+  const ring = (
+    <ProgressRing p={p} size={open ? 132 : 40} stroke={open ? 5 : 3} tone={isBreak ? 'break' : paused ? 'paused' : 'focus'}>
+      {isBreak ? (
+        <Coffee className={cn('text-amber-600 dark:text-amber-400', open ? 'size-10' : 'size-4')} />
+      ) : (
+        <Plant kind={s.plant} p={p} ground={open} tight={!open} className={open ? 'size-[108px]' : 'size-7'} />
+      )}
+    </ProgressRing>
+  )
+
+  return (
+    <>
+      <div
+        ref={ref}
+        role="timer"
+        aria-label={isBreak ? 'Giờ nghỉ' : 'Hẹn giờ tập trung'}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        style={{ right: pos.right, bottom: pos.bottom }}
+        className={cn(
+          'fixed z-[60] touch-none select-none border bg-popover/95 text-popover-foreground shadow-[0_8px_30px_rgb(0_0_0/0.12)] backdrop-blur-md',
+          'animate-in fade-in-0 zoom-in-95 duration-200',
+          open ? 'w-72 cursor-grab rounded-3xl p-4 active:cursor-grabbing' : 'flex cursor-grab items-center gap-2 rounded-full py-1 pr-1.5 pl-1 active:cursor-grabbing',
+        )}
+      >
+        {!open ? (
+          <>
+            {ring}
+            <div className="min-w-0 leading-tight">
+              <div className={cn('font-mono text-[15px] font-semibold tabular-nums', paused && 'text-muted-foreground')}>{fmtClock(shown)}</div>
+              <div className="max-w-28 truncate text-[10.5px] text-muted-foreground">{isBreak ? 'Đang nghỉ' : paused ? 'Tạm dừng' : s.label || 'Tập trung'}</div>
+            </div>
+            {!isBreak && (
+              <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={paused ? resumeFocus : pauseFocus} aria-label={paused ? 'Tiếp tục' : 'Tạm dừng'}>
+                {paused ? <Play className="fill-current" /> : <Pause className="fill-current" />}
+              </Button>
+            )}
+            <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => setOpenSaved(true)} aria-label="Mở rộng">
+              <ChevronDown className="rotate-180" />
+            </Button>
+          </>
+        ) : (
+          <div className="flex flex-col items-center">
+            <div className="flex w-full items-center justify-between">
+              <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', isBreak ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'bg-ink-soft text-ink')}>
+                {isBreak ? 'Giờ nghỉ' : stopwatch ? 'Bấm giờ' : 'Tập trung'}
+              </span>
+              <div className="flex">
+                <Button variant="ghost" size="icon-xs" onClick={goFocus} aria-label="Mở trang Tập trung" title="Mở trang Tập trung">
+                  <Maximize2 />
+                </Button>
+                <Button variant="ghost" size="icon-xs" onClick={() => setOpenSaved(false)} aria-label="Thu gọn" title="Thu gọn">
+                  <ChevronDown />
+                </Button>
+              </div>
+            </div>
+            <div className="mt-1">{ring}</div>
+            <div className={cn('mt-2 font-mono text-4xl font-semibold tracking-tight tabular-nums', paused && 'text-muted-foreground')}>{fmtClock(shown)}</div>
+            {s.label && (
+              <button
+                onClick={() => s.pageId && openPage(s.pageId)}
+                className={cn('mt-0.5 max-w-full truncate text-sm text-muted-foreground', s.pageId && 'hover:text-foreground hover:underline')}
+              >
+                {s.label}
+              </button>
+            )}
+            {stopwatch && elapsed(s, now) < STOPWATCH_MIN && (
+              <p className="mt-1 text-center text-[11px] text-muted-foreground">Cần ít nhất 10 phút để cây lớn</p>
+            )}
+            {s.strict && !isBreak && <p className="mt-1 text-[11px] text-muted-foreground">Chế độ nghiêm: rời Mực quá 15 giây cây sẽ héo</p>}
+            <div className="mt-3 flex w-full items-center gap-1.5">
+              {isBreak ? (
+                <Button variant="outline" className="flex-1" onClick={skipBreak}>
+                  <X /> Bỏ qua giờ nghỉ
+                </Button>
+              ) : (
+                <>
+                  <Button className="flex-1" variant={paused ? 'default' : 'outline'} onClick={paused ? resumeFocus : pauseFocus}>
+                    {paused ? <Play className="fill-current" /> : <Pause className="fill-current" />} {paused ? 'Tiếp tục' : 'Tạm dừng'}
+                  </Button>
+                  {stopwatch ? (
+                    <Button variant="outline" onClick={stopStopwatch} aria-label="Hoàn thành">
+                      <Square className="fill-current" /> Xong
+                    </Button>
+                  ) : (
+                    <Button variant="outline" size="icon" onClick={() => addMinutes(5)} aria-label="Thêm 5 phút" title="Thêm 5 phút">
+                      <Plus />
+                    </Button>
+                  )}
+                  <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => setConfirm(true)} aria-label="Bỏ cuộc" title="Bỏ cuộc">
+                    <X />
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+      <GiveUpDialog open={confirm} onOpenChange={setConfirm} />
+    </>
+  )
+}
+
+export function GiveUpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Bỏ dở phiên này?</AlertDialogTitle>
+          <AlertDialogDescription>Cây đang lớn sẽ bị héo và được ghi vào khu vườn. Chỉ còn một chút nữa thôi mà!</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Tiếp tục tập trung</AlertDialogCancel>
+          <AlertDialogAction onClick={() => giveUp()} className="bg-destructive text-white hover:bg-destructive/90">
+            Bỏ cuộc
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+export function ProgressRing({
+  p,
+  size,
+  stroke,
+  tone,
+  children,
+}: {
+  p: number
+  size: number
+  stroke: number
+  tone: 'focus' | 'break' | 'paused'
+  children?: React.ReactNode
+}) {
+  const r = (size - stroke) / 2
+  const len = 2 * Math.PI * r
+  const color = tone === 'break' ? '#f59e0b' : tone === 'paused' ? 'var(--muted-foreground)' : 'var(--ink)'
+  return (
+    <div className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="absolute inset-0 -rotate-90" aria-hidden>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeWidth={stroke} className="text-muted" />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={len}
+          strokeDashoffset={len * (1 - p)}
+          style={{ transition: 'stroke-dashoffset 1s linear' }}
+        />
+      </svg>
+      {children}
+    </div>
+  )
+}

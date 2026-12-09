@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
 import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
@@ -23,6 +23,7 @@ import {
 import { filterSlash, imageToDataUrl, type SlashItem } from './commands'
 import { BlockHandle } from './BlockHandle'
 import { Backlinks } from './Backlinks'
+const PageTasks = lazy(() => import('@/planner/PageTasks'))
 import { Topbar } from '@/components/Topbar'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { EmojiPicker } from '@/components/EmojiPicker'
@@ -408,6 +409,9 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
         <EditorContent editor={editor} />
         {editor && <BlockHandle editor={editor} container={editorBox} />}
       </div>
+      <Suspense fallback={null}>
+        <PageTasks pageId={pageId} />
+      </Suspense>
       <Backlinks pageId={pageId} />
       {/* Bấm vào khoảng trống dưới nội dung → con trỏ xuống cuối trang (như Notion) */}
       <div

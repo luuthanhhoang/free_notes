@@ -11,6 +11,9 @@ export type Route =
   | { name: 'forgot' }
   | { name: 'reset' }
   | { name: 'share'; id: string }
+  | { name: 'focus' }
+  | { name: 'tasks'; list?: string }
+  | { name: 'calendar' }
 
 function parse(path: string): Route {
   const p = path.replace(/\/+$/, '') || '/'
@@ -18,6 +21,10 @@ function parse(path: string): Route {
   if ((m = p.match(/^\/p\/([\w-]+)$/))) return { name: 'page', id: m[1] }
   if ((m = p.match(/^\/s\/([\w-]+)$/))) return { name: 'share', id: m[1] }
   if (p === '/trash') return { name: 'trash' }
+  if (p === '/focus') return { name: 'focus' }
+  if (p === '/tasks') return { name: 'tasks' }
+  if ((m = p.match(/^\/tasks\/([\w-]+)$/))) return { name: 'tasks', list: m[1] }
+  if (p === '/calendar') return { name: 'calendar' }
   if (p === '/login') return { name: 'login' }
   if (p === '/signup') return { name: 'signup' }
   if (p === '/forgot') return { name: 'forgot' }
@@ -58,4 +65,7 @@ export function useRoute(): Route {
 export const openPage = (id: string) => navigate(`/p/${id}`)
 export const goHome = () => navigate('/')
 export const goTrash = () => navigate('/trash')
+export const goFocus = () => navigate('/focus')
+export const goTasks = (list?: string) => navigate(list ? `/tasks/${list}` : '/tasks')
+export const goCalendar = () => navigate('/calendar')
 export const shareUrl = (id: string) => `${location.origin}/s/${id}`

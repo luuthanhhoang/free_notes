@@ -1,7 +1,8 @@
 import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
-import { ChevronRight, Copy, History, MoreHorizontal, PanelLeft, Star, Trash2 } from 'lucide-react'
+import { ChevronRight, Copy, History, MoreHorizontal, Sprout, PanelLeft, Star, Trash2 } from 'lucide-react'
 import { db, duplicatePage, trashPage, type PageMeta } from '@/db'
-import { goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages } from '@/lib/app'
+import { goFocus, goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages } from '@/lib/app'
+import { startFocus, useFocus } from '@/focus/store'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,6 +18,29 @@ import { PageIcon, useShell } from './shell'
 import { SharePopover } from './SharePopover'
 
 const VersionHistory = lazy(() => import('./VersionHistory'))
+
+/** Bắt đầu tập trung với trang đang mở (tên trang thành nội dung phiên) */
+function FocusHere({ meta }: { meta: PageMeta }) {
+  const { s } = useFocus()
+  const here = s.phase === 'focus' && s.pageId === meta.id
+  if (s.phase !== 'idle' && !here) return null
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={cn(here && 'text-emerald-600 dark:text-emerald-400')}
+          aria-label="Tập trung với trang này"
+          onClick={() => (here ? goFocus() : startFocus({ label: pageTitle(meta), pageId: meta.id }))}
+        >
+          <Sprout />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{here ? 'Đang tập trung với trang này' : 'Tập trung với trang này'}</TooltipContent>
+    </Tooltip>
+  )
+}
 
 export function SidebarToggle() {
   const { sidebarOpen, toggleSidebar, isMobile } = useShell()
@@ -81,6 +105,7 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
       <div className="flex shrink-0 items-center gap-1">
         {right}
         <span className="hidden px-2 text-xs text-muted-foreground lg:inline">Sửa {relativeTime(meta.updatedAt)}</span>
+        {meta.kind !== 'folder' && <FocusHere meta={meta} />}
         {meta.kind !== 'folder' && <SharePopover meta={meta} />}
         <Tooltip>
           <TooltipTrigger asChild>

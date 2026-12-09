@@ -151,6 +151,15 @@ export interface PageVersion {
   notebook?: NotebookData
 }
 
+/** Dữ liệu học tập (việc, danh sách việc, lịch, phiên tập trung) — đồng bộ qua bảng `items` */
+export type ItemKind = 'task' | 'tasklist' | 'event' | 'focus'
+export interface ItemRec extends SyncFields {
+  id: string
+  kind: ItemKind
+  data: Record<string, unknown>
+  deleted?: 0 | 1
+}
+
 /** Chữ nhận dạng từ nét viết tay của một trang giấy — chỉ để tìm kiếm, lưu trên máy này */
 export interface OcrRec {
   /** `${pageId}:${sheetId}` */
@@ -167,6 +176,7 @@ class MucDB extends Dexie {
   files!: Table<FileRec, string>
   versions!: Table<PageVersion, number>
   ocr!: Table<OcrRec, string>
+  items!: Table<ItemRec, string>
   constructor(name: string) {
     super(name)
     this.version(1).stores({ pages: 'id, parentId, updatedAt', contents: 'id', files: 'id' })
@@ -181,9 +191,10 @@ class MucDB extends Dexie {
 
     this.version(3).stores({ versions: '++id, pageId, [pageId+at]' })
     this.version(4).stores({ ocr: 'id, pageId' })
+    this.version(5).stores({ items: 'id, kind, dirty' })
 
     // Mọi lần ghi từ ứng dụng → đánh dấu chờ đồng bộ. Ghi từ máy chủ thì không.
-    for (const table of [this.pages, this.contents, this.files] as Table<SyncFields>[]) {
+    for (const table of [this.pages, this.contents, this.files, this.items] as Table<SyncFields>[]) {
       table.hook('creating', (_k, obj, tx) => {
         if (isRemote(tx)) return
         obj.dirty = 1
@@ -225,7 +236,7 @@ export function openStandalone(name: string) {
 
 /** Ghi dữ liệu đến từ máy chủ: không bị đánh dấu "chờ đồng bộ" */
 export function remoteTx<T>(fn: () => Promise<T>): Promise<T> {
-  return db.transaction('rw', db.pages, db.contents, db.files, async (tx) => {
+  return db.transaction('rw', [db.pages, db.contents, db.files, db.items], async (tx) => {
     ;(tx as Tx)[REMOTE] = true
     return fn()
   })
@@ -423,7 +434,7 @@ const strip = <T extends SyncFields>(o: T) => {
 }
 
 export async function exportBackup() {
-  const [pages, contents, files] = await Promise.all([db.pages.toArray(), db.contents.toArray(), db.files.toArray()])
+  const [pages, contents, files, items] = await Promise.all([db.pages.toArray(), db.contents.toArray(), db.files.toArray(), db.items.toArray()])
   const filesOut = await Promise.all(
     files
       .filter((f) => f.blob)
@@ -438,6 +449,7 @@ export async function exportBackup() {
         pages: pages.filter((p) => !p.deleted).map(strip),
         contents: contents.map(strip),
         files: filesOut,
+        items: items.filter((i) => !i.deleted).map(strip),
       }),
     ],
     { type: 'application/json' },
@@ -458,17 +470,18 @@ export async function importBackup(file: File): Promise<number> {
       return { id: f.id, name: f.name, type: f.type, createdAt: f.createdAt, size: blob.size, blob }
     }),
   )
-  await db.transaction('rw', db.pages, db.contents, db.files, async () => {
+  await db.transaction('rw', [db.pages, db.contents, db.files, db.items], async () => {
     await db.pages.bulkPut(data.pages)
     await db.contents.bulkPut(data.contents ?? [])
     await db.files.bulkPut(files)
+    await db.items.bulkPut(data.items ?? [])
   })
   return data.pages.length
 }
 
 /** Chép toàn bộ ghi chú từ một kho khác (vd: ghi chú khách → tài khoản) */
 export async function copyAllFrom(source: MucDB): Promise<number> {
-  const [pages, contents, files] = await Promise.all([source.pages.toArray(), source.contents.toArray(), source.files.toArray()])
+  const [pages, contents, files, items] = await Promise.all([source.pages.toArray(), source.contents.toArray(), source.files.toArray(), source.items.toArray()])
   const live = pages.filter((p) => !p.deleted)
   const liveIds = new Set(live.map((p) => p.id))
   await db.transaction('rw', db.pages, db.contents, db.files, async () => {
@@ -476,5 +489,6 @@ export async function copyAllFrom(source: MucDB): Promise<number> {
     await db.contents.bulkPut(contents.filter((c) => liveIds.has(c.id)).map(strip) as PageContent[])
     await db.files.bulkPut(files.filter((f) => f.blob).map(strip) as FileRec[])
   })
+  await db.items.bulkPut(items.filter((i) => !i.deleted).map(strip) as ItemRec[])
   return live.length
 }

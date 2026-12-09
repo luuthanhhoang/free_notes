@@ -2,7 +2,7 @@ import { liveQuery, type Subscription } from 'dexie'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { snapshotBeforeRemote } from '@/lib/versions'
-import { db, remoteTx, type PageContent, type PageKind, type PageMeta } from '@/db'
+import { db, remoteTx, type ItemKind, type PageContent, type PageKind, type PageMeta } from '@/db'
 
 /* Bộ máy đồng bộ
  * - Đẩy: bản ghi có dirty=1 → upsert lên Supabase (máy chủ tự bỏ bản cũ hơn theo `rev`).
@@ -68,16 +68,18 @@ export function startSync(uid: string) {
   channel = supabase
     .channel(`pages:${uid}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'pages', filter: `user_id=eq.${uid}` }, () => scheduleSync(400))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'items', filter: `user_id=eq.${uid}` }, () => scheduleSync(400))
     .subscribe()
 
   // Đếm thay đổi chờ đồng bộ; có thay đổi mới → hẹn đồng bộ
   pendingSub = liveQuery(async () => {
-    const [a, b, c] = await Promise.all([
+    const [a, b, c, d] = await Promise.all([
       db.pages.where('dirty').equals(1).count(),
       db.contents.where('dirty').equals(1).count(),
       db.files.where('dirty').equals(1).count(),
+      db.items.where('dirty').equals(1).count(),
     ])
-    return a + b + c
+    return a + b + c + d
   }).subscribe((n) => {
     setState({ pending: n })
     if (n > 0) scheduleSync(1500)
@@ -173,7 +175,7 @@ const pageToRow = (p: PageMeta, uid: string) => ({
 })
 
 /** Xác nhận đã đẩy: chỉ xoá cờ dirty nếu bản ghi không bị sửa tiếp trong lúc đẩy */
-async function ack(table: 'pages' | 'contents' | 'files', items: { id: string; rev?: number }[]) {
+async function ack(table: 'pages' | 'contents' | 'files' | 'items', items: { id: string; rev?: number }[]) {
   await remoteTx(async () => {
     const t = db[table]
     for (const it of items) {
@@ -244,6 +246,17 @@ async function push(uid: string) {
     size += s
   }
   await flush()
+
+  // 4. Dữ liệu học tập (việc, lịch, phiên tập trung)
+  const items = await db.items.where('dirty').equals(1).toArray()
+  for (let i = 0; i < items.length; i += 500) {
+    const chunk = items.slice(i, i + 500)
+    const rows = chunk.map((it) => ({ id: it.id, user_id: uid, kind: it.kind, data: it.data, deleted: !!it.deleted, rev: Math.round(it.rev ?? Date.now()) }))
+    const { error } = await sb.from('items').upsert(rows, { onConflict: 'id' })
+    if (error && missingTable(error)) return warnMissingItems()
+    if (error) throw error
+    await ack('items', chunk)
+  }
 }
 
 /* ---------- Kéo về ---------- */
@@ -261,6 +274,14 @@ interface PageRow {
   is_public: boolean
   created_at: number
   updated_at: number
+  rev: number
+  server_updated_at: string
+}
+interface ItemRow {
+  id: string
+  kind: ItemKind
+  data: Record<string, unknown> | null
+  deleted: boolean
   rev: number
   server_updated_at: string
 }
@@ -289,6 +310,15 @@ const rowToPage = (r: PageRow): PageMeta => ({
   dirty: 0,
 })
 
+/* Máy chủ chưa chạy migration bảng items → dữ liệu học tập chỉ lưu trên máy, không làm hỏng đồng bộ trang */
+let itemsMissing = false
+const missingTable = (e: { code?: string; message?: string }) =>
+  e.code === 'PGRST205' || e.code === '42P01' || (/items/.test(e.message ?? '') && /not find|does not exist/.test(e.message ?? ''))
+function warnMissingItems() {
+  if (!itemsMissing) console.warn('Bảng items chưa có trên Supabase — hãy chạy supabase/migrations/20261210000000_items.sql để đồng bộ việc, lịch và phiên tập trung.')
+  itemsMissing = true
+}
+
 /** Có nên ghi đè bản trên máy bằng bản từ máy chủ? */
 function newer(local: { dirty?: 0 | 1; rev?: number } | undefined, remoteRev: number) {
   if (!local) return true
@@ -299,7 +329,7 @@ function newer(local: { dirty?: 0 | 1; rev?: number } | undefined, remoteRev: nu
 
 async function pullTable<R extends { server_updated_at: string }>(
   uid: string,
-  table: 'pages' | 'page_contents',
+  table: 'pages' | 'page_contents' | 'items',
   pageSize: number,
   apply: (rows: R[]) => Promise<void>,
 ) {
@@ -350,6 +380,23 @@ async function pull(uid: string) {
       }
     })
   })
+  if (!itemsMissing) {
+    try {
+      await pullTable<ItemRow>(uid, 'items', 1000, async (rows) => {
+        await remoteTx(async () => {
+          for (const r of rows) {
+            const local = await db.items.get(r.id)
+            if (!newer(local, Number(r.rev))) continue
+            await db.items.put({ id: r.id, kind: r.kind, data: r.data ?? {}, deleted: r.deleted ? 1 : 0, rev: Number(r.rev), dirty: 0 })
+          }
+        })
+      })
+    } catch (err) {
+      if (missingTable(err as { code?: string })) warnMissingItems()
+      else throw err
+    }
+  }
+
   // Giữ lại bản trên máy trước khi bị bản từ thiết bị khác ghi đè (xem lại trong Lịch sử phiên bản)
   for (const c of overwritten) await snapshotBeforeRemote(c).catch(() => {})
   if (changed.size) remoteListeners.forEach((l) => l(changed))

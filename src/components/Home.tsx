@@ -9,6 +9,7 @@ import { newPage, newPdf } from './Sidebar'
 
 // Kệ "Gần đây" kéo theo phần xem trước sổ tay → tải sau, trang chủ vẫn mở tức thì
 const RecentShelf = lazy(() => import('./RecentShelf'))
+const TodayPanel = lazy(() => import('@/planner/TodayPanel'))
 
 function greeting() {
   const h = new Date().getHours()
@@ -63,6 +64,10 @@ export function Home() {
             <span className="flex-1">Tìm trang, sổ tay, nội dung…</span>
             <Kbd className="max-sm:hidden">{modKey} K</Kbd>
           </button>
+
+          <Suspense fallback={<div className="mt-12 h-64" />}>
+            <TodayPanel />
+          </Suspense>
 
           {/* Mặt bàn với đồ dùng thật: mỗi thứ là một cách bắt đầu */}
           <section aria-labelledby="start" className="mt-12">
