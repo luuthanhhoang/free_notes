@@ -1,7 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import Dexie from 'dexie'
-import { Cloud, CloudOff, Download, HardDrive, Laptop, Loader2, LogOut, Moon, Palette, RefreshCw, Sun, Upload, UserRound } from 'lucide-react'
-import { GUEST_DB, copyAllFrom, exportBackup, importBackup, openStandalone } from '@/db'
+import { Cloud, CloudOff, Download, HardDrive, Laptop, Loader2, LogOut, Moon, Palette, RefreshCw, Search, Sun, Trash2, Upload, UserRound } from 'lucide-react'
+import { GUEST_DB, copyAllFrom, db, exportBackup, importBackup, openStandalone } from '@/db'
+import { ocrEnabled, setOcrEnabled } from '@/ink/ocr'
+import { deleteOrphans, orphanBytes, orphanCount, scanOrphans, type OrphanScan } from '@/lib/cleanup'
+import { Switch } from '@/components/ui/switch'
 import { authErrorText, cloudEnabled } from '@/lib/supabase'
 import { navigate } from '@/lib/router'
 import { pickFile, relativeTime, toast } from '@/lib/app'
@@ -338,6 +341,9 @@ function SyncTab() {
         </Section>
       )}
 
+      <OcrSection />
+      <CleanupSection />
+
       <Section title="Sao lưu" desc="Tải toàn bộ ghi chú về một tệp để cất giữ, hoặc khôi phục từ tệp đã tải.">
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => exportBackup().then(() => toast('Đã tải bản sao lưu về máy.'))}>
@@ -360,6 +366,105 @@ function SyncTab() {
         </div>
       </Section>
     </div>
+  )
+}
+
+const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
+
+function CleanupSection() {
+  const [scan, setScan] = useState<OrphanScan | null>(null)
+  const [busy, setBusy] = useState<'scan' | 'clean' | null>(null)
+  const [confirm, setConfirm] = useState(false)
+  const check = async () => {
+    setBusy('scan')
+    try {
+      setScan(await scanOrphans())
+    } finally {
+      setBusy(null)
+    }
+  }
+  const clean = async () => {
+    if (!scan) return
+    setBusy('clean')
+    try {
+      await deleteOrphans(scan)
+      toast(`Đã dọn ${orphanCount(scan)} tệp, giải phóng ${fmtBytes(orphanBytes(scan))}.`)
+      setScan(null)
+    } catch (err) {
+      console.error(err)
+      toast('Chưa dọn xong — kiểm tra kết nối rồi thử lại.')
+    } finally {
+      setBusy(null)
+      setConfirm(false)
+    }
+  }
+  const n = scan ? orphanCount(scan) : 0
+  return (
+    <Section
+      title="Dọn tệp không dùng"
+      desc="PDF, ảnh và bản ghi âm không còn trang nào dùng (kể cả trong lịch sử phiên bản) vẫn chiếm chỗ trên máy và trong hạn mức đám mây miễn phí."
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="outline" onClick={check} disabled={!!busy}>
+          {busy === 'scan' ? <Loader2 className="animate-spin" /> : <Search />} Kiểm tra
+        </Button>
+        {scan && (
+          <span className="text-sm text-muted-foreground">
+            {n ? `${n} tệp · ${fmtBytes(orphanBytes(scan))}` : 'Không có tệp thừa.'}
+            {!scan.remoteChecked && cloudEnabled && ' (chỉ kiểm tra trên máy này)'}
+          </span>
+        )}
+        {scan && n > 0 && (
+          <Button variant="destructive" onClick={() => setConfirm(true)} disabled={!!busy}>
+            <Trash2 /> Dọn
+          </Button>
+        )}
+      </div>
+      <AlertDialog open={confirm} onOpenChange={setConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Xoá vĩnh viễn {n} tệp thừa?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Các tệp này không còn trang nào dùng. Chúng sẽ bị xoá khỏi máy này{scan?.remote.length ? ' và khỏi đám mây' : ''}, không khôi phục được.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Huỷ</AlertDialogCancel>
+            <AlertDialogAction onClick={clean} className="bg-destructive text-white hover:bg-destructive/90">
+              {busy === 'clean' && <Loader2 className="animate-spin" />} Xoá {fmtBytes(scan ? orphanBytes(scan) : 0)}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Section>
+  )
+}
+
+function OcrSection() {
+  const [on, setOn] = useState(ocrEnabled)
+  const [count, setCount] = useState<number | null>(null)
+  useEffect(() => {
+    db.ocr.filter((r) => !!r.text).count().then(setCount)
+  }, [on])
+  return (
+    <Section
+      title="Tìm chữ viết tay"
+      desc="Nhận dạng nét viết trong sổ thành chữ để ô tìm kiếm (⌘K) tìm được. Chạy ngay trên máy, lúc rảnh; lần đầu tải bộ chữ khoảng 10 MB."
+    >
+      <label className="flex items-center justify-between gap-4 text-sm">
+        <span>
+          Bật nhận dạng
+          {on && count !== null && <span className="ml-2 text-xs text-muted-foreground">đã đọc {count} trang giấy</span>}
+        </span>
+        <Switch
+          checked={on}
+          onCheckedChange={(v) => {
+            setOn(v)
+            setOcrEnabled(v)
+          }}
+        />
+      </label>
+    </Section>
   )
 }
 

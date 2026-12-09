@@ -18,12 +18,14 @@ import {
   FileUp,
   AtSign,
   ChevronRightSquare,
+  Layers,
   Sigma,
   SquareFunction,
   Table2,
   type LucideIcon,
 } from 'lucide-react'
 import { createPage } from '@/db'
+import { newCard, notifyCardsChanged } from '@/lib/flashcards'
 import { importPdf } from '@/ink/pdf'
 import { normalize, pickFile, toast } from '@/lib/app'
 
@@ -90,6 +92,22 @@ export const SLASH_ITEMS: SlashItem[] = [
         )
         .setTextSelection(start + 2)
         .run()
+    } },
+  { id: 'flashcard', title: 'Thẻ ghi nhớ', hint: 'Câu hỏi / trả lời để ôn tập', group: 'Nâng cao', keywords: 'flashcard the ghi nho on tap hoc thuoc anki cau hoi', Icon: Layers,
+    run: (e, r) => {
+      e.chain().focus().deleteRange(r).run()
+      const { $from } = e.state.selection
+      const empty = $from.depth === 1 && $from.parent.content.size === 0
+      const at = empty ? $from.before() : $from.after(1)
+      e.chain()
+        .insertContentAt(empty ? { from: at, to: $from.after() } : at, {
+          type: 'details',
+          attrs: { open: true, card: newCard() },
+          content: [{ type: 'detailsSummary' }, { type: 'detailsContent', content: [{ type: 'paragraph' }] }],
+        })
+        .setTextSelection(at + 2)
+        .run()
+      notifyCardsChanged()
     } },
   { id: 'mathblock', title: 'Công thức', hint: 'LaTeX, gõ nhanh: $$$…$$$', group: 'Nâng cao', keywords: 'math cong thuc toan latex katex equation', Icon: SquareFunction,
     run: (e, r, { openMath }) => {

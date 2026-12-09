@@ -16,6 +16,17 @@ export interface Stroke {
   sim?: boolean
   /** 1 = hình đã được tự nắn (đường thẳng, đa giác, elip): vẽ nét đều, không thanh đậm */
   shape?: 1
+  /** thời điểm vẽ (ms) — để nghe lại bản ghi âm đúng lúc nét được viết */
+  at?: number
+}
+
+/** Bản ghi âm gắn với sổ; âm thanh nằm trong bảng files (đồng bộ như PDF/ảnh) */
+export interface Recording {
+  id: string
+  fileId: string
+  startedAt: number
+  /** độ dài (ms) */
+  duration: number
 }
 
 export type Paper = 'blank' | 'lined' | 'grid' | 'dotted' | 'cornell' | 'weekly'
@@ -57,6 +68,7 @@ export interface NotebookData {
   paper: Paper
   sheets: Sheet[]
   pdfId?: string
+  recordings?: Recording[]
 }
 
 /** Mọi tệp một sổ tay dùng: PDF nền và ảnh chèn trên trang */
@@ -65,6 +77,7 @@ export function notebookFileIds(nb?: NotebookData): string[] {
   const ids = new Set<string>()
   if (nb.pdfId) ids.add(nb.pdfId)
   for (const s of nb.sheets) for (const it of s.items ?? []) if (it.type === 'image') ids.add(it.fileId)
+  for (const r of nb.recordings ?? []) ids.add(r.fileId)
   return [...ids]
 }
 
@@ -127,10 +140,33 @@ const isRemote = (tx?: Transaction) => {
   return false
 }
 
+/** Ảnh chụp nội dung một trang tại một thời điểm — chỉ lưu trên máy này, không đồng bộ */
+export interface PageVersion {
+  id?: number
+  pageId: string
+  at: number
+  /** auto: tự lưu khi đang sửa · remote: trước khi bản từ thiết bị khác ghi đè · restore: trước khi khôi phục · manual: người dùng tự lưu */
+  reason: 'auto' | 'remote' | 'restore' | 'manual'
+  doc?: JSONContent
+  notebook?: NotebookData
+}
+
+/** Chữ nhận dạng từ nét viết tay của một trang giấy — chỉ để tìm kiếm, lưu trên máy này */
+export interface OcrRec {
+  /** `${pageId}:${sheetId}` */
+  id: string
+  pageId: string
+  /** dấu vân tay nét viết lúc nhận dạng; khác → cần nhận dạng lại */
+  key: string
+  text: string
+}
+
 class MucDB extends Dexie {
   pages!: Table<PageMeta, string>
   contents!: Table<PageContent, string>
   files!: Table<FileRec, string>
+  versions!: Table<PageVersion, number>
+  ocr!: Table<OcrRec, string>
   constructor(name: string) {
     super(name)
     this.version(1).stores({ pages: 'id, parentId, updatedAt', contents: 'id', files: 'id' })
@@ -142,6 +178,9 @@ class MucDB extends Dexie {
         await tx.table('contents').toCollection().modify({ dirty: 1, rev: now })
         await tx.table('files').toCollection().modify({ dirty: 1, rev: now })
       })
+
+    this.version(3).stores({ versions: '++id, pageId, [pageId+at]' })
+    this.version(4).stores({ ocr: 'id, pageId' })
 
     // Mọi lần ghi từ ứng dụng → đánh dấu chờ đồng bộ. Ghi từ máy chủ thì không.
     for (const table of [this.pages, this.contents, this.files] as Table<SyncFields>[]) {
@@ -304,28 +343,68 @@ export async function deleteForever(id: string) {
     }
     await db.contents.bulkDelete(ids)
   })
+  await db.versions.where('pageId').anyOf(ids).delete()
+  await db.ocr.where('pageId').anyOf(ids).delete()
 }
 
-export async function duplicatePage(id: string): Promise<string | null> {
-  const meta = await db.pages.get(id)
-  const content = await db.contents.get(id)
-  if (!meta || !content) return null
-  const notebook = content.notebook
+/** Đổi id trang được nhắc/liên kết bên trong một văn bản (dùng khi nhân bản cả cây trang) */
+function remapPageRefs(doc: JSONContent | undefined, map: Map<string, string>): JSONContent | undefined {
+  if (!doc) return doc
+  const walk = (n: JSONContent): JSONContent => {
+    const pid = n.attrs?.pageId as string | undefined
+    const attrs = pid && map.has(pid) ? { ...n.attrs, pageId: map.get(pid) } : n.attrs
+    return { ...n, ...(attrs ? { attrs } : null), ...(n.content ? { content: n.content.map(walk) } : null) }
+  }
+  return walk(doc)
+}
+
+const copyNotebook = (nb?: NotebookData): NotebookData | undefined =>
+  nb
     ? {
-        ...content.notebook,
-        sheets: content.notebook.sheets.map((s) => ({
+        ...nb,
+        sheets: nb.sheets.map((s) => ({
           ...s,
           id: nanoid(10),
           items: s.items?.map((it) => ({ ...it, id: nanoid(10) })),
         })),
       }
     : undefined
-  return createPage(meta.kind, meta.parentId, {
-    title: meta.title ? `${meta.title} (bản sao)` : '',
-    icon: meta.icon,
-    doc: content.doc,
-    notebook,
+
+/** Nhân bản trang cùng toàn bộ trang con (thư mục → sao chép cả cây). Tệp PDF/ảnh/ghi âm dùng chung, không chép */
+export async function duplicatePage(id: string): Promise<string | null> {
+  const all = await db.pages.toArray()
+  const root = all.find((p) => p.id === id)
+  if (!root) return null
+  const ids = collectDescendants(id, all).filter((x) => {
+    const p = all.find((q) => q.id === x)
+    return p && !p.trashed && !p.deleted
   })
+  const map = new Map(ids.map((x) => [x, nanoid(10)]))
+  const metas = new Map(all.map((p) => [p.id, p]))
+  const contents = await db.contents.bulkGet(ids)
+  const now = Date.now()
+  await db.transaction('rw', db.pages, db.contents, async () => {
+    for (let i = 0; i < ids.length; i++) {
+      const old = ids[i]
+      const m = metas.get(old)!
+      const isRoot = old === id
+      await db.pages.add({
+        id: map.get(old)!,
+        parentId: isRoot ? m.parentId : map.get(m.parentId!) ?? null,
+        kind: m.kind,
+        title: isRoot && m.title ? `${m.title} (bản sao)` : m.title,
+        icon: m.icon,
+        order: isRoot ? m.order + 1 : m.order,
+        createdAt: now,
+        updatedAt: now,
+        favorite: 0,
+        trashed: 0,
+      })
+      const c = contents[i]
+      await db.contents.add({ id: map.get(old)!, doc: remapPageRefs(c?.doc, map), notebook: copyNotebook(c?.notebook) })
+    }
+  })
+  return map.get(id)!
 }
 
 /* ---------- Sao lưu ---------- */

@@ -1,5 +1,5 @@
-import { Fragment, useMemo, type ReactNode } from 'react'
-import { ChevronRight, Copy, MoreHorizontal, PanelLeft, Star, Trash2 } from 'lucide-react'
+import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
+import { ChevronRight, Copy, History, MoreHorizontal, PanelLeft, Star, Trash2 } from 'lucide-react'
 import { db, duplicatePage, trashPage, type PageMeta } from '@/db'
 import { goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
@@ -16,6 +16,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { PageIcon, useShell } from './shell'
 import { SharePopover } from './SharePopover'
 
+const VersionHistory = lazy(() => import('./VersionHistory'))
+
 export function SidebarToggle() {
   const { sidebarOpen, toggleSidebar, isMobile } = useShell()
   if (sidebarOpen && !isMobile) return null
@@ -28,6 +30,7 @@ export function SidebarToggle() {
 
 export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: ReactNode; menuItems?: ReactNode }) {
   const pages = usePages()
+  const [historyOpen, setHistoryOpen] = useState(false)
 
   const crumbs = useMemo(() => {
     if (!pages) return [meta]
@@ -111,6 +114,11 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
             >
               <Copy /> Nhân bản
             </DropdownMenuItem>
+            {meta.kind !== 'folder' && (
+              <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
+                <History /> Lịch sử phiên bản
+              </DropdownMenuItem>
+            )}
             {menuItems}
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={onTrash}>
@@ -119,6 +127,11 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {historyOpen && (
+        <Suspense fallback={null}>
+          <VersionHistory meta={meta} open={historyOpen} onOpenChange={setHistoryOpen} />
+        </Suspense>
+      )}
     </header>
   )
 }

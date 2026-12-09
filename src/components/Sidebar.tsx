@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type DragEvent } from 'react'
+import { lazy, memo, Suspense, useEffect, useMemo, useState, type DragEvent } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -15,6 +15,7 @@ import {
   FileUp,
   FolderPlus,
   LayoutTemplate,
+  Layers,
   MoreHorizontal,
   NotebookPen,
   Plus,
@@ -27,6 +28,7 @@ import { collectDescendants, createPage, db, duplicatePage, trashPage, type Page
 import { importPdf } from '@/ink/pdf'
 import { goHome, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
 import { cloudEnabled } from '@/lib/supabase'
+import { collectCards, isDue, onCardsChanged } from '@/lib/flashcards'
 import { useAuth } from '@/sync/auth'
 import { Avatar } from './Avatar'
 import { SyncBadge } from './Settings'
@@ -170,6 +172,7 @@ export function Sidebar({ route }: { route: Route }) {
         <SideButton onClick={() => openTemplates()} icon={<LayoutTemplate className="size-4" />}>
           Mẫu ghi chú
         </SideButton>
+        <ReviewButton />
       </div>
 
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4" onDragEnd={() => setDrag(null)}>
@@ -243,6 +246,47 @@ export function Sidebar({ route }: { route: Route }) {
         <AccountMenu />
       </div>
     </aside>
+  )
+}
+
+const Review = lazy(() => import('./Review'))
+
+/** Ôn tập thẻ ghi nhớ, kèm số thẻ đến hạn */
+function ReviewButton() {
+  const [open, setOpen] = useState(false)
+  const [due, setDue] = useState(0)
+  useEffect(() => {
+    let alive = true
+    const count = () =>
+      collectCards()
+        .then((cards) => alive && setDue(cards.filter((c) => isDue(c.card)).length))
+        .catch(() => {})
+    count()
+    const off = onCardsChanged(count)
+    const t = window.setInterval(count, 5 * 60_000)
+    const onVis = () => document.visibilityState === 'visible' && count()
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      alive = false
+      off()
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [])
+  return (
+    <>
+      <SideButton onClick={() => setOpen(true)} icon={<Layers className="size-4" />}>
+        Ôn tập
+        {due > 0 && (
+          <span className="ml-auto rounded-full bg-ink px-1.5 py-px text-[11px] leading-4 font-semibold text-primary-foreground tabular-nums">{due > 99 ? '99+' : due}</span>
+        )}
+      </SideButton>
+      {open && (
+        <Suspense fallback={null}>
+          <Review open={open} onOpenChange={setOpen} />
+        </Suspense>
+      )}
+    </>
   )
 }
 

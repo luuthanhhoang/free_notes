@@ -105,8 +105,8 @@ export function strokePath(s: Stroke, live = false): Path2D {
 
 export const HIGHLIGHT_ALPHA = 0.38
 
-export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, live = false) {
-  ctx.globalAlpha = s.tool === 'highlighter' ? HIGHLIGHT_ALPHA : 1
+export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, live = false, alpha = 1) {
+  ctx.globalAlpha = (s.tool === 'highlighter' ? HIGHLIGHT_ALPHA : 1) * alpha
   if (s.shape) {
     ctx.strokeStyle = s.color
     ctx.lineWidth = shapeWidth(s)
@@ -119,10 +119,19 @@ export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, live = fals
   }
 }
 
-export function drawAll(ctx: CanvasRenderingContext2D, strokes: Stroke[], hidden?: Set<string> | null) {
+/** Nghe lại bản ghi: nét viết trong lúc ghi nhưng sau thời điểm đang phát thì vẽ mờ */
+export interface Replay {
+  from: number
+  to: number
+  now: number
+}
+const FUTURE_ALPHA = 0.16
+export const isFuture = (s: Stroke, r?: Replay | null) => !!r && s.at !== undefined && s.at >= r.from && s.at <= r.to && s.at > r.now
+
+export function drawAll(ctx: CanvasRenderingContext2D, strokes: Stroke[], hidden?: Set<string> | null, replay?: Replay | null) {
   // Bút dạ quang nằm dưới, bút mực nằm trên — giống giấy thật
-  for (const s of strokes) if (s.tool === 'highlighter' && !hidden?.has(s.id)) drawStroke(ctx, s)
-  for (const s of strokes) if (s.tool !== 'highlighter' && !hidden?.has(s.id)) drawStroke(ctx, s)
+  for (const s of strokes) if (s.tool === 'highlighter' && !hidden?.has(s.id)) drawStroke(ctx, s, false, isFuture(s, replay) ? FUTURE_ALPHA : 1)
+  for (const s of strokes) if (s.tool !== 'highlighter' && !hidden?.has(s.id)) drawStroke(ctx, s, false, isFuture(s, replay) ? FUTURE_ALPHA : 1)
   ctx.globalAlpha = 1
 }
 

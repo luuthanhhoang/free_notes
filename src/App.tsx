@@ -92,6 +92,11 @@ function Workspace() {
       })
   }, [isMobile])
 
+  // Nhận dạng chữ viết tay cho ô tìm kiếm: chạy nền một lúc sau khi mở / đổi tài khoản
+  useEffect(() => {
+    import('@/ink/ocr').then((m) => m.scheduleOcr(8000))
+  }, [])
+
   // Trang chào mừng: khách → ngay; tài khoản → sau lần đồng bộ đầu (tránh tạo trùng trên nhiều máy)
   useEffect(() => {
     let alive = true

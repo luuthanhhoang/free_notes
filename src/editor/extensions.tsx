@@ -9,6 +9,7 @@ import {
   type NodeViewProps,
 } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
+import { BlockKeys } from './blockKeys'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Placeholder } from '@tiptap/extensions'
 import Highlight from '@tiptap/extension-highlight'
@@ -197,6 +198,24 @@ const PageLinkMd = PageLink.extend({
 })
 /* Khối thu gọn ↔ <details><summary> (cách GitHub hiển thị); đọc lại được khi nhập */
 const DetailsMd = Details.extend({
+  // card ≠ null → khối là thẻ ghi nhớ (xem src/lib/flashcards.ts)
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      card: {
+        default: null,
+        parseHTML: (el: HTMLElement) => {
+          const v = el.getAttribute('data-card')
+          try {
+            return v ? JSON.parse(v) : null
+          } catch {
+            return null
+          }
+        },
+        renderHTML: (a: { card?: unknown }) => (a.card ? { 'data-card': JSON.stringify(a.card) } : {}),
+      },
+    }
+  },
   markdownTokenName: 'mucDetails',
   markdownTokenizer: {
     name: 'mucDetails',
@@ -338,11 +357,15 @@ export function buildExtensions(editable = true) {
     BlockMath.extend({ addNodeView: () => lazyMathView('block', editable ? openMath('block') : undefined) }),
     ...(editable
       ? [
+          BlockKeys,
           Placeholder.configure({
             includeChildren: false,
-            placeholder: ({ node, editor: ed }) => {
+            placeholder: ({ node, editor: ed, pos }) => {
               if (node.type.name === 'heading') return 'Tiêu đề'
-              if (node.type.name === 'detailsSummary') return 'Tiêu đề khối thu gọn'
+              if (node.type.name === 'detailsSummary') {
+                const parent = ed.state.doc.resolve(pos).parent
+                return parent.attrs.card ? 'Mặt trước: câu hỏi cần nhớ' : 'Tiêu đề khối thu gọn'
+              }
               if (ed.isEmpty) return 'Bắt đầu viết, hoặc gõ “/” để chèn khối, “@” để nhắc tới trang khác…'
               return 'Gõ “/” để chèn khối'
             },

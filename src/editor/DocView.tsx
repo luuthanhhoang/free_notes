@@ -4,6 +4,8 @@ import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap
 import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
 import { createPage, db, type PageMeta } from '@/db'
 import { onRemoteContent } from '@/sync/engine'
+import { onContentReplaced, saveWithHistory } from '@/lib/versions'
+import { notifyCardsChanged } from '@/lib/flashcards'
 import { pageTitle, pickFile, toast, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { MATH_EVENT, buildExtensions, type MathEditDetail } from './extensions'
@@ -20,6 +22,7 @@ import {
 } from './menus'
 import { filterSlash, imageToDataUrl, type SlashItem } from './commands'
 import { BlockHandle } from './BlockHandle'
+import { Backlinks } from './Backlinks'
 import { Topbar } from '@/components/Topbar'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { EmojiPicker } from '@/components/EmojiPicker'
@@ -167,6 +170,7 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
   const saveTimer = useRef<number | undefined>(undefined)
   const editorRef = useRef<Editor | null>(null)
   const editorBox = useRef<HTMLDivElement>(null)
+  const hadCards = useRef(false)
 
   /* @ nhắc trang */
   const pages = usePages()
@@ -326,7 +330,13 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
     onUpdate: ({ editor: ed }) => {
       clearTimeout(saveTimer.current)
       saveTimer.current = window.setTimeout(() => {
-        db.contents.update(pageId, { doc: ed.getJSON() })
+        const doc = ed.getJSON()
+        const hasCards = JSON.stringify(doc).includes('"card":{')
+        saveWithHistory(pageId, async () => {
+          await db.contents.update(pageId, { doc })
+          if (hasCards || hadCards.current) notifyCardsChanged()
+          hadCards.current = hasCards
+        })
         db.pages.update(pageId, { updatedAt: Date.now() })
       }, 450)
     },
@@ -336,15 +346,27 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
   // Thiết bị khác vừa sửa trang này → cập nhật nội dung, giữ vị trí con trỏ
   useEffect(() => {
     if (!editor) return
-    return onRemoteContent(async (ids) => {
-      if (!ids.has(pageId) || editor.isDestroyed) return
+    const reload = async () => {
+      if (editor.isDestroyed) return
       const c = await db.contents.get(pageId)
       if (!c?.doc) return
       const { from } = editor.state.selection
       editor.commands.setContent(c.doc, { emitUpdate: false })
       const max = editor.state.doc.content.size
       if (editor.isFocused) editor.commands.setTextSelection(Math.min(from, max))
+    }
+    const offRemote = onRemoteContent((ids) => ids.has(pageId) && reload())
+    // Vừa khôi phục phiên bản cũ → bỏ lần lưu đang chờ, nạp lại
+    const offReplaced = onContentReplaced((id) => {
+      if (id !== pageId) return
+      clearTimeout(saveTimer.current)
+      saveTimer.current = undefined
+      reload()
     })
+    return () => {
+      offRemote()
+      offReplaced()
+    }
   }, [editor, pageId])
 
   // Chèn nội dung tệp Markdown vào cuối trang (từ menu “…”)
@@ -386,6 +408,7 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
         <EditorContent editor={editor} />
         {editor && <BlockHandle editor={editor} container={editorBox} />}
       </div>
+      <Backlinks pageId={pageId} />
       {/* Bấm vào khoảng trống dưới nội dung → con trỏ xuống cuối trang (như Notion) */}
       <div
         aria-hidden

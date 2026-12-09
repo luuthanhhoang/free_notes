@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, ClipboardPaste, FileDown, FilePlus2, GalleryVerticalEnd, Hand, Loader2, Minus, Plus, Trash2 } from 'lucide-react'
 import { nanoid } from 'nanoid'
-import { db, newSheet, type NotebookData, type PageMeta, type Paper, type Sheet, type SheetItem, type Stroke } from '@/db'
+import { db, newSheet, type NotebookData, type PageMeta, type Paper, type Recording, type Sheet, type SheetItem, type Stroke } from '@/db'
 import { InkSurface, selectAfterInsert } from '@/ink/InkSurface'
 import { makeImageItem, storeImage } from '@/ink/items'
 import { cloneClip, getInkClip, useInkClip } from '@/ink/clipboard'
@@ -11,6 +11,9 @@ import { PagesPanel } from '@/ink/PagesPanel'
 import { ToolDock, useInkTools } from '@/ink/tools'
 import { pageTitle, readLocal, toast, writeLocal } from '@/lib/app'
 import { onRemoteContent } from '@/sync/engine'
+import { onContentReplaced, saveWithHistory } from '@/lib/versions'
+import { PlayerBar, RecordButton, fmtTime, useRecorder } from '@/ink/audio'
+import { scheduleOcr } from '@/ink/ocr'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -57,13 +60,25 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
   // Thiết bị khác vừa sửa sổ này → nạp bản mới
   useEffect(
     () =>
-      onRemoteContent(async (ids) => {
-        if (!ids.has(pageId) || dirty.current) return
-        const c = await db.contents.get(pageId)
-        if (!c?.notebook) return
-        nbRef.current = c.notebook
-        setNb(c.notebook)
-      }),
+      {
+        const reload = async () => {
+          const c = await db.contents.get(pageId)
+          if (!c?.notebook) return
+          nbRef.current = c.notebook
+          setNb(c.notebook)
+        }
+        const offRemote = onRemoteContent((ids) => ids.has(pageId) && !dirty.current && reload())
+        const offReplaced = onContentReplaced((id) => {
+          if (id !== pageId) return
+          dirty.current = false
+          clearTimeout(saveTimer.current)
+          reload()
+        })
+        return () => {
+          offRemote()
+          offReplaced()
+        }
+      },
     [pageId],
   )
 
@@ -74,7 +89,8 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
     dirty.current = false
     clearTimeout(saveTimer.current)
     const data = nbRef.current
-    db.contents.update(pageId, { notebook: data })
+    saveWithHistory(pageId, () => db.contents.update(pageId, { notebook: data }))
+    scheduleOcr()
     db.pages.update(pageId, { updatedAt: Date.now() })
   }, [pageId])
 
@@ -473,6 +489,55 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
     })
   }, [tools.st.penOnly, updateTools])
 
+  /* ---------- Ghi âm & nghe lại ---------- */
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const recorder = useRecorder(async (r) => {
+    if (mounted.current) commit((cur) => ({ ...cur, recordings: [...(cur.recordings ?? []), r] }))
+    else {
+      // Đã rời sổ trong lúc ghi → gắn thẳng vào dữ liệu đã lưu
+      const c = await db.contents.get(pageId)
+      if (c?.notebook) await db.contents.update(pageId, { notebook: { ...c.notebook, recordings: [...(c.notebook.recordings ?? []), r] } })
+    }
+    toast(`Đã lưu bản ghi ${fmtTime(r.duration)}. Mở lại ở nút micro để nghe cùng nét chữ.`)
+  })
+  const [playing, setPlaying] = useState<Recording | null>(null)
+  const [replayNow, setReplayNow] = useState(0)
+  const [seekReq, setSeekReq] = useState<{ ms: number; n: number } | null>(null)
+  const replay = useMemo(
+    () => (playing ? { from: playing.startedAt, to: playing.startedAt + playing.duration, now: replayNow } : null),
+    [playing, replayNow],
+  )
+  const onSeekStroke = useCallback(
+    (st: Stroke) => {
+      if (!playing || st.at === undefined) return
+      const ms = st.at - playing.startedAt
+      if (ms < 0 || ms > playing.duration) {
+        toast('Nét này không được viết trong lúc ghi bản này.')
+        return
+      }
+      // Lùi 2 giây để nghe trọn câu đang nói khi viết
+      setSeekReq((p) => ({ ms: Math.max(0, ms - 2000), n: (p?.n ?? 0) + 1 }))
+    },
+    [playing],
+  )
+  const startPlay = (r: Recording) => {
+    if (recorder.recording) return
+    setSeekReq(null)
+    setReplayNow(r.startedAt)
+    setPlaying(r)
+  }
+  const deleteRecording = (r: Recording) => {
+    setPlaying(null)
+    commit((cur) => ({ ...cur, recordings: (cur.recordings ?? []).filter((x) => x.id !== r.id) }))
+    toast('Đã xoá bản ghi.', { label: 'Hoàn tác', run: undo })
+  }
+
   const paperLabel = useMemo(() => PAPERS.find((p) => p.id === nb?.paper)?.label, [nb?.paper])
 
   return (
@@ -482,6 +547,17 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         right={
           nb && (
             <>
+              <RecordButton
+                recordings={nb.recordings ?? []}
+                recording={recorder.recording}
+                elapsed={recorder.elapsed}
+                onStart={() => {
+                  setPlaying(null)
+                  recorder.start()
+                }}
+                onStop={recorder.stop}
+                onPlay={startPlay}
+              />
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -580,6 +656,18 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         </>
       )}
       <div className="relative min-w-0 flex-1">
+      {playing && (
+        <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center">
+          <PlayerBar
+            key={playing.id}
+            rec={playing}
+            seekTo={seekReq}
+            onTime={setReplayNow}
+            onClose={() => setPlaying(null)}
+            onDelete={() => deleteRecording(playing)}
+          />
+        </div>
+      )}
       <div
         ref={deskRef}
         onScroll={onDeskScroll}
@@ -607,6 +695,8 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                     settings={settings}
                     paper={s.pdfPage ? undefined : (s.paper ?? nb.paper)}
                     onPenDetected={onPenDetected}
+                    replay={replay}
+                    onSeekStroke={playing ? onSeekStroke : undefined}
                     background={
                       nb.pdfId && s.pdfPage ? (
                         <PdfLayer pdfId={nb.pdfId} pageNum={s.pdfPage} displayWidth={displayW} />

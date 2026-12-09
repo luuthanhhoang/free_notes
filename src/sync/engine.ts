@@ -1,6 +1,7 @@
 import { liveQuery, type Subscription } from 'dexie'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { snapshotBeforeRemote } from '@/lib/versions'
 import { db, remoteTx, type PageContent, type PageKind, type PageMeta } from '@/db'
 
 /* Bộ máy đồng bộ
@@ -337,17 +338,47 @@ async function pull(uid: string) {
   })
 
   const changed = new Set<string>()
+  const overwritten: PageContent[] = []
   await pullTable<ContentRow>(uid, 'page_contents', 40, async (rows) => {
     await remoteTx(async () => {
       for (const r of rows) {
         const local = await db.contents.get(r.id)
         if (!newer(local, Number(r.rev))) continue
+        if (local && JSON.stringify(local.doc ?? local.notebook ?? null) !== JSON.stringify(r.doc ?? r.notebook ?? null)) overwritten.push(local)
         await db.contents.put({ id: r.id, doc: r.doc ?? undefined, notebook: r.notebook ?? undefined, rev: Number(r.rev), dirty: 0 })
         if (local) changed.add(r.id)
       }
     })
   })
+  // Giữ lại bản trên máy trước khi bị bản từ thiết bị khác ghi đè (xem lại trong Lịch sử phiên bản)
+  for (const c of overwritten) await snapshotBeforeRemote(c).catch(() => {})
   if (changed.size) remoteListeners.forEach((l) => l(changed))
+}
+
+/* ---------- Dọn tệp không dùng (Cài đặt → Dọn tệp) ---------- */
+
+/** Danh sách tệp của tài khoản trên máy chủ; null nếu chưa đăng nhập */
+export async function listRemoteFiles(): Promise<{ id: string; size: number; createdAt: number }[] | null> {
+  if (!supabase || !userId) return null
+  const out: { id: string; size: number; createdAt: number }[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from('files').select('id, size, created_at').range(from, from + 999)
+    if (error) throw error
+    out.push(...(data ?? []).map((r) => ({ id: r.id as string, size: Number(r.size), createdAt: Number(r.created_at) })))
+    if (!data || data.length < 1000) break
+  }
+  return out
+}
+
+export async function deleteRemoteFiles(ids: string[]) {
+  if (!supabase || !userId || !ids.length) return
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100)
+    const { error: sErr } = await supabase.storage.from('files').remove(chunk.map((f) => `${userId}/${f}`))
+    if (sErr) throw sErr
+    const { error } = await supabase.from('files').delete().in('id', chunk)
+    if (error) throw error
+  }
 }
 
 /* ---------- Tải tệp khi cần (vd: PDF mở trên thiết bị khác) ---------- */

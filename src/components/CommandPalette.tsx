@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/command'
 import { PageIcon, useShell } from './shell'
 import { newPage, newPdf } from './Sidebar'
+import { notebookTexts } from '@/ink/ocr'
 
 function plainText(node?: JSONContent): string {
   if (!node) return ''
@@ -27,6 +28,7 @@ function plainText(node?: JSONContent): string {
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const pages = usePages()
   const [texts, setTexts] = useState<Map<string, string>>(new Map())
+  const [inkTexts, setInkTexts] = useState<Map<string, string>>(new Map())
   const [query, setQuery] = useState('')
   const { resolvedTheme, setTheme } = useTheme()
   const { openTemplates } = useShell()
@@ -34,10 +36,16 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   useEffect(() => {
     if (!open) return
     setQuery('')
-    db.contents.toArray().then((all) => {
+    Promise.all([db.contents.toArray(), notebookTexts()]).then(([all, nbs]) => {
       const m = new Map<string, string>()
+      const ink = new Map<string, string>()
       for (const c of all) if (c.doc) m.set(c.id, normalize(plainText(c.doc)).slice(0, 20000))
+      for (const [id, t] of nbs) {
+        if (t.typed.trim()) m.set(id, normalize(t.typed).slice(0, 20000))
+        if (t.ink.trim()) ink.set(id, normalize(t.ink).slice(0, 20000))
+      }
       setTexts(m)
+      setInkTexts(ink)
     })
   }, [open])
 
@@ -50,22 +58,29 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const matches = useMemo(() => {
     if (!q) return list.slice(0, 8)
     return list
-      .map((p) => ({ p, score: normalize(pageTitle(p)).includes(q) ? 2 : texts.get(p.id)?.includes(q) ? 1 : 0 }))
+      .map((p) => ({
+        p,
+        score: normalize(pageTitle(p)).includes(q) ? 3 : texts.get(p.id)?.includes(q) ? 2 : inkTexts.get(p.id)?.includes(q) ? 1 : 0,
+      }))
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, 50)
       .map((x) => x.p)
-  }, [list, texts, q])
+  }, [list, texts, inkTexts, q])
 
   const cmd = (keywords: string) => !q || keywords.includes(q)
 
   const snippet = (id: string) => {
     const q = normalize(query)
+    if (!q) return null
+    const cut = (t: string, i: number) => (i > 30 ? '…' : '') + t.slice(Math.max(0, i - 30), i + q.length + 50) + '…'
     const t = texts.get(id)
-    if (!q || !t) return null
-    const i = t.indexOf(q)
-    if (i < 0) return null
-    return (i > 30 ? '…' : '') + t.slice(Math.max(0, i - 30), i + q.length + 50) + '…'
+    const i = t?.indexOf(q) ?? -1
+    if (t && i >= 0) return cut(t, i)
+    const ink = inkTexts.get(id)
+    const j = ink?.indexOf(q) ?? -1
+    if (ink && j >= 0) return '✍ ' + cut(ink, j)
+    return null
   }
 
   const run = (fn: () => void) => {

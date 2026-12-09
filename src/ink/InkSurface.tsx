@@ -5,7 +5,7 @@ import { Check, Copy, CopyPlus, Trash2 } from 'lucide-react'
 import { setInkClip } from './clipboard'
 import type { Paper, SheetItem, Stroke, TextItem } from '../db'
 import { ItemsLayer, TextEditor, TEXT_LINE, TEXT_PAD, hitItem, itemsBounds, transformItem } from './items'
-import { boundsOf, drawAll, drawStroke, hitStroke } from './render'
+import { boundsOf, drawAll, drawStroke, hitStroke, isFuture, type Replay } from './render'
 import { recognizeShape } from './shapes'
 import { PAPER_COLORS, paperGeometry } from './paper'
 import { PEN_COLORS } from './tools'
@@ -48,12 +48,16 @@ interface Props {
   clipId?: string
   readOnly?: boolean
   className?: string
+  /** đang nghe lại bản ghi âm: nét viết sau thời điểm phát được vẽ mờ */
+  replay?: Replay | null
+  /** có giá trị → chạm vào nét để tua bản ghi tới lúc nét được viết (không vẽ) */
+  onSeekStroke?: (s: Stroke) => void
 }
 
 const MAX_CANVAS_PIXELS = 14_000_000 // dưới giới hạn ~16.7M của Safari iOS
 
 export const InkSurface = memo(function InkSurface(props: Props) {
-  const { width, height, displayWidth, strokes, settings, paper, background, readOnly, className, ownerId } = props
+  const { width, height, displayWidth, strokes, settings, paper, background, readOnly, className, ownerId, replay } = props
   const items = props.items ?? EMPTY_ITEMS
   const displayHeight = (displayWidth * height) / width
 
@@ -175,7 +179,9 @@ export const InkSurface = memo(function InkSurface(props: Props) {
   }
 
   /* ---------- Lớp nét đã vẽ ---------- */
-  const drawn = useRef<{ strokes: Stroke[]; w: number; hidden: boolean } | null>(null)
+  const drawn = useRef<{ strokes: Stroke[]; w: number; hidden: boolean; replay?: Replay | null } | null>(null)
+  // Chỉ vẽ lại khi số nét “chưa tới” thay đổi, không phải mỗi nhịp phát
+  const replayKey = replay ? `${replay.from}:${strokes.reduce((n, st) => n + (isFuture(st, replay) ? 1 : 0), 0)}` : ''
   const pending = useRef<Stroke | null>(null)
   const settling = useRef(false)
 
@@ -193,6 +199,8 @@ export const InkSurface = memo(function InkSurface(props: Props) {
       prev &&
       prev.w === c.width &&
       !prev.hidden &&
+      !replay &&
+      !prev.replay &&
       !hidden &&
       strokes.length === prev.strokes.length + 1 &&
       (prev.strokes.length === 0 || strokes[prev.strokes.length - 1] === prev.strokes[prev.strokes.length - 1]) &&
@@ -206,9 +214,9 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     } else {
       ctx.clearRect(0, 0, c.width, c.height)
       ctx.setTransform(k, 0, 0, k, 0, 0)
-      drawAll(ctx, strokes, hidden)
+      drawAll(ctx, strokes, hidden, replay)
     }
-    drawn.current = { strokes, w: c.width, hidden: !!hidden }
+    drawn.current = { strokes, w: c.width, hidden: !!hidden, replay }
 
     // Nét vừa nhấc bút / vùng chọn vừa thả đã nằm trên lớp chính → xoá lớp tạm, không nhấp nháy
     if ((pending.current && last === pending.current) || (settling.current && !hidden)) {
@@ -219,7 +227,7 @@ export const InkSurface = memo(function InkSurface(props: Props) {
       if (boxRef.current) boxRef.current.style.transform = ''
       itemsRef.current?.querySelectorAll<HTMLElement>('[data-item]').forEach((el) => (el.style.transform = ''))
     }
-  }, [strokes, hidden, pxW, pxH, near, width])
+  }, [strokes, hidden, pxW, pxH, near, width, replayKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- Lớp nét đang vẽ (độ trễ thấp) ---------- */
   type Active =
@@ -382,6 +390,14 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     if (e.pointerType === 'mouse' && e.button !== 0) return
     e.preventDefault()
     const pt = toPoint(e.nativeEvent)
+    // Nghe lại bản ghi: chạm vào nét → tua tới lúc nét đó được viết
+    const seek = propsRef.current.onSeekStroke
+    if (seek) {
+      const r = px(10)
+      const hit = [...propsRef.current.strokes].reverse().find((st) => st.at !== undefined && hitStroke(st, pt[0], pt[1], r))
+      if (hit) seek(hit)
+      return
+    }
     // Đang soạn chữ: chạm ra ngoài chỉ để kết thúc soạn
     if (editingRef.current) {
       commitText()
@@ -455,6 +471,7 @@ export const InkSurface = memo(function InkSurface(props: Props) {
           size: settings.size,
           points: [pt],
           sim: e.pointerType !== 'pen',
+          at: Date.now(),
         },
       }
       armHold(pt)
