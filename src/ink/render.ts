@@ -1,5 +1,7 @@
 import { getStroke } from 'perfect-freehand'
-import type { Paper, Stroke } from '../db'
+import type { Stroke } from '../db'
+import type { InkPaper } from './model'
+import './model'
 
 /* Bộ máy vẽ mực
  * - Mỗi nét được chuyển thành đường viền (outline) bằng perfect-freehand,
@@ -39,9 +41,17 @@ function outlineToPathQ(pts: number[][]): string {
   return d + ' Z'
 }
 
-export function strokeOptions(s: Pick<Stroke, 'tool' | 'size' | 'sim'>, last: boolean) {
+export function strokeOptions(s: Pick<Stroke, 'tool' | 'size' | 'sim' | 'kind'>, last: boolean) {
   if (s.tool === 'highlighter') {
     return { size: s.size, thinning: 0, smoothing: 0.6, streamline: 0.55, simulatePressure: false, last }
+  }
+  if (s.kind === 'ball') {
+    // Bút bi: nét gần như đều, chỉ hơi đổi theo lực
+    return { size: s.size * 0.86, thinning: 0.14, smoothing: 0.6, streamline: 0.42, simulatePressure: false, start: { taper: 0, cap: true }, end: { taper: 0, cap: true }, last }
+  }
+  if (s.kind === 'pencil') {
+    // Bút chì: áp lực đã gộp độ nghiêng lúc ghi, đầu nét vuốt nhẹ
+    return { size: s.size * 1.1, thinning: 0.5, smoothing: 0.55, streamline: 0.38, simulatePressure: !!s.sim, start: { taper: 3, cap: true }, end: { taper: 3, cap: true }, last }
   }
   return {
     size: s.size,
@@ -104,9 +114,40 @@ export function strokePath(s: Stroke, live = false): Path2D {
 }
 
 export const HIGHLIGHT_ALPHA = 0.38
+export const PENCIL_ALPHA = 0.88
+
+/* Bút chì: tô bằng mẫu hạt (mỗi màu một mẫu, tạo một lần) để giống than chì trên giấy */
+const grain = new Map<string, CanvasPattern | null>()
+function pencilFill(ctx: CanvasRenderingContext2D, color: string): CanvasPattern | string {
+  let p = grain.get(color)
+  if (p === undefined) {
+    p = null
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas')
+      c.width = c.height = 48
+      const g = c.getContext('2d')
+      if (g) {
+        g.fillStyle = color
+        g.fillRect(0, 0, 48, 48)
+        const img = g.getImageData(0, 0, 48, 48)
+        // hạt giả ngẫu nhiên cố định → nét không "nhảy" khi vẽ lại
+        let seed = 7
+        for (let i = 3; i < img.data.length; i += 4) {
+          seed = (seed * 16807) % 2147483647
+          const r = seed / 2147483647
+          img.data[i] = r < 0.16 ? 40 : r < 0.5 ? 170 : 235
+        }
+        g.putImageData(img, 0, 0)
+        p = ctx.createPattern(c, 'repeat')
+      }
+    }
+    grain.set(color, p)
+  }
+  return p ?? color
+}
 
 export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, live = false, alpha = 1) {
-  ctx.globalAlpha = (s.tool === 'highlighter' ? HIGHLIGHT_ALPHA : 1) * alpha
+  ctx.globalAlpha = (s.tool === 'highlighter' ? HIGHLIGHT_ALPHA : s.kind === 'pencil' ? PENCIL_ALPHA : 1) * alpha
   if (s.shape) {
     ctx.strokeStyle = s.color
     ctx.lineWidth = shapeWidth(s)
@@ -114,7 +155,7 @@ export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, live = fals
     ctx.lineJoin = 'round'
     ctx.stroke(strokePath(s, live))
   } else {
-    ctx.fillStyle = s.color
+    ctx.fillStyle = s.kind === 'pencil' ? pencilFill(ctx, s.color) : s.color
     ctx.fill(strokePath(s, live))
   }
 }
@@ -179,11 +220,14 @@ export function hitStroke(s: Stroke, x: number, y: number, radius: number) {
 
 /* ---------- Mẫu giấy ---------- */
 
-export const PAPERS: { id: Paper; label: string }[] = [
+export const PAPERS: { id: InkPaper; label: string }[] = [
   { id: 'blank', label: 'Trơn' },
   { id: 'lined', label: 'Kẻ ngang' },
+  { id: 'oly', label: 'Ô ly (vở 5 ô)' },
   { id: 'grid', label: 'Ô vuông' },
   { id: 'dotted', label: 'Chấm' },
+  { id: 'isometric', label: 'Chấm tam giác' },
+  { id: 'music', label: 'Khuông nhạc' },
   { id: 'cornell', label: 'Cornell' },
   { id: 'weekly', label: 'Kế hoạch tuần' },
 ]

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { nanoid } from 'nanoid'
-import { Loader2, Mic, Pause, Play, RotateCcw, Square, Trash2, X } from 'lucide-react'
+import { Flag, Loader2, Mic, Pause, Play, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { db, type Recording } from '@/db'
 import { fetchRemoteFile } from '@/sync/engine'
 import { toast } from '@/lib/app'
 import { audioExt, baseMime, isWebKit, pickRecordingMime, sniffAudioType } from './media'
+import { peaks } from './gestures'
+import './model'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -54,6 +56,8 @@ export function useRecorder(onSaved: (r: Recording) => void) {
   const [state, setState] = useState<{ startedAt: number } | null>(null)
   const [elapsed, setElapsed] = useState(0)
   const rec = useRef<MediaRecorder | null>(null)
+  const marks = useRef<number[]>([])
+  const [markCount, setMarkCount] = useState(0)
   const savedRef = useRef(onSaved)
   savedRef.current = onSaved
 
@@ -99,6 +103,8 @@ export function useRecorder(onSaved: (r: Recording) => void) {
     }
     const chunks: Blob[] = []
     const startedAt = Date.now()
+    marks.current = []
+    setMarkCount(0)
     mr.ondataavailable = (e) => {
       if (e.data && e.data.size) chunks.push(e.data)
     }
@@ -126,7 +132,8 @@ export function useRecorder(onSaved: (r: Recording) => void) {
         toast('Không lưu được bản ghi (bộ nhớ trình duyệt đầy?).')
         return
       }
-      savedRef.current({ id: nanoid(10), fileId, startedAt, duration })
+      const m = marks.current.filter((x) => x < duration)
+      savedRef.current({ id: nanoid(10), fileId, startedAt, duration, ...(m.length ? { marks: m } : null) })
     }
     // Safari ghi MP4: cắt lát theo giây có thể sinh tệp không phát được → để trình duyệt tự gom một lần
     if (webkit) mr.start()
@@ -142,7 +149,14 @@ export function useRecorder(onSaved: (r: Recording) => void) {
   // Rời sổ khi đang ghi → vẫn lưu phần đã ghi
   useEffect(() => stop, [stop])
 
-  return { recording: !!state, startedAt: state?.startedAt ?? 0, elapsed, start, stop }
+  /** Đánh dấu mốc quan trọng trong lúc ghi (nghe lại thì nhảy thẳng tới) */
+  const mark = useCallback(() => {
+    if (!state) return
+    marks.current.push(Date.now() - state.startedAt)
+    setMarkCount(marks.current.length)
+  }, [state])
+
+  return { recording: !!state, startedAt: state?.startedAt ?? 0, elapsed, start, stop, mark, markCount }
 }
 
 /** Tua an toàn: Safari ném lỗi nếu tua trước khi tải xong thông tin tệp → chờ rồi tua */
@@ -169,6 +183,8 @@ export function RecordButton({
   onStart,
   onStop,
   onPlay,
+  onMark,
+  markCount = 0,
 }: {
   recordings: Recording[]
   recording: boolean
@@ -176,9 +192,18 @@ export function RecordButton({
   onStart: () => void
   onStop: () => void
   onPlay: (r: Recording) => void
+  onMark?: () => void
+  markCount?: number
 }) {
   if (recording) {
     return (
+      <div className="flex items-center gap-1">
+      {onMark && (
+        <Button variant="ghost" size="sm" onClick={onMark} className="gap-1 px-2" aria-label="Đánh dấu mốc" title="Đánh dấu đoạn quan trọng">
+          <Flag />
+          {markCount > 0 && <span className="text-xs tabular-nums text-muted-foreground">{markCount}</span>}
+        </Button>
+      )}
       <Button
         size="sm"
         onClick={onStop}
@@ -189,6 +214,7 @@ export function RecordButton({
         {fmtTime(elapsed)}
         <Square className="size-3 fill-current" />
       </Button>
+      </div>
     )
   }
   if (!recordings.length) {
@@ -252,6 +278,8 @@ export function PlayerBar({
   const [playing, setPlaying] = useState(false)
   const [t, setT] = useState(0)
   const [dur, setDur] = useState(rec.duration)
+  const [rate, setRate] = useState(1)
+  const [wave, setWave] = useState<number[] | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -268,6 +296,16 @@ export function PlayerBar({
         u = URL.createObjectURL(blob)
         setAudioSession('playback')
         setUrl(u)
+        // Dạng sóng: giải mã một lần (không được thì vẫn phát bình thường, chỉ thiếu hình sóng)
+        try {
+          const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+          const ac = new Ctx()
+          const buf = await ac.decodeAudioData(await blob.arrayBuffer())
+          ac.close()
+          if (alive) setWave(peaks(buf.getChannelData(0), 120))
+        } catch {
+          /* trình duyệt không giải mã được định dạng này */
+        }
       } catch (err) {
         console.error(err)
         if (alive) setFailed(true)
@@ -314,6 +352,11 @@ export function PlayerBar({
       )
     } else a.pause()
   }
+  const cycleRate = () => {
+    const next = RATES[(RATES.indexOf(rate) + 1) % RATES.length]
+    setRate(next)
+    if (audio.current) audio.current.playbackRate = next
+  }
   const back10 = () => {
     const a = audio.current
     if (a) seek(a, Math.max(0, a.currentTime * 1000 - 10_000))
@@ -328,7 +371,10 @@ export function PlayerBar({
           autoPlay
           playsInline
           preload="auto"
-          onPlay={() => setPlaying(true)}
+          onPlay={(e) => {
+            e.currentTarget.playbackRate = rate
+            setPlaying(true)
+          }}
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
           onTimeUpdate={(e) => setT(e.currentTarget.currentTime * 1000)}
@@ -343,21 +389,25 @@ export function PlayerBar({
         <RotateCcw />
       </Button>
       <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{fmtTime(t)}</span>
-      <input
-        type="range"
-        min={0}
-        max={Math.max(1, dur)}
-        step={100}
-        value={Math.min(t, dur)}
-        onChange={(e) => {
-          const v = Number(e.target.value)
+      <Scrubber
+        t={t}
+        dur={dur}
+        wave={wave}
+        marks={rec.marks ?? []}
+        onSeek={(v) => {
           setT(v)
           if (audio.current) seek(audio.current, v)
         }}
-        className="h-1 min-w-0 flex-1 cursor-pointer accent-[var(--ink)]"
-        aria-label="Vị trí phát"
       />
       <span className="w-10 shrink-0 text-xs tabular-nums text-muted-foreground">{fmtTime(dur)}</span>
+      <button
+        onClick={cycleRate}
+        className="h-7 w-11 shrink-0 rounded-md text-xs font-medium tabular-nums text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        aria-label={`Tốc độ phát ${rate}×`}
+        title="Đổi tốc độ phát"
+      >
+        {rate}×
+      </button>
       <span className={cn('hidden max-w-36 text-[11px] leading-tight text-muted-foreground lg:block', failed && 'text-destructive')}>
         {failed ? 'Không tải được bản ghi' : 'Chạm vào nét chữ để nghe đoạn lúc viết'}
       </span>
@@ -367,6 +417,67 @@ export function PlayerBar({
       <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Đóng trình phát" title="Đóng (quay lại viết)">
         <X />
       </Button>
+    </div>
+  )
+}
+
+const RATES = [1, 1.25, 1.5, 2, 0.75]
+
+/** Thanh tua có hình sóng âm và các mốc đã đánh dấu; kéo hoặc chạm để tua */
+function Scrubber({ t, dur, wave, marks, onSeek }: { t: number; dur: number; wave: number[] | null; marks: number[]; onSeek: (ms: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const frac = dur ? Math.min(1, t / dur) : 0
+  const at = (clientX: number) => {
+    const r = ref.current!.getBoundingClientRect()
+    return Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * dur
+  }
+  return (
+    <div
+      ref={ref}
+      role="slider"
+      tabIndex={0}
+      aria-label="Vị trí phát"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(dur / 1000)}
+      aria-valuenow={Math.round(t / 1000)}
+      className="relative h-8 min-w-0 flex-1 cursor-pointer touch-none select-none"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        onSeek(at(e.clientX))
+      }}
+      onPointerMove={(e) => e.buttons && onSeek(at(e.clientX))}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') onSeek(Math.min(dur, t + 5000))
+        else if (e.key === 'ArrowLeft') onSeek(Math.max(0, t - 5000))
+      }}
+    >
+      {wave ? (
+        <svg className="absolute inset-0 size-full" viewBox={`0 0 ${wave.length} 100`} preserveAspectRatio="none" aria-hidden>
+          {wave.map((v, i) => {
+            const h = Math.max(10, v * 96)
+            return <rect key={i} x={i + 0.18} y={50 - h / 2} width={0.64} height={h} rx={0.3} className={i / wave.length <= frac ? 'fill-ink' : 'fill-foreground/25'} />
+          })}
+        </svg>
+      ) : (
+        <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-foreground/15">
+          <div className="h-full rounded-full bg-ink" style={{ width: `${frac * 100}%` }} />
+        </div>
+      )}
+      {marks.map((m) => (
+        <button
+          key={m}
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            onSeek(Math.max(0, m - 1500))
+          }}
+          className="absolute -top-1 grid size-4 -translate-x-1/2 place-items-center text-ink"
+          style={{ left: `${(m / Math.max(1, dur)) * 100}%` }}
+          aria-label={`Mốc ${fmtTime(m)}`}
+          title={`Mốc ${fmtTime(m)}`}
+        >
+          <Flag className="size-3 fill-current" />
+        </button>
+      ))}
     </div>
   )
 }

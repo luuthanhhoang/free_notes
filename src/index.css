@@ -259,6 +259,13 @@
   .ink-desk-content {
     transform-origin: 0 0;
   }
+  /* Giấy tối: đảo màu cả trang (mực đen thành trắng, màu giữ sắc độ); ảnh đảo lại cho đúng màu */
+  .paper-dark {
+    filter: invert(1) hue-rotate(180deg);
+  }
+  .paper-dark .ink-item img {
+    filter: invert(1) hue-rotate(180deg);
+  }
   .ink-live.tool-eraser {
     cursor: none;
   }
@@ -308,6 +315,91 @@
     background: oklch(0.47 0.2 287 / 0.04);
     transition: border-color 0.15s;
     animation: ink-sel-in 0.14s ease-out;
+  }
+  .ink-selection-rotate {
+    position: absolute;
+    left: 50%;
+    top: -31px;
+    width: 14px;
+    height: 14px;
+    margin-left: -7px;
+    border-radius: 999px;
+    background: #fff;
+    border: 2px solid oklch(0.47 0.2 287);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+  }
+  .ink-selection-rotate::after {
+    content: '';
+    position: absolute;
+    left: 5px;
+    top: 12px;
+    width: 1.5px;
+    height: 13px;
+    background: oklch(0.47 0.2 287 / 0.6);
+  }
+  /* Băng che chữ: giấy dán mờ, có sọc nhẹ; lật mở thì chỉ còn viền */
+  .ink-surface > .ink-tapes {
+    pointer-events: none;
+  }
+  .ink-tape {
+    position: absolute;
+    border-radius: 3px;
+    background: repeating-linear-gradient(115deg, var(--tape) 0 10px, color-mix(in oklab, var(--tape) 88%, white) 10px 20px);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+    transition: opacity 0.2s ease, background-color 0.2s ease;
+  }
+  .ink-tape.is-open {
+    background: color-mix(in oklab, var(--tape) 16%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--tape) 85%, black 10%);
+  }
+  .ink-link {
+    position: absolute;
+    border-radius: 4px;
+    border: 1px dashed color-mix(in oklab, var(--ink) 45%, transparent);
+    background: color-mix(in oklab, var(--ink) 5%, transparent);
+    color: var(--ink);
+    display: flex;
+    justify-content: flex-end;
+    padding: 2px;
+    opacity: 0.75;
+  }
+  .ink-link.is-editing {
+    opacity: 1;
+    border-style: solid;
+  }
+  /* Thước kẻ trong suốt, vạch milimét và centimét */
+  .ink-ruler {
+    position: absolute;
+    transform-origin: center;
+    border-radius: 6px;
+    background:
+      repeating-linear-gradient(90deg, rgb(40 36 30 / 0.55) 0 1px, transparent 1px calc(var(--mm) * 10)) 0 0 / 100% 38% no-repeat,
+      repeating-linear-gradient(90deg, rgb(40 36 30 / 0.4) 0 1px, transparent 1px calc(var(--mm) * 5)) 0 0 / 100% 26% no-repeat,
+      repeating-linear-gradient(90deg, rgb(40 36 30 / 0.3) 0 1px, transparent 1px var(--mm)) 0 0 / 100% 16% no-repeat,
+      rgb(250 248 242 / 0.72);
+    box-shadow: 0 0 0 1px rgb(40 36 30 / 0.18), 0 6px 18px -6px rgb(20 16 10 / 0.3);
+    backdrop-filter: blur(1.5px);
+    display: grid;
+    place-items: center;
+  }
+  .ink-ruler-angle {
+    margin-top: 14px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: rgb(40 36 30 / 0.75);
+    transition: opacity 0.15s;
+  }
+  .ink-popover {
+    position: absolute;
+    pointer-events: auto;
+    padding: 8px 6px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 12px 32px -12px rgb(20 16 10 / 0.35), 0 2px 6px -2px rgb(20 16 10 / 0.12);
+    animation: ink-sel-in 0.14s ease-out;
+    z-index: 4;
   }
   .ink-selection-handle {
     position: absolute;

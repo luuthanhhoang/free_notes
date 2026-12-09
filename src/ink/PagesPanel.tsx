@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Copy, FilePlus2, Trash2, X } from 'lucide-react'
 import type { NotebookData, Paper, Sheet } from '@/db'
+import './model'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -171,6 +172,7 @@ export function PagesPanel({
                   </span>
                   <span className={cn('text-xs tabular-nums', current === i ? 'font-medium text-ink' : 'text-muted-foreground')}>
                     {i + 1}
+                    {s.bookmark && <span className="ml-1 text-ink" title={s.bookmark}>· {s.bookmark}</span>}
                   </span>
                 </button>
               </div>

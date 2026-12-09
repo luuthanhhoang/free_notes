@@ -69,6 +69,15 @@ async function recognize(strokes: Stroke[]) {
     .trim()
 }
 
+/** Nhận dạng một nhóm nét (vd: vùng chọn) thành chữ — dùng cho "Chuyển thành chữ gõ" */
+export async function recognizeStrokes(strokes: Stroke[]): Promise<string> {
+  try {
+    return await recognize(strokes)
+  } finally {
+    releaseLater()
+  }
+}
+
 let running = false
 let again = false
 let timer: number | undefined

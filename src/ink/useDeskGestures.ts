@@ -29,6 +29,9 @@ interface Options {
   enabled: boolean
 }
 
+/** Trang đang dùng ngón tay cho việc khác (kéo/xoay thước) → bàn viết không chụm/hoàn tác */
+export const gestureClaim = { active: false }
+
 const isStylus = (t: Touch) => (t as Touch & { touchType?: string }).touchType === 'stylus'
 
 export function useDeskGestures(opts: Options) {
@@ -79,6 +82,12 @@ export function useDeskGestures(opts: Options) {
     }
 
     const onStart = (e: TouchEvent) => {
+      if (gestureClaim.active) {
+        endPinch(false)
+        g = null
+        fingers.clear()
+        return
+      }
       for (const t of Array.from(e.changedTouches)) {
         if (isStylus(t)) continue
         fingers.set(t.identifier, { x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY })
@@ -105,6 +114,13 @@ export function useDeskGestures(opts: Options) {
         if (g) g.travel = Math.max(g.travel, Math.hypot(f.x - f.x0, f.y - f.y0))
       }
       if (!any || fingers.size < 2) return
+      if (gestureClaim.active) {
+        // ngón tay vừa được trang nhận để kéo thước → bỏ cử chỉ của bàn viết
+        endPinch(false)
+        g = null
+        fingers.clear()
+        return
+      }
       if (e.cancelable) e.preventDefault()
       if (!pinch || fingers.size !== 2) return
       const s = o.current.clampScale(spread() / pinch.d0)

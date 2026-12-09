@@ -3,7 +3,7 @@ import { db, type NotebookData, type Paper, type TextItem } from '@/db'
 import { TEXT_FONT, TEXT_LINE, TEXT_PAD, layoutText } from './items'
 import { fetchRemoteFile } from '@/sync/engine'
 import { drawPaper } from './paper'
-import { HIGHLIGHT_ALPHA, shapeWidth, strokeSvg } from './render'
+import { HIGHLIGHT_ALPHA, PENCIL_ALPHA, shapeWidth, strokeSvg } from './render'
 
 /* Xuất sổ tay ra PDF:
  * - Trang PDF gốc được chép nguyên (giữ chữ dạng vector, chọn/tìm được).
@@ -147,7 +147,8 @@ export async function exportNotebookPdf(nb: NotebookData, title: string, onProgr
     for (const s of ordered) {
       const hl = s.tool === 'highlighter'
       const color = hexToRgb(s.color)
-      const common = { x: 0, y: ph, scale: k, opacity: hl ? HIGHLIGHT_ALPHA : 1, borderOpacity: hl ? HIGHLIGHT_ALPHA : 1, blendMode: hl ? BlendMode.Multiply : undefined }
+      const alpha = hl ? HIGHLIGHT_ALPHA : s.kind === 'pencil' ? PENCIL_ALPHA : 1
+      const common = { x: 0, y: ph, scale: k, opacity: alpha, borderOpacity: alpha, blendMode: hl ? BlendMode.Multiply : undefined }
       if (s.shape) {
         page.drawSvgPath(strokeSvg(s), { ...common, borderColor: color, borderWidth: shapeWidth(s), borderLineCap: LineCapStyle.Round })
       } else {

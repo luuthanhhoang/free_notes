@@ -141,6 +141,64 @@ export function recognizeShape(points: P[]): P[] | null {
 
 const round = (v: number) => Math.round(v * 100) / 100
 
+/**
+ * Dạ quang kẻ thẳng: nét gần thẳng → đoạn thẳng nối hai đầu; lệch ngang/dọc dưới ~8° thì nắn hẳn.
+ * Trả về null nếu nét cong rõ ràng (giữ nguyên nét tay).
+ */
+export function straightenLine(points: P[]): P[] | null {
+  const n = points.length
+  if (n < 2) return null
+  const a = points[0]
+  const b = points[n - 1]
+  const len = dist(a, b)
+  if (len < 12) return null
+  let dev = 0
+  for (const p of points) dev = Math.max(dev, distToSeg(p[0], p[1], a[0], a[1], b[0], b[1]))
+  if (dev > Math.max(7, len * 0.12)) return null
+  const ang = Math.atan2(b[1] - a[1], b[0] - a[0])
+  const snap = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2)
+  if (Math.abs(ang - snap) < 0.14) {
+    // nắn theo trục: giữ đường đi qua giữa nét
+    if (Math.abs(Math.cos(snap)) > 0.5) {
+      const y = round((a[1] + b[1]) / 2)
+      return [[round(a[0]), y, PR], [round(b[0]), y, PR]]
+    }
+    const x = round((a[0] + b[0]) / 2)
+    return [[x, round(a[1]), PR], [x, round(b[1]), PR]]
+  }
+  return [[round(a[0]), round(a[1]), PR], [round(b[0]), round(b[1]), PR]]
+}
+
+/* ---------- Hình vẽ sẵn (công cụ Hình): kéo từ điểm a tới điểm b ---------- */
+
+export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle'
+
+export function shapePoints(kind: ShapeKind, a: P, b: P): P[] {
+  const [x0, y0] = a
+  const [x1, y1] = b
+  if (kind === 'line') return [[round(x0), round(y0), PR], [round(x1), round(y1), PR]]
+  if (kind === 'arrow') {
+    const ang = Math.atan2(y1 - y0, x1 - x0)
+    const head = Math.min(26, Math.max(10, dist(a, b) * 0.22))
+    const w1 = [x1 - head * Math.cos(ang - 0.45), y1 - head * Math.sin(ang - 0.45)]
+    const w2 = [x1 - head * Math.cos(ang + 0.45), y1 - head * Math.sin(ang + 0.45)]
+    return [[x0, y0], [x1, y1], w1, [x1, y1], w2].map((p) => [round(p[0]), round(p[1]), PR])
+  }
+  if (kind === 'rect') return close([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+  if (kind === 'triangle') return close([[(x0 + x1) / 2, y0], [x1, y1], [x0, y1]])
+  const cx = (x0 + x1) / 2
+  const cy = (y0 + y1) / 2
+  const rx = Math.abs(x1 - x0) / 2
+  const ry = Math.abs(y1 - y0) / 2
+  const steps = Math.min(96, Math.max(32, Math.round((rx + ry) / 3)))
+  const out: P[] = []
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * Math.PI * 2 - Math.PI / 2
+    out.push([round(cx + rx * Math.cos(t)), round(cy + ry * Math.sin(t)), PR])
+  }
+  return out
+}
+
 function close(poly: P[]): P[] {
   const out = poly.map((p) => [round(p[0]), round(p[1]), PR])
   out.push(out[0].slice())

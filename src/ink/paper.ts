@@ -1,4 +1,4 @@
-import type { Paper } from '../db'
+import type { InkPaper } from './model'
 
 /* Mẫu giấy mô tả bằng hình học thuần: một nguồn dùng chung cho
  * trang chính (SVG), ảnh thu nhỏ (canvas) và bản xuất PDF (canvas → ảnh). */
@@ -27,7 +27,7 @@ const DAYS = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 
 
 const cache = new Map<string, PaperItem[]>()
 
-export function paperGeometry(paper: Paper, w: number, h: number): PaperItem[] {
+export function paperGeometry(paper: InkPaper, w: number, h: number): PaperItem[] {
   const key = `${paper}:${w}:${h}`
   const hit = cache.get(key)
   if (hit) return hit
@@ -42,6 +42,29 @@ export function paperGeometry(paper: Paper, w: number, h: number): PaperItem[] {
       for (let y = 8 + LINE_GAP - 0.5; y < h; y += LINE_GAP) hline(y)
       vline(92, 0, h, 'margin')
       break
+    case 'oly': {
+      // Vở ô ly kiểu Việt Nam: ô lớn 32 chia 4 dòng nhỏ, kẻ dọc theo ô lớn, lề đỏ
+      const small = 8
+      const top = 40
+      let row = 0
+      for (let y = top; y < h - 8; y += small, row++) hline(y, 0, w, row % 4 === 0 ? 'strong' : 'line', row % 4 === 0 ? 0.9 : 0.6)
+      for (let x = 92 + 32; x < w; x += 32) vline(x, top, h - 8, 'line', 0.6)
+      vline(92, 0, h, 'margin')
+      break
+    }
+    case 'music': {
+      // Khuông nhạc: 5 dòng cách 9, mỗi khuông cách nhau 80
+      const gap = 9
+      for (let y0 = 72; y0 + gap * 4 < h - 40; y0 += 80) for (let i = 0; i < 5; i++) hline(y0 + i * gap, 48, w - 48, 'strong', 0.8)
+      break
+    }
+    case 'isometric': {
+      const dx = 26
+      const dy = dx * 0.866
+      let r = 0
+      for (let y = dy / 2; y < h; y += dy, r++) for (let x = r % 2 ? dx : dx / 2; x < w; x += dx) out.push({ t: 'dot', x, y, r: 1.2 })
+      break
+    }
     case 'grid':
       for (let y = GRID; y < h; y += GRID) hline(y, 0, w, 'line', 0.8)
       for (let x = GRID; x < w; x += GRID) vline(x, 0, h, 'line', 0.8)
@@ -89,7 +112,7 @@ export function paperGeometry(paper: Paper, w: number, h: number): PaperItem[] {
 }
 
 /** Vẽ mẫu giấy lên canvas (đã đặt sẵn tỉ lệ logic → điểm ảnh) */
-export function drawPaper(ctx: CanvasRenderingContext2D, paper: Paper | undefined, w: number, h: number, minDot = 0) {
+export function drawPaper(ctx: CanvasRenderingContext2D, paper: InkPaper | undefined, w: number, h: number, minDot = 0) {
   if (!paper || paper === 'blank') return
   ctx.save()
   for (const it of paperGeometry(paper, w, h)) {

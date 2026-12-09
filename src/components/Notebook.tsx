@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, ClipboardPaste, FileDown, FilePlus2, GalleryVerticalEnd, Hand, Loader2, Minus, Plus, Trash2 } from 'lucide-react'
+import { Bookmark, BookOpen, Check, ChevronDown, ClipboardPaste, FileDown, FilePlus2, GalleryVerticalEnd, Hand, Loader2, Minus, Plus, Trash2 } from 'lucide-react'
 import { nanoid } from 'nanoid'
 import { db, newSheet, type NotebookData, type PageMeta, type Paper, type Recording, type Sheet, type SheetItem, type Stroke } from '@/db'
-import { InkSurface, selectAfterInsert } from '@/ink/InkSurface'
+import { InkSurface, selectAfterInsert, type RulerState } from '@/ink/InkSurface'
+import { ZoomWindow, zoomRegionHeight, type ZoomRegion } from '@/ink/ZoomWindow'
+import { StickerGrid } from '@/ink/StickerGrid'
+import { addSticker, placeSticker, type StickerData } from '@/ink/stickers'
+import { PAPER_SIZES, PAPER_TINTS, asPaper, type InkLink, type InkPaper, type PaperSize, type PaperTint, type Tape } from '@/ink/model'
 import { makeImageItem, storeImage } from '@/ink/items'
 import { cloneClip, getInkClip, useInkClip } from '@/ink/clipboard'
 import { PdfLayer } from '@/ink/pdf'
 import { PAPERS } from '@/ink/render'
 import { PagesPanel } from '@/ink/PagesPanel'
-import { ToolDock, useInkTools } from '@/ink/tools'
+import { TOOL_LABEL, ToolDock, useInkTools } from '@/ink/tools'
 import { useDeskGestures } from '@/ink/useDeskGestures'
 import { pageTitle, readLocal, toast, writeLocal } from '@/lib/app'
 import { onRemoteContent } from '@/sync/engine'
@@ -26,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Topbar } from './Topbar'
 
 const ZOOM_MIN = 0.4
@@ -149,30 +154,58 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
   }, [flush])
 
   // Callback ổn định cho từng trang → trang không đổi thì không render lại
+  const autoPageRef = useRef(true)
   const sheetHandlers = useRef(new Map<string, (s: Stroke[], items?: SheetItem[]) => void>())
   const handlerFor = useCallback(
     (sheetId: string) => {
       let h = sheetHandlers.current.get(sheetId)
       if (!h) {
-        h = (strokes, items) =>
-          commit((cur) => ({
-            ...cur,
-            sheets: cur.sheets.map((s) => (s.id === sheetId ? { ...s, strokes, ...(items ? { items } : null) } : s)),
-          }))
+        h = (strokes, items) => {
+          let added = false
+          commit((cur) => {
+            const idx = cur.sheets.findIndex((s) => s.id === sheetId)
+            const sheets = cur.sheets.map((s) => (s.id === sheetId ? { ...s, strokes, ...(items ? { items } : null) } : s))
+            // Tự thêm trang: vừa viết gần cuối trang cuối cùng
+            const sh = sheets[idx]
+            if (autoPageRef.current && !cur.pdfId && sh && idx === sheets.length - 1 && strokes.length > cur.sheets[idx].strokes.length) {
+              const last = strokes[strokes.length - 1]
+              const maxY = Math.max(...last.points.map((p) => p[1]))
+              if (maxY > sh.height * 0.82) {
+                sheets.push(makeSheet(cur, sh))
+                added = true
+              }
+            }
+            return { ...cur, sheets }
+          })
+          if (added) toast('Đã thêm trang mới bên dưới.')
+        }
         sheetHandlers.current.set(sheetId, h)
       }
       return h
     },
     [commit],
   )
+  /** Sửa băng che / liên kết / dấu trang của một trang */
+  const patchHandlers = useRef(new Map<string, (p: { tapes?: Tape[]; links?: InkLink[] }) => void>())
+  const patchFor = useCallback(
+    (sheetId: string) => {
+      let h = patchHandlers.current.get(sheetId)
+      if (!h) {
+        h = (patch) => commit((cur) => ({ ...cur, sheets: cur.sheets.map((s) => (s.id === sheetId ? { ...s, ...patch } : s)) }))
+        patchHandlers.current.set(sheetId, h)
+      }
+      return h
+    },
+    [commit],
+  )
+  const setBookmark = (sheetId: string, bookmark: string | undefined) =>
+    commit((cur) => ({ ...cur, sheets: cur.sheets.map((s) => (s.id === sheetId ? { ...s, bookmark } : s)) }))
 
-  /** Chèn trang mới; mặc định dùng cùng mẫu giấy với trang đứng trước */
-  const addSheetAfter = (index: number, paper?: Paper) =>
+  /** Chèn trang mới; mặc định dùng cùng mẫu giấy và cỡ giấy với trang đứng trước */
+  const addSheetAfter = (index: number, paper?: InkPaper, size?: PaperSize) =>
     commit((cur) => {
       const sheets = cur.sheets.slice()
-      const prev = cur.sheets[index]
-      const inherit = prev && !prev.pdfPage ? prev.paper : undefined
-      sheets.splice(index + 1, 0, newSheet(paper ?? inherit))
+      sheets.splice(index + 1, 0, makeSheet(cur, cur.sheets[index], paper, size))
       return { ...cur, sheets }
     })
 
@@ -204,8 +237,13 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
   }
 
   /** Đổi mẫu giấy cho cả sổ (bỏ lựa chọn riêng của từng trang) */
-  const setPaper = (paper: Paper) =>
-    commit((cur) => ({ ...cur, paper, sheets: cur.sheets.map((s) => (s.paper && !s.pdfPage ? { ...s, paper: undefined } : s)) }))
+  const setPaper = (paper: InkPaper) =>
+    commit((cur) => ({ ...cur, paper: asPaper(paper), sheets: cur.sheets.map((s) => (s.paper && !s.pdfPage ? { ...s, paper: undefined } : s)) }))
+  const setTint = (tint: PaperTint) => commit((cur) => ({ ...cur, tint: tint === 'white' ? undefined : tint }))
+  const setSize = (size: PaperSize) => {
+    commit((cur) => ({ ...cur, size }))
+    toast(`Trang mới sẽ dùng khổ ${PAPER_SIZES[size].label}.`)
+  }
 
   /* ---------- Danh sách trang & trang hiện tại ---------- */
   // Màn hình hẹp: bảng trang đè lên nội dung nên luôn đóng khi mở sổ
@@ -477,7 +515,7 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
       const st = toolsRef.current.st
       if (!st.penOnly || !st.fingerSwap) return
       toolsRef.current.swap()
-      toast(`Đã đổi sang ${TOOL_NAMES[st.prevTool] ?? 'công cụ trước'}`)
+      toast(`Đã đổi sang ${TOOL_LABEL[st.prevTool] ?? 'công cụ trước'}`)
     },
   })
 
@@ -527,6 +565,10 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         else if (k === 'l') updateTools((s) => ({ ...s, tool: 'lasso' }))
         else if (k === 't') updateTools((s) => ({ ...s, tool: 'text' }))
         else if (k === 'k') updateTools((s) => ({ ...s, tool: 'laser' }))
+        else if (k === 's') updateTools((s) => ({ ...s, tool: 'shape' }))
+        else if (k === 'b') updateTools((s) => ({ ...s, tool: 'tape' }))
+        else if (k === 'r') toggleRulerRef.current()
+        else if (k === 'z') toggleZoomRef.current()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -599,6 +641,104 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
   }
 
   const paperLabel = useMemo(() => PAPERS.find((p) => p.id === nb?.paper)?.label, [nb?.paper])
+  autoPageRef.current = tools.st.autoPage
+
+  /* ---------- Chế độ đọc, thước, khung phóng to, nhãn dán, liên kết ---------- */
+  const [reading, setReading] = useState(false)
+  const [ruler, setRuler] = useState<(RulerState & { sheetId: string }) | null>(null)
+  const [zoomWin, setZoomWin] = useState<ZoomRegion | null>(null)
+
+  /** Trang đang xem và điểm giữa phần đang nhìn thấy của nó (đơn vị logic) */
+  const visibleSpot = () => {
+    const data = nbRef.current
+    if (!data) return null
+    const idx = Math.min(current, data.sheets.length - 1)
+    const sheet = data.sheets[idx]
+    const surf = deskRef.current?.querySelector<HTMLElement>(`[data-sheet="${idx}"] .ink-surface`)
+    const desk = deskRef.current?.getBoundingClientRect()
+    let cy = sheet.height / 3
+    let top = 0
+    if (surf && desk) {
+      const r = surf.getBoundingClientRect()
+      const a = Math.max(r.top, desk.top)
+      const b = Math.min(r.bottom, desk.bottom)
+      cy = (((a + b) / 2 - r.top) * sheet.height) / r.height
+      top = ((a - r.top) * sheet.height) / r.height
+    }
+    return { idx, sheet, cx: sheet.width / 2, cy, top: Math.max(0, top) }
+  }
+  const toggleRuler = () =>
+    setRuler((r) => {
+      if (r) return null
+      const v = visibleSpot()
+      return v ? { sheetId: v.sheet.id, x: v.cx, y: v.cy, angle: 0, len: Math.round(v.sheet.width * 0.78) } : null
+    })
+  const toggleZoom = () =>
+    setZoomWin((z) => {
+      if (z) return null
+      const v = visibleSpot()
+      if (!v) return null
+      const p = (v.sheet.paper ?? nbRef.current?.paper) as InkPaper | undefined
+      return { sheetId: v.sheet.id, x: p === 'lined' || p === 'oly' ? 96 : 24, y: Math.min(v.sheet.height - 120, v.top + 60), w: 300 }
+    })
+  const toggleRulerRef = useRef(toggleRuler)
+  toggleRulerRef.current = toggleRuler
+  const toggleZoomRef = useRef(toggleZoom)
+  toggleZoomRef.current = toggleZoom
+
+  // Vùng phóng ra khỏi tầm nhìn (đã xuống nhiều dòng) → cuộn trang theo
+  useEffect(() => {
+    if (!zoomWin) return
+    const idx = nbRef.current?.sheets.findIndex((s) => s.id === zoomWin.sheetId) ?? -1
+    const surf = deskRef.current?.querySelector<HTMLElement>(`[data-sheet="${idx}"] .ink-surface`)
+    const desk = deskRef.current
+    const sheet = nbRef.current?.sheets[idx]
+    if (!surf || !desk || !sheet) return
+    const r = surf.getBoundingClientRect()
+    const d = desk.getBoundingClientRect()
+    const k = r.height / sheet.height
+    const top = r.top + zoomWin.y * k
+    const bottom = top + zoomRegionHeight(zoomWin, Math.min(992, d.width - 24)) * k
+    const limit = d.bottom - 300
+    if (bottom > limit) desk.scrollBy({ top: bottom - limit + 40, behavior: 'smooth' })
+    else if (top < d.top + 20) desk.scrollBy({ top: top - d.top - 60, behavior: 'smooth' })
+  }, [zoomWin])
+
+  const insertSticker = (st: StickerData) => {
+    const v = visibleSpot()
+    if (!v) return
+    const { strokes, items } = placeSticker(st, v.cx, v.cy, v.sheet.width, v.sheet.height)
+    selectAfterInsert([...strokes.map((x) => x.id), ...items.map((x) => x.id)])
+    updateTools((t) => ({ ...t, tool: 'lasso' }))
+    commit((cur) => ({
+      ...cur,
+      sheets: cur.sheets.map((sh) =>
+        sh.id === v.sheet.id ? { ...sh, strokes: [...sh.strokes, ...strokes], ...(items.length ? { items: [...(sh.items ?? []), ...items] } : null) } : sh,
+      ),
+    }))
+  }
+  const onSaveSticker = useCallback((strokes: Stroke[], items: SheetItem[]) => {
+    if (addSticker(strokes, items)) toast('Đã lưu nhãn dán. Mở ở nút + trên hộp bút để chèn lại.')
+  }, [])
+  const linkTargets = useMemo(() => nb?.sheets.map((s, i) => ({ id: s.id, label: s.bookmark ? `${i + 1} · ${s.bookmark}` : String(i + 1) })) ?? [], [nb?.sheets])
+  const onFollowLink = useCallback((target: string) => {
+    if (/^https?:\/\//i.test(target)) {
+      window.open(target, '_blank', 'noopener,noreferrer')
+      return
+    }
+    const idx = nbRef.current?.sheets.findIndex((s) => s.id === target) ?? -1
+    if (idx < 0) toast('Trang được liên kết đã bị xoá.')
+    else jumpRef.current(idx)
+  }, [])
+  const jumpRef = useRef(jumpTo)
+  jumpRef.current = jumpTo
+  const onEraseEnd = useCallback(() => {
+    if (toolsRef.current.st.eraserReturn && toolsRef.current.st.tool === 'eraser') toolsRef.current.swap()
+  }, [])
+  const tint = nb?.tint ?? 'white'
+  const tintStyle = tint === 'white' ? undefined : ({ ['--paper' as string]: tint === 'dark' ? '#e0dbd2' : PAPER_TINTS[tint].bg } as React.CSSProperties)
+  const tintClass = tint === 'dark' ? 'paper-dark' : ''
+  const bookmarks = nb?.sheets.map((s, i) => ({ s, i })).filter((x) => x.s.bookmark) ?? []
 
   return (
     <div className="relative flex h-full min-w-0 flex-col bg-desk">
@@ -617,6 +757,8 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                 }}
                 onStop={recorder.stop}
                 onPlay={startPlay}
+                onMark={recorder.mark}
+                markCount={recorder.markCount}
               />
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -633,6 +775,47 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                 </TooltipTrigger>
                 <TooltipContent>Danh sách trang</TooltipContent>
               </Tooltip>
+              <DropdownMenu>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label="Mục lục và dấu trang">
+                        <Bookmark className={cn(bookmarks.length > 0 && 'fill-current text-ink')} />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </TooltipTrigger>
+                  <TooltipContent>Mục lục</TooltipContent>
+                </Tooltip>
+                <DropdownMenuContent align="end" className="w-64">
+                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Mục lục</DropdownMenuLabel>
+                  {bookmarks.length ? (
+                    bookmarks.map(({ s: sh, i }) => (
+                      <DropdownMenuItem key={sh.id} onSelect={() => jumpTo(i)}>
+                        <Bookmark className="fill-current text-ink" />
+                        <span className="truncate">{sh.bookmark}</span>
+                        <span className="ml-auto text-xs tabular-nums text-muted-foreground">{i + 1}</span>
+                      </DropdownMenuItem>
+                    ))
+                  ) : (
+                    <p className="px-2 pb-2 text-xs leading-snug text-muted-foreground">Chưa có dấu trang. Chạm biểu tượng dấu trang ở chân mỗi trang để thêm vào mục lục.</p>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-pressed={reading}
+                    aria-label="Chế độ chỉ đọc"
+                    className={cn(reading && 'bg-ink-soft text-ink hover:bg-ink-soft hover:text-ink')}
+                    onClick={() => setReading((r) => !r)}
+                  >
+                    <BookOpen />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-60">{reading ? 'Thoát chế độ đọc' : 'Chế độ đọc: khoá nét, chỉ cuộn và lật băng che'}</TooltipContent>
+              </Tooltip>
               {!nb.pdfId && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -640,13 +823,33 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                       Giấy {paperLabel?.toLowerCase()} <ChevronDown className="opacity-60" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuContent align="end" className="thin-scroll max-h-[75vh] w-56 overflow-y-auto">
                     <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Mẫu giấy cho cả sổ</DropdownMenuLabel>
                     {PAPERS.map((p) => (
                       <DropdownMenuItem key={p.id} onSelect={() => setPaper(p.id)}>
                         <PaperSwatch paper={p.id} />
                         {p.label}
                         {nb.paper === p.id && <Check className="ml-auto" />}
+                      </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Màu giấy</DropdownMenuLabel>
+                    {(Object.keys(PAPER_TINTS) as PaperTint[]).map((t) => (
+                      <DropdownMenuItem key={t} onSelect={() => setTint(t)}>
+                        <span className="size-5 rounded-sm border border-black/10" style={{ background: PAPER_TINTS[t].bg }} />
+                        {PAPER_TINTS[t].label}
+                        {tint === t && <Check className="ml-auto" />}
+                      </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Khổ giấy cho trang mới</DropdownMenuLabel>
+                    {(Object.keys(PAPER_SIZES) as PaperSize[]).map((z) => (
+                      <DropdownMenuItem key={z} onSelect={() => setSize(z)}>
+                        <span className="grid size-5 place-items-center">
+                          <span className="rounded-[2px] border border-foreground/40" style={{ width: PAPER_SIZES[z].w / 70, height: PAPER_SIZES[z].h / 70 }} />
+                        </span>
+                        {PAPER_SIZES[z].label}
+                        {(nb.size ?? 'a4') === z && <Check className="ml-auto" />}
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
@@ -741,33 +944,52 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         )}
       >
         {nb ? (
-          <div ref={contentRef} className="ink-desk-content mx-auto flex flex-col items-center gap-2 px-6 pt-6 pb-36" style={{ width: displayW + 48 }}>
+          <div ref={contentRef} className="ink-desk-content mx-auto flex flex-col items-center gap-2 px-6 pt-6" style={{ width: (displayW * Math.max(A4_W, ...nb.sheets.map((x) => x.width))) / A4_W + 48, paddingBottom: zoomWin ? 360 : 144 }}>
             {nb.sheets.map((s, i) => (
               <section key={s.id} data-sheet={i} onPointerDownCapture={() => (lastSheet.current = i)} aria-label={`Trang ${i + 1}`} className="group/sheet flex w-full scroll-mt-4 flex-col items-center">
-                <div className="overflow-hidden rounded-[3px] shadow-sheet" style={{ width: displayW }}>
+                <div className={cn('relative overflow-hidden rounded-[3px] shadow-sheet', tintClass)} style={{ width: (displayW * s.width) / A4_W, ...tintStyle }}>
                   <InkSurface
                     width={s.width}
                     height={s.height}
-                    displayWidth={displayW}
+                    displayWidth={(displayW * s.width) / A4_W}
                     strokes={s.strokes}
                     items={s.items ?? NO_ITEMS}
+                    tapes={s.tapes}
+                    links={s.links}
+                    onSheetPatch={patchFor(s.id)}
+                    linkTargets={linkTargets}
+                    onFollowLink={onFollowLink}
+                    ruler={ruler?.sheetId === s.id ? ruler : null}
+                    onRulerChange={(r) => setRuler({ ...r, sheetId: s.id })}
+                    onEraseEnd={onEraseEnd}
+                    onSaveSticker={onSaveSticker}
                     onChange={handlerFor(s.id)}
                     clipId={s.id}
                     settings={settings}
+                    readOnly={reading}
                     paper={s.pdfPage ? undefined : (s.paper ?? nb.paper)}
                     onPenDetected={onPenDetected}
                     replay={replay}
                     onSeekStroke={playing ? onSeekStroke : undefined}
                     background={
                       nb.pdfId && s.pdfPage ? (
-                        <PdfLayer pdfId={nb.pdfId} pageNum={s.pdfPage} displayWidth={displayW} />
+                        <PdfLayer pdfId={nb.pdfId} pageNum={s.pdfPage} displayWidth={(displayW * s.width) / A4_W} />
                       ) : undefined
                     }
                   />
+                  {zoomWin?.sheetId === s.id && (
+                    <ZoomMarker
+                      region={zoomWin}
+                      ds={displayW / A4_W}
+                      panelW={Math.min(992, deskW - 24)}
+                      onMove={(x, y) => setZoomWin((z) => (z ? { ...z, x: Math.max(0, Math.min(s.width - z.w, x)), y: Math.max(0, Math.min(s.height - 40, y)) } : z))}
+                    />
+                  )}
                 </div>
                 <div className="flex h-9 w-full items-center justify-between px-1 text-xs text-muted-foreground" style={{ maxWidth: displayW }}>
-                  <span className="tabular-nums">
+                  <span className="flex min-w-0 items-center gap-1.5 tabular-nums">
                     {i + 1} / {nb.sheets.length}
+                    <BookmarkButton name={s.bookmark} index={i} onSet={(name) => setBookmark(s.id, name)} />
                   </span>
                   <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/sheet:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                     <div className="flex items-center">
@@ -790,6 +1012,9 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                               </DropdownMenuItem>
                             ))}
                             <DropdownMenuSeparator />
+                            <DropdownMenuItem onSelect={() => addSheetAfter(i, undefined, s.width > s.height ? 'a4' : 'a4-land')}>
+                              {s.width > s.height ? 'Chèn trang dọc' : 'Chèn trang ngang'}
+                            </DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => duplicateSheet(i)}>Nhân bản trang này</DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -817,9 +1042,40 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         )}
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="pointer-events-auto max-w-full animate-in fade-in slide-in-from-bottom-3 duration-300">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {reading && (
+          <button
+            onClick={() => setReading(false)}
+            className="pointer-events-auto flex h-9 items-center gap-2 rounded-full border bg-card/90 px-4 text-sm shadow-dock backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2"
+          >
+            <BookOpen className="size-4 text-ink" /> Đang ở chế độ đọc · <span className="font-medium">Viết tiếp</span>
+          </button>
+        )}
+        {zoomWin && !reading && (() => {
+          const zs = nb?.sheets.find((x) => x.id === zoomWin.sheetId)
+          if (!zs) return null
+          return (
+            <ZoomWindow
+              sheet={zs}
+              paper={zs.pdfPage ? undefined : (zs.paper ?? nb?.paper)}
+              region={zoomWin}
+              onRegion={setZoomWin}
+              onChange={handlerFor(zs.id)}
+              settings={settings}
+              onPenDetected={onPenDetected}
+              onClose={() => setZoomWin(null)}
+              surfaceStyle={{ background: 'var(--paper)', ...tintStyle }}
+              surfaceClass={tintClass}
+            />
+          )
+        })()}
+        <div className={cn('pointer-events-auto max-w-full animate-in fade-in slide-in-from-bottom-3 duration-300', reading && 'hidden')}>
           <ToolDock
+            more={{
+              ruler: { on: !!ruler, toggle: toggleRuler },
+              zoomWindow: { on: !!zoomWin, toggle: toggleZoom },
+              stickers: <StickerGrid onInsert={insertSticker} />,
+            }}
             tools={tools}
             onUndo={undo}
             onRedo={redo}
@@ -865,18 +1121,126 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
 }
 
 const NO_ITEMS: SheetItem[] = []
-const TOOL_NAMES: Record<string, string> = {
-  pen: 'bút mực',
-  highlighter: 'bút dạ quang',
-  eraser: 'tẩy',
-  lasso: 'chọn vùng',
-  text: 'hộp chữ',
-  laser: 'bút tạm',
+/** bề rộng logic của khổ A4 dọc — trang khổ khác hiển thị theo cùng tỉ lệ */
+const A4_W = 794
+
+/** Trang mới: cùng mẫu giấy với trang đứng trước, khổ giấy theo cài đặt của sổ (hoặc theo trang trước) */
+function makeSheet(cur: NotebookData, prev?: Sheet, paper?: InkPaper, size?: PaperSize): Sheet {
+  const inherit = prev && !prev.pdfPage ? prev.paper : undefined
+  const sh = newSheet(paper ? asPaper(paper) : inherit)
+  const z = size ?? cur.size
+  if (z) return { ...sh, width: PAPER_SIZES[z].w, height: PAPER_SIZES[z].h }
+  if (prev && !prev.pdfPage) return { ...sh, width: prev.width, height: prev.height }
+  return sh
 }
 
-function PaperSwatch({ paper }: { paper: Paper }) {
+/** Dấu trang ở chân trang: chạm để đánh dấu, chạm lại để đổi tên hoặc bỏ */
+function BookmarkButton({ name, index, onSet }: { name?: string; index: number; onSet: (name: string | undefined) => void }) {
+  const [open, setOpen] = useState(false)
+  const [val, setVal] = useState(name ?? '')
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (o) {
+          if (!name) onSet(`Trang ${index + 1}`)
+          setVal(name ?? `Trang ${index + 1}`)
+        }
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          aria-label={name ? `Dấu trang: ${name}` : 'Đánh dấu trang này'}
+          className={cn('flex h-6 max-w-40 items-center gap-1 rounded-md px-1 transition-colors hover:bg-accent hover:text-foreground', name ? 'text-ink' : 'opacity-60')}
+        >
+          <Bookmark className={cn('size-3.5 shrink-0', name && 'fill-current')} />
+          {name && <span className="truncate">{name}</span>}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 p-2" onCloseAutoFocus={(e) => e.preventDefault()}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            onSet(val.trim() || `Trang ${index + 1}`)
+            setOpen(false)
+          }}
+          className="flex flex-col gap-2"
+        >
+          <label className="text-xs text-muted-foreground" htmlFor={`bm-${index}`}>
+            Tên trong mục lục
+          </label>
+          <input
+            id={`bm-${index}`}
+            autoFocus
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+            className="h-8 rounded-md border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-ring/40"
+          />
+          <div className="flex justify-between">
+            <button
+              type="button"
+              onClick={() => {
+                onSet(undefined)
+                setOpen(false)
+              }}
+              className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-destructive"
+            >
+              Bỏ dấu trang
+            </button>
+            <button type="submit" className="h-7 rounded-md bg-foreground px-3 text-xs font-medium text-background">
+              Lưu
+            </button>
+          </div>
+        </form>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** Khung báo vùng đang phóng trên trang; kéo tay nắm để dời vùng */
+function ZoomMarker({ region, ds, panelW, onMove }: { region: ZoomRegion; ds: number; panelW: number; onMove: (x: number, y: number) => void }) {
+  const h = zoomRegionHeight(region, panelW)
+  return (
+    <div className="pointer-events-none absolute z-[3] rounded-[3px] border-2 border-ink/70 bg-ink/5 transition-[left,top,width,height] duration-200" style={{ left: region.x * ds, top: region.y * ds, width: region.w * ds, height: h * ds }}>
+      <span
+        role="slider"
+        aria-label="Kéo để dời vùng phóng to"
+        aria-valuenow={Math.round(region.y)}
+        className="pointer-events-auto absolute -top-3 -left-3 grid size-6 cursor-move touch-none place-items-center rounded-full border-2 border-ink bg-card shadow-sm"
+        onPointerDown={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          const sx = e.clientX
+          const sy = e.clientY
+          const ox = region.x
+          const oy = region.y
+          const el = e.currentTarget
+          el.setPointerCapture(e.pointerId)
+          const move = (ev: PointerEvent) => onMove(ox + (ev.clientX - sx) / ds, oy + (ev.clientY - sy) / ds)
+          const up = () => {
+            el.removeEventListener('pointermove', move)
+            el.removeEventListener('pointerup', up)
+          }
+          el.addEventListener('pointermove', move)
+          el.addEventListener('pointerup', up)
+        }}
+      >
+        <span className="size-1.5 rounded-full bg-ink" />
+      </span>
+    </div>
+  )
+}
+
+function PaperSwatch({ paper }: { paper: InkPaper }) {
   const bg =
-    paper === 'lined'
+    paper === 'oly'
+      ? 'linear-gradient(90deg, #c9d3e6 1px, transparent 1px) 0 0/8px 8px, repeating-linear-gradient(#fff 0 1.5px, #dde3ef 1.5px 2px), #fff'
+      : paper === 'music'
+        ? 'repeating-linear-gradient(#fff 0 2px, #9eabc4 2px 2.6px) 0 3px/100% 12px no-repeat, #fff'
+        : paper === 'isometric'
+          ? 'radial-gradient(#9aa1b1 0.8px, transparent 1px) 0 0/6px 5px, radial-gradient(#9aa1b1 0.8px, #fff 1px) 3px 2.5px/6px 5px'
+          : paper === 'lined'
       ? 'repeating-linear-gradient(#fff 0 5px, #c9d3e6 5px 6px)'
       : paper === 'grid'
         ? 'linear-gradient(#c9d3e6 1px, transparent 1px) 0 0/6px 6px, linear-gradient(90deg, #c9d3e6 1px, #fff 1px) 0 0/6px 6px'

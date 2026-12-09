@@ -106,6 +106,78 @@ export function scribbleTargets(strokes: Stroke[], scribble: P[], tol = 3): stri
   return out
 }
 
+/* ---------- Tẩy một phần nét ---------- */
+
+/** Chèn điểm vào các đoạn dài để tẩy cắt đúng chỗ (hình đã nắn chỉ có vài đỉnh) */
+export function densify(points: P[], maxGap: number): P[] {
+  if (points.length < 2) return points
+  const out: P[] = [points[0]]
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]
+    const b = points[i]
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const n = Math.floor(d / maxGap)
+    for (let k = 1; k <= n; k++) {
+      const t = k / (n + 1)
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[2] ?? 0.5) + ((b[2] ?? 0.5) - (a[2] ?? 0.5)) * t])
+    }
+    out.push(b)
+  }
+  return out
+}
+
+/**
+ * Tẩy kiểu "một phần": bỏ các điểm nằm trong vòng tẩy, nét bị cắt thành nhiều mảnh.
+ * Trả về null nếu tẩy không chạm nét; mảng rỗng nếu xoá hết.
+ * Mảnh đầu giữ id cũ (giữ thứ tự vẽ, nghe lại ghi âm), các mảnh sau có id mới.
+ */
+export function eraseSplit(s: Stroke, x: number, y: number, r: number, newId: () => string): Stroke[] | null {
+  const rr = r + s.size / 2
+  const [x0, y0, x1, y1] = bbox(s)
+  if (x < x0 - rr || x > x1 + rr || y < y0 - rr || y > y1 + rr) return null
+  const pts = densify(s.points, Math.max(1.5, r / 2))
+  const inside = (p: P) => Math.hypot(p[0] - x, p[1] - y) <= rr
+  if (!pts.some(inside)) return null
+  const pieces: P[][] = []
+  let cur: P[] = []
+  for (const p of pts) {
+    if (inside(p)) {
+      if (cur.length) pieces.push(cur)
+      cur = []
+    } else cur.push(p.map((v) => Math.round(v * 100) / 100))
+  }
+  if (cur.length) pieces.push(cur)
+  // bỏ mảnh vụn quá ngắn
+  const keep = pieces.filter((pc) => {
+    let len = 0
+    for (let i = 1; i < pc.length; i++) len += Math.hypot(pc[i][0] - pc[i - 1][0], pc[i][1] - pc[i - 1][1])
+    return len >= Math.max(1.5, s.size * 0.6) || (pc.length === 1 && pieces.length === 1)
+  })
+  return keep.map((points, i) => ({ ...s, id: i === 0 ? s.id : newId(), points }))
+}
+
+/* ---------- Dạng sóng âm thanh ---------- */
+
+/** Biên độ lớn nhất của từng khúc (0…1), chuẩn hoá theo khúc to nhất */
+export function peaks(samples: Float32Array, buckets: number): number[] {
+  const out = new Array<number>(buckets).fill(0)
+  if (!samples.length || buckets <= 0) return out
+  const size = samples.length / buckets
+  let max = 0
+  for (let b = 0; b < buckets; b++) {
+    const from = Math.floor(b * size)
+    const to = Math.min(samples.length, Math.floor((b + 1) * size))
+    let m = 0
+    for (let i = from; i < to; i += 4) {
+      const v = Math.abs(samples[i])
+      if (v > m) m = v
+    }
+    out[b] = m
+    if (m > max) max = m
+  }
+  return max ? out.map((v) => Math.round((v / max) * 1000) / 1000) : out
+}
+
 /* ---------- Chạm nhiều ngón ---------- */
 
 export interface TapInfo {
