@@ -1,14 +1,18 @@
-import { useMemo } from 'react'
-import { ArrowRight, CalendarDays, CheckCheck, Play, Sprout } from 'lucide-react'
+import { lazy, Suspense, useMemo, useState } from 'react'
+import { ArrowRight, CalendarDays, CheckCheck, Flame, Layers, Play, Sprout } from 'lucide-react'
 import { goCalendar, goFocus, goTasks, openPage, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Plant } from '@/focus/Plant'
 import { fmtClock } from '@/focus/FocusWidget'
 import { elapsed, progress, remaining, startFocus, useFocus, useNow } from '@/focus/store'
+import { focusByTask, nextTask, sessionMinutes, streaks } from '@/focus/stats'
+import { useDueCards } from '@/focus/useDueCards'
 import { addDays, hhmm, occurrences, startOfDay, todayKey, useItems } from '@/lib/planner'
 import { QuickAdd } from './TasksPage'
-import { PageChip, TaskRow } from './shared'
+import { focusOnTask, PageChip, TaskRow } from './shared'
+
+const Review = lazy(() => import('@/components/Review'))
 
 /* Trang chủ → “Hôm nay”: việc cần làm, buổi học sắp tới và thời gian tập trung ở cùng một chỗ */
 export default function TodayPanel() {
@@ -42,8 +46,19 @@ export default function TodayPanel() {
       .slice(0, 3)
   }, [events, now])
 
-  const focusMin = (sessions ?? []).filter((x) => x.result === 'grown' && x.end >= startOfDay(now).getTime()).reduce((n, x) => n + Math.round((x.end - x.start) / 60000), 0)
-  const trees = (sessions ?? []).filter((x) => x.result === 'grown' && x.end >= startOfDay(now).getTime()).length
+  const dayStart = startOfDay(now).getTime()
+  const todayGrown = (sessions ?? []).filter((x) => x.result === 'grown' && x.end >= dayStart)
+  const focusMin = todayGrown.reduce((n, x) => n + sessionMinutes(x), 0)
+  const trees = todayGrown.length
+  const streak = useMemo(() => streaks(sessions ?? []), [sessions])
+  const suggest = useMemo(() => nextTask(tasks ?? [], sessions ?? [], today), [tasks, sessions, today])
+  const pomos = useMemo(() => focusByTask(sessions ?? []), [sessions])
+  const dueCards = useDueCards()
+  const [review, setReview] = useState(false)
+  /** phút đã tập trung cho mỗi buổi học hôm nay */
+  const byEvent = new Map<string, number>()
+  for (const x of todayGrown) if (x.eventId) byEvent.set(x.eventId, (byEvent.get(x.eventId) ?? 0) + sessionMinutes(x))
+  const goalP = Math.min(1, focusMin / Math.max(1, prefs.goal))
   const pageById = new Map((pages ?? []).map((p) => [p.id, p]))
   const running = s.phase !== 'idle'
 
@@ -66,7 +81,7 @@ export default function TodayPanel() {
           {todayTasks.length ? (
             <div className="-mx-1">
               {todayTasks.map((t) => (
-                <TaskRow key={t.id} t={t} page={t.pageId ? pageById.get(t.pageId) : null} onOpen={() => goTasks()} />
+                <TaskRow key={t.id} t={t} page={t.pageId ? pageById.get(t.pageId) : null} pomos={pomos.get(t.id)?.count} onOpen={() => goTasks()} />
               ))}
             </div>
           ) : (
@@ -90,16 +105,61 @@ export default function TodayPanel() {
                   </>
                 ) : (
                   <>
-                    <div className="text-sm">
-                      <b className="text-lg tabular-nums">{trees}</b> cây hôm nay
+                    <div className="flex items-baseline gap-2 text-sm">
+                      <span>
+                        <b className="text-lg tabular-nums">{trees}</b> cây
+                      </span>
+                      {streak.current > 0 && (
+                        <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground tabular-nums" title={streak.todayDone ? `Chuỗi ${streak.current} ngày` : `Tập trung hôm nay để giữ chuỗi ${streak.current} ngày`}>
+                          <Flame className={cn('size-3.5', streak.todayDone ? 'text-orange-500' : 'text-muted-foreground')} />
+                          {streak.current} ngày
+                        </span>
+                      )}
                     </div>
-                    <Button size="sm" className="mt-1.5 rounded-full" onClick={() => startFocus()}>
-                      <Play className="fill-current" /> {prefs.mode === 'timer' ? `${prefs.minutes} phút` : 'Bấm giờ'}
-                    </Button>
+                    <div
+                      className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
+                      role="progressbar"
+                      aria-valuenow={focusMin}
+                      aria-valuemax={prefs.goal}
+                      aria-label="Mục tiêu tập trung hôm nay"
+                      title={`${focusMin}/${prefs.goal} phút mục tiêu hôm nay`}
+                    >
+                      <div className={cn('h-full rounded-full transition-[width] duration-700', goalP >= 1 ? 'bg-emerald-500' : 'bg-ink')} style={{ width: `${goalP * 100}%` }} />
+                    </div>
+                    {!suggest && (
+                      <Button size="sm" className="mt-2 rounded-full" onClick={() => startFocus()}>
+                        <Play className="fill-current" /> {prefs.mode === 'timer' ? `${prefs.minutes} phút` : 'Bấm giờ'}
+                      </Button>
+                    )}
                   </>
                 )}
               </div>
             </div>
+            {!running && suggest && (
+              <div className="mt-2 flex items-center gap-2 rounded-lg bg-muted/60 py-1.5 pr-1.5 pl-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10.5px] text-muted-foreground">Gợi ý tập trung</div>
+                  <div className="truncate text-sm font-medium">{suggest.title}</div>
+                </div>
+                {suggest.estimate ? (
+                  <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums" title="Phiên đã làm / dự kiến">
+                    {suggest.done}/{suggest.estimate}
+                  </span>
+                ) : null}
+                <Button size="icon-sm" className="rounded-full" onClick={() => focusOnTask(suggest)} aria-label={`Tập trung: ${suggest.title}`} title="Bắt đầu tập trung cho việc này">
+                  <Play className="fill-current" />
+                </Button>
+              </div>
+            )}
+            {dueCards > 0 && (
+              <button onClick={() => setReview(true)} className="mt-1.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+                <Layers className="size-3.5 text-ink" />
+                <span className="flex-1">
+                  <b className="font-medium text-foreground tabular-nums">{dueCards}</b> thẻ ghi nhớ đến hạn ôn
+                </span>
+                <ArrowRight className="size-3" />
+              </button>
+            )}
           </div>
 
           {/* Lịch học */}
@@ -118,6 +178,7 @@ export default function TodayPanel() {
                         <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
                           {hhmm(at)} – {hhmm(at + e.minutes * 60_000)}
                           {i === 0 && <span className={cn(live ? 'text-emerald-600 dark:text-emerald-400' : 'text-ink')}>{live ? 'đang diễn ra' : `còn ${countdown(at - now)}`}</span>}
+                          {!!byEvent.get(e.id) && <span title="Đã tập trung cho buổi này hôm nay">· đã học {byEvent.get(e.id)}′</span>}
                         </div>
                       </div>
                       {page && <PageChip page={page} className="max-sm:hidden" />}
@@ -127,7 +188,7 @@ export default function TodayPanel() {
                           variant="outline"
                           className="rounded-full"
                           onClick={() => {
-                            startFocus({ minutes: e.minutes, label: e.title, pageId: e.pageId ?? null, mode: 'timer' })
+                            startFocus({ minutes: e.minutes, label: e.title, pageId: e.pageId ?? null, eventId: e.id, mode: 'timer' })
                             if (e.pageId) openPage(e.pageId)
                           }}
                           aria-label="Học ngay"
@@ -148,6 +209,11 @@ export default function TodayPanel() {
           </div>
         </div>
       </div>
+      {review && (
+        <Suspense fallback={null}>
+          <Review open={review} onOpenChange={setReview} />
+        </Suspense>
+      )}
     </section>
   )
 }

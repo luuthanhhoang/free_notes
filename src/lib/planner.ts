@@ -72,9 +72,15 @@ export interface FocusSession {
   label?: string
   taskId?: string | null
   pageId?: string | null
+  /** buổi học (lịch) đã bắt đầu phiên này */
+  eventId?: string | null
+  /** thời gian tập trung thật (ms), đã trừ lúc tạm dừng — phiên cũ không có */
+  focused?: number
+  /** ghi chú sau phiên: đã làm được gì */
+  note?: string
 }
 
-export type PlantKind = 'sprout' | 'tulip' | 'bamboo' | 'pine' | 'sakura' | 'cactus'
+export type PlantKind = 'sprout' | 'tulip' | 'bamboo' | 'pine' | 'sakura' | 'cactus' | 'sunflower' | 'maple' | 'lavender' | 'bonsai'
 
 type DataOf<K extends ItemKind> = K extends 'task' ? Task : K extends 'tasklist' ? TaskList : K extends 'event' ? StudyEvent : FocusSession
 

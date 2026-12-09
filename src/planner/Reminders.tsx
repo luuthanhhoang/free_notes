@@ -37,7 +37,7 @@ export function Reminders() {
             duration: 20_000,
             action:
               getFocus().phase === 'idle'
-                ? { label: 'Học ngay', onClick: () => startFocus({ minutes: e.minutes, label: e.title, pageId: e.pageId ?? null, mode: 'timer' }) }
+                ? { label: 'Học ngay', onClick: () => startFocus({ minutes: e.minutes, label: e.title, pageId: e.pageId ?? null, eventId: e.id, mode: 'timer' }) }
                 : e.pageId
                   ? { label: 'Mở ghi chú', onClick: () => openPage(e.pageId!) }
                   : undefined,
