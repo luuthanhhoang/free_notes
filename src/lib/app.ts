@@ -36,7 +36,7 @@ export function relativeTime(ts: number) {
 }
 
 export const pageTitle = (p?: { title: string; kind: string } | null) =>
-  p?.title?.trim() || (p?.kind === 'notebook' ? 'Sổ tay chưa đặt tên' : 'Trang chưa đặt tên')
+  p?.title?.trim() || (p?.kind === 'notebook' ? 'Sổ tay chưa đặt tên' : p?.kind === 'folder' ? 'Thư mục chưa đặt tên' : 'Trang chưa đặt tên')
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 export const modKey = isMac ? '⌘' : 'Ctrl'

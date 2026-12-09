@@ -1,0 +1,15 @@
+# Cloudflare Pages: tệp đã băm tên trong /assets không bao giờ đổi → lưu đệm vĩnh viễn
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Service worker và manifest luôn lấy bản mới để PWA cập nhật kịp
+/sw.js
+  Cache-Control: no-cache
+/registerSW.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

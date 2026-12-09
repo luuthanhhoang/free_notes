@@ -1,7 +1,8 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { nanoid } from 'nanoid'
-import { CopyPlus, Trash2 } from 'lucide-react'
+import { Check, Copy, CopyPlus, Trash2 } from 'lucide-react'
+import { setInkClip } from './clipboard'
 import type { Paper, SheetItem, Stroke, TextItem } from '../db'
 import { ItemsLayer, TextEditor, TEXT_LINE, TEXT_PAD, hitItem, itemsBounds, transformItem } from './items'
 import { boundsOf, drawAll, drawStroke, hitStroke } from './render'
@@ -43,6 +44,8 @@ interface Props {
   paper?: Paper
   background?: ReactNode
   onPenDetected?: () => void
+  /** id trang — bật chép/dán vùng chọn sang trang khác */
+  clipId?: string
   readOnly?: boolean
   className?: string
 }
@@ -111,12 +114,12 @@ export const InkSurface = memo(function InkSurface(props: Props) {
   // Đối tượng vừa chèn (ảnh) → chọn sẵn để kéo/co giãn ngay
   useEffect(() => {
     if (!pendingSelect.size) return
-    const mine = items.filter((it) => pendingSelect.has(it.id)).map((it) => it.id)
+    const mine = [...strokes, ...items].filter((o) => pendingSelect.has(o.id)).map((o) => o.id)
     if (mine.length) {
       pendingSelect.clear()
       setSel(mine)
     }
-  }, [items])
+  }, [strokes, items])
 
   /* ---------- Hộp chữ đang soạn ---------- */
   const [editing, setEditing] = useState<{ item: TextItem; isNew: boolean } | null>(null)
@@ -627,8 +630,15 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     onChange([...cur, ...copies], itemCopies.length ? [...(its ?? []), ...itemCopies] : undefined)
     setSel([...copies.map((s) => s.id), ...itemCopies.map((it) => it.id)])
   }
-  const actions = useRef({ removeSel, duplicateSel })
-  actions.current = { removeSel, duplicateSel }
+  /** Chép vào bộ nhớ tạm; hệ thống chỉ giữ "dấu" để biết lúc dán còn là của mình không */
+  const copySel = (sys?: DataTransfer | null) => {
+    if (!props.clipId) return
+    const stamp = setInkClip(selStrokes, selItems, props.clipId)
+    if (sys) sys.setData('text/plain', stamp)
+    else navigator.clipboard?.writeText(stamp).catch(() => {})
+  }
+  const actions = useRef({ removeSel, duplicateSel, copySel })
+  actions.current = { removeSel, duplicateSel, copySel }
 
   useEffect(() => {
     if (!sel.length) return
@@ -645,6 +655,15 @@ export const InkSurface = memo(function InkSurface(props: Props) {
         actions.current.duplicateSel()
       }
     }
+    // ⌘C / ⌘X khi đang có vùng chọn (trừ khi đang bôi đen chữ ở chỗ khác)
+    const onCopy = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t?.closest?.('input, textarea, [contenteditable="true"]') || document.getSelection()?.toString()) return
+      if (!propsRef.current.clipId) return
+      e.preventDefault()
+      actions.current.copySel(e.clipboardData)
+      if (e.type === 'cut') actions.current.removeSel()
+    }
     // Chạm ra ngoài trang → bỏ chọn
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node
@@ -653,9 +672,13 @@ export const InkSurface = memo(function InkSurface(props: Props) {
     }
     window.addEventListener('keydown', onKey)
     window.addEventListener('pointerdown', onDown)
+    window.addEventListener('copy', onCopy)
+    window.addEventListener('cut', onCopy)
     return () => {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('copy', onCopy)
+      window.removeEventListener('cut', onCopy)
     }
   }, [sel.length])
 
@@ -727,6 +750,7 @@ export const InkSurface = memo(function InkSurface(props: Props) {
             canColor={selStrokes.length > 0 || selItems.some((it) => it.type === 'text')}
             onColor={recolor}
             onDuplicate={duplicateSel}
+            onCopy={props.clipId ? () => copySel() : undefined}
             onDelete={removeSel}
           />
         </div>
@@ -799,10 +823,12 @@ function SelectionBar(props: {
   canColor: boolean
   onColor: (c: string) => void
   onDuplicate: () => void
+  onCopy?: () => void
   onDelete: () => void
 }) {
-  const { top, bottom, left, right, surfaceW, surfaceH, count, color, canColor, onColor, onDuplicate, onDelete } = props
-  const barW = canColor ? BAR_W : 80
+  const { top, bottom, left, right, surfaceW, surfaceH, count, color, canColor, onColor, onDuplicate, onCopy, onDelete } = props
+  const [copied, setCopied] = useState(false)
+  const barW = (canColor ? BAR_W - 72 + 8 : 8) + (onCopy ? 3 : 2) * 32 + 2
   const x = Math.max(6, Math.min((left + right) / 2 - barW / 2, surfaceW - barW - 6))
   const y = top - BAR_H - 8 >= 6 ? top - BAR_H - 8 : Math.min(bottom + 8, surfaceH - BAR_H - 6)
   return (
@@ -811,7 +837,7 @@ function SelectionBar(props: {
       style={{ left: x, top: y, width: barW, height: BAR_H }}
       onPointerDown={(e) => e.stopPropagation()}
       role="toolbar"
-      aria-label={`Đã chọn ${count} nét`}
+      aria-label={`Đã chọn ${count} đối tượng`}
     >
       {canColor && (
         <>
@@ -822,6 +848,20 @@ function SelectionBar(props: {
           ))}
           <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
         </>
+      )}
+      {onCopy && (
+        <button
+          onClick={() => {
+            onCopy()
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1200)
+          }}
+          className="ink-selbar-btn"
+          aria-label="Chép để dán sang trang khác"
+          title="Chép (⌘C) — dán ở trang khác bằng ⌘V"
+        >
+          {copied ? <Check size={16} strokeWidth={2} className="text-ink" /> : <Copy size={16} strokeWidth={1.75} />}
+        </button>
       )}
       <button onClick={onDuplicate} className="ink-selbar-btn" aria-label="Nhân bản" title="Nhân bản (⌘D)">
         <CopyPlus size={16} strokeWidth={1.75} />

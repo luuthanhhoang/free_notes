@@ -1,10 +1,14 @@
-import { useMemo } from 'react'
-import { FileUp } from 'lucide-react'
-import { modKey, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
+import { lazy, Suspense, useMemo, type ReactNode } from 'react'
+import { Search } from 'lucide-react'
+import { modKey, usePages } from '@/lib/app'
+import { cn } from '@/lib/utils'
 import { Kbd } from '@/components/ui/kbd'
-import { PageIcon, useShell } from './shell'
+import { useShell } from './shell'
 import { SidebarToggle } from './Topbar'
 import { newPage, newPdf } from './Sidebar'
+
+// Kệ "Gần đây" kéo theo phần xem trước sổ tay → tải sau, trang chủ vẫn mở tức thì
+const RecentShelf = lazy(() => import('./RecentShelf'))
 
 function greeting() {
   const h = new Date().getHours()
@@ -14,11 +18,16 @@ function greeting() {
   return 'Chào buổi tối'
 }
 
+function todayLabel() {
+  const s = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' })
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
 export function Home() {
   const pages = usePages()
-  const { openPalette } = useShell()
+  const { openPalette, openTemplates } = useShell()
   const recent = useMemo(
-    () => (pages ?? []).filter((p) => !p.trashed).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8),
+    () => (pages ?? []).filter((p) => !p.trashed && !p.deleted && p.kind !== 'folder').sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8),
     [pages],
   )
 
@@ -28,82 +37,62 @@ export function Home() {
         <SidebarToggle />
       </header>
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-6 pt-10 pb-24 sm:px-10 lg:pt-20">
-          <h1 className="font-heading text-4xl font-semibold tracking-tight text-balance">{greeting()}.</h1>
-          <p className="mt-2 text-muted-foreground">
-            Hôm nay bạn muốn gõ, viết tay hay đánh dấu tài liệu?{' '}
-            <button onClick={openPalette} className="inline-flex items-center gap-1 underline-offset-4 hover:underline">
-              Tìm nhanh <Kbd>{modKey} K</Kbd>
-            </button>
-          </p>
+        <div className="mx-auto w-full max-w-4xl px-6 pt-6 pb-24 sm:px-10 lg:pt-14">
+          <p className="text-sm text-muted-foreground">{todayLabel()}</p>
+          <h1 className="relative mt-1 inline-block font-heading text-[2.6rem] leading-tight font-semibold tracking-[-0.015em] sm:text-5xl">
+            {greeting()}.
+            {/* Nét mực gạch chân — chuyển động duy nhất của trang, vẽ một lần khi mở */}
+            <svg viewBox="0 0 300 18" preserveAspectRatio="none" className="absolute -bottom-2 left-0 h-3.5 w-[88%]" aria-hidden>
+              <path
+                d="M3 11c38-6 76-8 116-5s80 6 118 1 44-5 60-3"
+                fill="none"
+                stroke="var(--ink)"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                className="ink-draw"
+                pathLength={1}
+              />
+            </svg>
+          </h1>
 
-          <div className="mt-10 grid gap-4 sm:grid-cols-3">
-            <Tile title="Trang văn bản" desc="Gõ “/” để chèn danh sách, việc cần làm, khung vẽ tay." onClick={() => newPage('doc')}>
-              <div className="space-y-2 p-4">
-                <div className="h-2.5 w-2/3 rounded-full bg-zinc-800" />
-                <div className="h-1.5 w-full rounded-full bg-zinc-900/15" />
-                <div className="h-1.5 w-5/6 rounded-full bg-zinc-900/15" />
-                <div className="flex items-center gap-1.5 pt-1">
-                  <span className="size-2.5 rounded-[3px] border border-ink bg-ink" />
-                  <div className="h-1.5 w-1/2 rounded-full bg-zinc-900/15" />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="size-2.5 rounded-[3px] border border-zinc-900/30" />
-                  <div className="h-1.5 w-2/5 rounded-full bg-zinc-900/15" />
-                </div>
-              </div>
-            </Tile>
-            <Tile title="Sổ viết tay" desc="Giấy kẻ, ô vuông hay chấm. Hỗ trợ lực nhấn của bút." onClick={() => newPage('notebook')}>
-              <svg viewBox="0 0 200 120" className="h-full w-full" aria-hidden>
-                {[28, 46, 64, 82, 100].map((y) => (
-                  <line key={y} x1="0" x2="200" y1={y} y2={y} stroke="var(--paper-line)" strokeWidth="1" />
-                ))}
-                <line x1="30" x2="30" y1="0" y2="120" stroke="var(--paper-margin)" />
-                <path
-                  d="M42 40c6-12 14-14 16-6s-8 12-4 4 10-10 14-4 2 8 8 2 8-8 12-2M44 60c10-4 20 2 30-2s16 2 26-1 18 3 30 0"
-                  fill="none"
-                  stroke="var(--ink)"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                />
-                <path d="M44 78h70" stroke="#ffd43b" strokeOpacity=".6" strokeWidth="9" strokeLinecap="round" />
-              </svg>
-            </Tile>
-            <Tile title="Chú thích PDF" desc="Mở giáo trình, tài liệu rồi viết, tô sáng trực tiếp." onClick={() => newPdf()}>
-              <div className="relative h-full p-4">
-                <FileUp className="absolute top-3 right-3 size-4 text-muted-foreground" />
-                <div className="space-y-2 pt-1">
-                  <div className="h-1.5 w-full rounded-full bg-zinc-900/15" />
-                  <div className="relative h-1.5 w-11/12 rounded-full bg-zinc-900/15">
-                    <span className="absolute -inset-y-1 left-3 w-1/2 rounded-sm bg-[#ffd43b]/60" />
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-zinc-900/15" />
-                  <div className="h-1.5 w-3/4 rounded-full bg-zinc-900/15" />
-                </div>
-                <svg viewBox="0 0 100 30" className="absolute bottom-3 left-4 h-7 w-24" aria-hidden>
-                  <path d="M4 20c8-10 14 6 22-4s12 8 20-2" fill="none" stroke="#d1323f" strokeWidth="2.2" strokeLinecap="round" />
-                </svg>
-              </div>
-            </Tile>
-          </div>
+          <button
+            onClick={openPalette}
+            className="mt-8 flex h-11 w-full max-w-md items-center gap-2.5 rounded-xl border bg-card px-3.5 text-left text-sm text-muted-foreground shadow-xs transition-colors hover:border-foreground/20 hover:text-foreground"
+          >
+            <Search className="size-4" />
+            <span className="flex-1">Tìm trang, sổ tay, nội dung…</span>
+            <Kbd className="max-sm:hidden">{modKey} K</Kbd>
+          </button>
+
+          {/* Mặt bàn với đồ dùng thật: mỗi thứ là một cách bắt đầu */}
+          <section aria-labelledby="start" className="mt-12">
+            <h2 id="start" className="mb-3 text-sm font-medium text-foreground/80">
+              Bắt đầu
+            </h2>
+            <div className="grid grid-cols-2 gap-3 rounded-2xl bg-desk p-3 sm:p-4 md:grid-cols-4">
+              <DeskItem title="Trang văn bản" desc="Gõ “/” để chèn bảng, việc cần làm, công thức" onClick={() => newPage('doc')}>
+                <SheetArt />
+              </DeskItem>
+              <DeskItem title="Sổ viết tay" desc="Viết bằng bút, có lực nhấn" onClick={() => newPage('notebook')}>
+                <NotebookArt />
+              </DeskItem>
+              <DeskItem title="Chú thích PDF" desc="Viết, tô sáng lên giáo trình" onClick={() => newPdf()}>
+                <PdfArt />
+              </DeskItem>
+              <DeskItem title="Mẫu ghi chú" desc="Bài giảng, biên bản họp, nhật ký…" onClick={() => openTemplates()}>
+                <TemplatesArt />
+              </DeskItem>
+            </div>
+          </section>
 
           {recent.length > 0 && (
-            <section className="mt-14">
-              <h2 className="mb-2 text-sm font-medium text-muted-foreground">Mở gần đây</h2>
-              <ul className="divide-y divide-border/70">
-                {recent.map((p) => (
-                  <li key={p.id}>
-                    <button
-                      onClick={() => openPage(p.id)}
-                      className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-2.5 text-left transition-colors hover:bg-accent"
-                    >
-                      <PageIcon meta={p} size={17} />
-                      <span className="min-w-0 flex-1 truncate">{pageTitle(p)}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(p.updatedAt)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+            <section aria-labelledby="recent" className="mt-14">
+              <h2 id="recent" className="mb-4 text-sm font-medium text-foreground/80">
+                Gần đây
+              </h2>
+              <Suspense fallback={<ShelfSkeleton n={Math.min(recent.length, 4)} />}>
+                <RecentShelf pages={recent} />
+              </Suspense>
             </section>
           )}
         </div>
@@ -112,17 +101,121 @@ export function Home() {
   )
 }
 
-function Tile({ title, desc, onClick, children }: { title: string; desc: string; onClick: () => void; children: React.ReactNode }) {
+function DeskItem({ title, desc, onClick, children }: { title: string; desc: string; onClick: () => void; children: ReactNode }) {
   return (
     <button
       onClick={onClick}
-      className="group text-left outline-none"
+      className="group flex flex-col items-center rounded-xl px-2 pt-5 pb-3 text-center outline-none transition-colors hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-background/30"
     >
-      <div className="h-32 overflow-hidden rounded-xl border bg-paper shadow-sm transition-[transform,box-shadow] duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-focus-visible:ring-2 group-focus-visible:ring-ring">
+      <div className="flex h-32 items-end justify-center transition-transform duration-200 ease-out group-hover:-translate-y-1 group-active:translate-y-0">
         {children}
       </div>
-      <div className="mt-3 font-medium">{title}</div>
-      <p className="mt-0.5 text-sm leading-snug text-muted-foreground">{desc}</p>
+      <div className="mt-4 text-sm font-medium">{title}</div>
+      <p className="mt-0.5 text-xs leading-snug text-muted-foreground text-balance">{desc}</p>
     </button>
+  )
+}
+
+/* ---------- Đồ dùng trên bàn (vẽ bằng CSS/SVG, giữ nét chung: giấy trắng, mực tím, bút dạ vàng) ---------- */
+
+const line = 'h-[3px] rounded-full bg-zinc-900/12'
+
+function SheetArt() {
+  return (
+    <div className="relative h-[124px] w-[96px] rotate-[-2deg] bg-paper shadow-sheet [clip-path:polygon(0_0,78%_0,100%_17%,100%_100%,0_100%)]">
+      {/* góc giấy gấp */}
+      <span className="absolute top-0 right-0 size-[21px] bg-gradient-to-bl from-transparent from-50% to-zinc-200 to-50%" />
+      <div className="space-y-2 p-3 pt-4">
+        <div className="h-1.5 w-3/5 rounded-full bg-zinc-800" />
+        <div className={line} />
+        <div className={cn(line, 'w-5/6')} />
+        <div className="flex items-center gap-1 pt-0.5">
+          <span className="size-2 rounded-[2px] bg-ink" />
+          <div className={cn(line, 'flex-1')} />
+        </div>
+        <div className="flex items-center gap-1">
+          <span className="size-2 rounded-[2px] border border-zinc-900/30" />
+          <div className={cn(line, 'w-2/3')} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function NotebookArt() {
+  return (
+    <div className="relative h-[124px] w-[98px] rotate-[1.5deg] rounded-[3px_9px_9px_3px] bg-ink shadow-sheet">
+      {/* gáy sổ */}
+      <span className="absolute inset-y-0 left-0 w-2.5 rounded-l-[3px] bg-black/25" />
+      {/* nhãn */}
+      <div className="absolute top-5 left-6 right-4 space-y-1 rounded-[3px] bg-paper/95 px-2 py-2">
+        <div className="h-1 w-4/5 rounded-full bg-zinc-800/70" />
+        <div className="h-1 w-1/2 rounded-full bg-zinc-800/30" />
+      </div>
+      {/* dây thun */}
+      <span className="absolute inset-y-0 right-4 w-1.5 bg-black/30" />
+      <span className="absolute inset-y-0 right-4 w-px translate-x-px bg-white/20" />
+    </div>
+  )
+}
+
+function PdfArt() {
+  return (
+    <div className="relative h-[124px] w-[96px] rotate-[2.5deg] bg-paper shadow-sheet">
+      {/* giấy dán đánh dấu */}
+      <span className="absolute -top-2 right-3 h-5 w-3 rounded-[1px] bg-marker shadow-xs" />
+      <span className="absolute top-2 left-2 rounded-[2px] bg-[#d1323f] px-1 text-[7px] leading-3 font-bold text-white">PDF</span>
+      <div className="space-y-2 p-3 pt-7">
+        <div className={line} />
+        <div className="relative">
+          <div className={line} />
+          <span className="absolute -inset-y-1 left-2 w-3/5 rounded-[2px] bg-marker/70 mix-blend-multiply" />
+        </div>
+        <div className={cn(line, 'w-11/12')} />
+        <div className={line} />
+        <div className={cn(line, 'w-3/4')} />
+      </div>
+      <svg viewBox="0 0 80 22" className="absolute bottom-2.5 left-2.5 h-4 w-16" aria-hidden>
+        <path d="M3 15c7-9 12 5 19-3s11 7 18-1 10 6 17-1" fill="none" stroke="#d1323f" strokeWidth="2.4" strokeLinecap="round" />
+      </svg>
+    </div>
+  )
+}
+
+function TemplatesArt() {
+  const card = 'absolute bottom-0 h-[112px] w-[84px] bg-paper shadow-sheet p-2 origin-bottom'
+  return (
+    <div className="relative h-[124px] w-[120px]">
+      <div className={cn(card, 'left-1 -rotate-[9deg]')}>
+        <div className="text-[10px] leading-none">📔</div>
+      </div>
+      <div className={cn(card, 'right-1 rotate-[8deg]')}>
+        <div className="text-[10px] leading-none">📋</div>
+      </div>
+      <div className={cn(card, 'left-[18px] space-y-1.5')}>
+        <div className="text-[11px] leading-none">🎓</div>
+        <div className="h-1 w-4/5 rounded-full bg-zinc-800/70" />
+        <div className={line} />
+        <div className="grid grid-cols-2 gap-px pt-0.5">
+          {[0, 1, 2, 3].map((i) => (
+            <span key={i} className="h-2.5 border border-zinc-900/15" />
+          ))}
+        </div>
+        <div className={cn(line, 'w-2/3')} />
+      </div>
+    </div>
+  )
+}
+
+function ShelfSkeleton({ n }: { n: number }) {
+  return (
+    <div className="grid grid-cols-2 gap-x-5 gap-y-6 sm:grid-cols-3 lg:grid-cols-4" aria-hidden>
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i}>
+          <div className="aspect-[4/3] animate-pulse rounded-lg bg-muted" />
+          <div className="mt-2 h-3.5 w-2/3 animate-pulse rounded bg-muted" />
+        </div>
+      ))}
+    </div>
   )
 }

@@ -1,7 +1,7 @@
 import { liveQuery, type Subscription } from 'dexie'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
-import { db, remoteTx, type PageContent, type PageMeta } from '@/db'
+import { db, remoteTx, type PageContent, type PageKind, type PageMeta } from '@/db'
 
 /* Bộ máy đồng bộ
  * - Đẩy: bản ghi có dirty=1 → upsert lên Supabase (máy chủ tự bỏ bản cũ hơn theo `rev`).
@@ -250,7 +250,7 @@ async function push(uid: string) {
 interface PageRow {
   id: string
   parent_id: string | null
-  kind: 'doc' | 'notebook'
+  kind: PageKind
   title: string
   icon: string
   sort_order: number

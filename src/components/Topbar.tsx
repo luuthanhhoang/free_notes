@@ -26,7 +26,7 @@ export function SidebarToggle() {
   )
 }
 
-export function Topbar({ meta, right }: { meta: PageMeta; right?: ReactNode }) {
+export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: ReactNode; menuItems?: ReactNode }) {
   const pages = usePages()
 
   const crumbs = useMemo(() => {
@@ -78,7 +78,7 @@ export function Topbar({ meta, right }: { meta: PageMeta; right?: ReactNode }) {
       <div className="flex shrink-0 items-center gap-1">
         {right}
         <span className="hidden px-2 text-xs text-muted-foreground lg:inline">Sửa {relativeTime(meta.updatedAt)}</span>
-        <SharePopover meta={meta} />
+        {meta.kind !== 'folder' && <SharePopover meta={meta} />}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -111,6 +111,7 @@ export function Topbar({ meta, right }: { meta: PageMeta; right?: ReactNode }) {
             >
               <Copy /> Nhân bản
             </DropdownMenuItem>
+            {menuItems}
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={onTrash}>
               <Trash2 /> Chuyển vào thùng rác

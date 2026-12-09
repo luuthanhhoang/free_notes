@@ -16,6 +16,11 @@ import {
   Quote,
   Type,
   FileUp,
+  AtSign,
+  ChevronRightSquare,
+  Sigma,
+  SquareFunction,
+  Table2,
   type LucideIcon,
 } from 'lucide-react'
 import { createPage } from '@/db'
@@ -26,10 +31,10 @@ export interface SlashItem {
   id: string
   title: string
   hint: string
-  group: 'Cơ bản' | 'Viết tay & tệp' | 'Trang'
+  group: 'Cơ bản' | 'Nâng cao' | 'Viết tay & tệp' | 'Trang'
   keywords: string
   Icon: LucideIcon
-  run: (editor: Editor, range: Range, ctx: { pageId: string }) => unknown
+  run: (editor: Editor, range: Range, ctx: { pageId: string; openMath: (kind: 'inline' | 'block') => void }) => unknown
 }
 
 /** Thu nhỏ ảnh trước khi lưu → trang vẫn nhẹ, mở nhanh */
@@ -69,6 +74,36 @@ export const SLASH_ITEMS: SlashItem[] = [
   { id: 'hr', title: 'Đường kẻ', hint: 'Gõ nhanh: ---', group: 'Cơ bản', keywords: 'divider hr duong ke phan cach', Icon: Minus,
     run: (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run() },
 
+  { id: 'table', title: 'Bảng', hint: '3 × 3, thêm hàng/cột khi cần', group: 'Nâng cao', keywords: 'table bang cot hang', Icon: Table2,
+    run: (e, r) => e.chain().focus().deleteRange(r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+  { id: 'toggle', title: 'Khối thu gọn', hint: 'Ẩn/hiện nội dung bên trong', group: 'Nâng cao', keywords: 'toggle details thu gon an hien collapse', Icon: ChevronRightSquare,
+    run: (e, r) => {
+      e.chain().focus().deleteRange(r).run()
+      // Tự chèn khối đang mở sẵn → Enter ở tiêu đề đi thẳng vào nội dung bên trong
+      const { $from } = e.state.selection
+      if ($from.parent.content.size > 0 || $from.depth !== 1) return e.chain().setDetails().run()
+      const start = $from.before()
+      e.chain()
+        .insertContentAt(
+          { from: start, to: $from.after() },
+          { type: 'details', attrs: { open: true }, content: [{ type: 'detailsSummary' }, { type: 'detailsContent', content: [{ type: 'paragraph' }] }] },
+        )
+        .setTextSelection(start + 2)
+        .run()
+    } },
+  { id: 'mathblock', title: 'Công thức', hint: 'LaTeX, gõ nhanh: $$$…$$$', group: 'Nâng cao', keywords: 'math cong thuc toan latex katex equation', Icon: SquareFunction,
+    run: (e, r, { openMath }) => {
+      e.chain().focus().deleteRange(r).run()
+      openMath('block')
+    } },
+  { id: 'mathinline', title: 'Công thức trong dòng', hint: 'Gõ nhanh: $$…$$', group: 'Nâng cao', keywords: 'math inline cong thuc toan latex', Icon: Sigma,
+    run: (e, r, { openMath }) => {
+      e.chain().focus().deleteRange(r).run()
+      openMath('inline')
+    } },
+  { id: 'mention', title: 'Nhắc tới trang', hint: 'Gõ nhanh: @', group: 'Nâng cao', keywords: 'mention nhac trang lien ket link @', Icon: AtSign,
+    run: (e, r) => e.chain().focus().deleteRange(r).insertContent('@').run() },
+
   { id: 'ink', title: 'Khung vẽ tay', hint: 'Viết, vẽ sơ đồ ngay trong trang', group: 'Viết tay & tệp', keywords: 've tay draw ink but sketch hinh ve', Icon: PenLine,
     run: (e, r) => e.chain().focus().deleteRange(r).insertContent([{ type: 'inkBlock' }, { type: 'paragraph' }]).run() },
   { id: 'image', title: 'Hình ảnh', hint: 'Tải ảnh từ máy', group: 'Viết tay & tệp', keywords: 'image anh hinh photo', Icon: ImagePlus,
@@ -106,5 +141,11 @@ export const SLASH_ITEMS: SlashItem[] = [
 export function filterSlash(query: string) {
   const q = normalize(query)
   if (!q) return SLASH_ITEMS
-  return SLASH_ITEMS.filter((i) => normalize(i.title).includes(q) || i.keywords.includes(q))
+  // Bỏ khoảng trắng khi so → gõ "congthuc" hay "cong thuc" đều ra
+  const squash = (t: string) => t.replace(/\s+/g, '')
+  const qs = squash(q)
+  return SLASH_ITEMS.filter((i) => {
+    const t = normalize(i.title)
+    return t.includes(q) || i.keywords.includes(q) || squash(t).includes(qs) || squash(i.keywords).includes(qs)
+  })
 }

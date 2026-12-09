@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { JSONContent } from '@tiptap/react'
-import { FilePlus2, FileUp, Moon, NotebookPen, Sun, Trash2 } from 'lucide-react'
+import { FilePlus2, FileUp, FolderPlus, LayoutTemplate, Moon, NotebookPen, Sun, Trash2 } from 'lucide-react'
 import { useTheme } from '@/lib/theme'
 import { db } from '@/db'
 import { goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
@@ -14,7 +14,7 @@ import {
   CommandList,
   CommandShortcut,
 } from '@/components/ui/command'
-import { PageIcon } from './shell'
+import { PageIcon, useShell } from './shell'
 import { newPage, newPdf } from './Sidebar'
 
 function plainText(node?: JSONContent): string {
@@ -29,6 +29,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const [texts, setTexts] = useState<Map<string, string>>(new Map())
   const [query, setQuery] = useState('')
   const { resolvedTheme, setTheme } = useTheme()
+  const { openTemplates } = useShell()
 
   useEffect(() => {
     if (!open) return
@@ -112,9 +113,19 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                 <NotebookPen /> Tạo sổ viết tay mới
               </CommandItem>
             )}
-            {cmd('nhap pdf chu thich import') && (
+            {cmd('tao thu muc moi folder') && (
+              <CommandItem value="new-folder" onSelect={() => run(() => newPage('folder'))}>
+                <FolderPlus /> Tạo thư mục mới
+              </CommandItem>
+            )}
+            {cmd('mau ghi chu template tu mau') && (
+              <CommandItem value="templates" onSelect={() => run(() => openTemplates())}>
+                <LayoutTemplate /> Tạo từ mẫu ghi chú
+              </CommandItem>
+            )}
+            {cmd('nhap pdf chu thich import markdown md') && (
               <CommandItem value="import-pdf" onSelect={() => run(() => newPdf())}>
-                <FileUp /> Nhập PDF để chú thích
+                <FileUp /> Nhập PDF hoặc Markdown
               </CommandItem>
             )}
             {cmd('doi giao dien sang toi dark light theme') && (

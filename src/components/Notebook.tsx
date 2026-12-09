@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, FileDown, FilePlus2, GalleryVerticalEnd, Hand, Loader2, Minus, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, ClipboardPaste, FileDown, FilePlus2, GalleryVerticalEnd, Hand, Loader2, Minus, Plus, Trash2 } from 'lucide-react'
 import { nanoid } from 'nanoid'
 import { db, newSheet, type NotebookData, type PageMeta, type Paper, type Sheet, type SheetItem, type Stroke } from '@/db'
 import { InkSurface, selectAfterInsert } from '@/ink/InkSurface'
 import { makeImageItem, storeImage } from '@/ink/items'
+import { cloneClip, getInkClip, useInkClip } from '@/ink/clipboard'
 import { PdfLayer } from '@/ink/pdf'
 import { PAPERS } from '@/ink/render'
 import { PagesPanel } from '@/ink/PagesPanel'
@@ -263,17 +264,56 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
       toast('Không đọc được ảnh này. Thử ảnh JPG hoặc PNG nhé.')
     }
   }
-  const insertRef = useRef(insertImages)
-  insertRef.current = insertImages
+  /* ---------- Dán vùng chọn đã chép (có thể từ trang khác) ---------- */
+  const lastSheet = useRef<number | null>(null)
+  const inkClip = useInkClip()
+  const pasteInk = () => {
+    const c = getInkClip()
+    const data = nbRef.current
+    if (!c || !data) return
+    // Trang vừa chạm nếu vẫn đang hiện trên màn hình, không thì trang đang xem
+    let idx = current
+    const last = lastSheet.current
+    if (last !== null) {
+      const sec = deskRef.current?.querySelector<HTMLElement>(`[data-sheet="${last}"]`)
+      const desk = deskRef.current?.getBoundingClientRect()
+      const r = sec?.getBoundingClientRect()
+      if (r && desk && r.bottom > desk.top + 40 && r.top < desk.bottom - 40) idx = last
+    }
+    idx = Math.min(idx, data.sheets.length - 1)
+    const sheet = data.sheets[idx]
+    const { strokes, items } = cloneClip(c, c.sheetId === sheet.id ? 24 : 0)
+    selectAfterInsert([...strokes.map((s) => s.id), ...items.map((it) => it.id)])
+    updateTools((s) => ({ ...s, tool: 'lasso' }))
+    commit((cur) => ({
+      ...cur,
+      sheets: cur.sheets.map((s) =>
+        s.id === sheet.id
+          ? { ...s, strokes: [...s.strokes, ...strokes], ...(items.length ? { items: [...(s.items ?? []), ...items] } : null) }
+          : s,
+      ),
+    }))
+  }
+
+  const insertRef = useRef({ insertImages, pasteInk })
+  insertRef.current = { insertImages, pasteInk }
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const t = e.target as HTMLElement
       if (t?.closest?.('input, textarea, [contenteditable="true"]')) return
       const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'))
-      if (!files.length) return
-      e.preventDefault()
-      insertRef.current(files)
+      if (files.length) {
+        e.preventDefault()
+        insertRef.current.insertImages(files)
+        return
+      }
+      // Bộ nhớ tạm hệ thống còn đúng "dấu" của vùng chọn đã chép → dán nét/hộp chữ/ảnh
+      const c = getInkClip()
+      if (c && e.clipboardData?.getData('text/plain') === c.stamp) {
+        e.preventDefault()
+        insertRef.current.pasteInk()
+      }
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
@@ -554,7 +594,7 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         {nb ? (
           <div className="mx-auto flex flex-col items-center gap-2 px-6 pt-6 pb-36" style={{ width: displayW + 48 }}>
             {nb.sheets.map((s, i) => (
-              <section key={s.id} data-sheet={i} aria-label={`Trang ${i + 1}`} className="group/sheet flex w-full scroll-mt-4 flex-col items-center">
+              <section key={s.id} data-sheet={i} onPointerDownCapture={() => (lastSheet.current = i)} aria-label={`Trang ${i + 1}`} className="group/sheet flex w-full scroll-mt-4 flex-col items-center">
                 <div className="overflow-hidden rounded-[3px] shadow-sheet" style={{ width: displayW }}>
                   <InkSurface
                     width={s.width}
@@ -563,6 +603,7 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
                     strokes={s.strokes}
                     items={s.items ?? NO_ITEMS}
                     onChange={handlerFor(s.id)}
+                    clipId={s.id}
                     settings={settings}
                     paper={s.pdfPage ? undefined : (s.paper ?? nb.paper)}
                     onPenDetected={onPenDetected}
@@ -635,6 +676,22 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
             canRedo={future.current.length > 0}
             allowText
             narrow={deskW < 760}
+            extra={
+              inkClip && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={pasteInk}
+                      aria-label="Dán vùng đã chép"
+                      className="grid size-10 shrink-0 place-items-center rounded-xl text-ink transition-colors hover:bg-ink-soft active:scale-95"
+                    >
+                      <ClipboardPaste size={19} strokeWidth={1.75} />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">Dán vùng đã chép vào trang đang xem (⌘V)</TooltipContent>
+                </Tooltip>
+              )
+            }
             onInsertImage={() => imageInput.current?.click()}
           />
           <input

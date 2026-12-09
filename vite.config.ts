@@ -28,6 +28,12 @@ export default defineConfig({
       },
     }),
   ],
-  resolve: { alias: { '@': path.resolve(import.meta.dirname, './src') } },
+  resolve: {
+    alias: [
+      { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
+      // katex của @tiptap/extension-mathematics → bản rỗng; Mực tự tải katex khi cần (src/editor/katex.ts)
+      { find: /^katex$/, replacement: path.resolve(import.meta.dirname, './src/editor/katex-stub.ts') },
+    ],
+  },
   build: { target: 'es2022', chunkSizeWarningLimit: 1200 },
 })

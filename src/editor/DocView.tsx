@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
-import { TaskItem, TaskList } from '@tiptap/extension-list'
-import { Placeholder } from '@tiptap/extensions'
-import Highlight from '@tiptap/extension-highlight'
-import Image from '@tiptap/extension-image'
-import { Bold, Code, Highlighter, Italic, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
-import { db, type PageMeta } from '@/db'
+import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
+import { createPage, db, type PageMeta } from '@/db'
 import { onRemoteContent } from '@/sync/engine'
+import { pageTitle, pickFile, toast, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
-import { Callout, InkBlock, PageLink } from './nodes'
+import { MATH_EVENT, buildExtensions, type MathEditDetail } from './extensions'
+import {
+  ColorButton,
+  MathEditor,
+  MentionMenu,
+  TableToolbar,
+  computeMention,
+  mentionOptions,
+  type MathDraft,
+  type MentionOption,
+  type MentionState,
+} from './menus'
 import { filterSlash, imageToDataUrl, type SlashItem } from './commands'
 import { Topbar } from '@/components/Topbar'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { EmojiPicker } from '@/components/EmojiPicker'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
@@ -30,9 +38,27 @@ export function DocView({ meta }: { meta: PageMeta }) {
 
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <Topbar meta={meta} />
+      <Topbar
+        meta={meta}
+        menuItems={
+          <>
+            <DropdownMenuItem onSelect={() => import('./markdown').then((m) => m.exportMarkdown(meta))}>
+              <FileDown /> Xuất Markdown (.md)
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={async () => {
+                const f = await pickFile('.md,.markdown,text/markdown,text/plain')
+                if (!f) return
+                window.dispatchEvent(new CustomEvent('muc:append-markdown', { detail: await f.text() }))
+              }}
+            >
+              <FileUp /> Chèn từ tệp Markdown
+            </DropdownMenuItem>
+          </>
+        }
+      />
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto" id="doc-scroll">
-        <article className="mx-auto w-full max-w-[46rem] px-6 pt-10 pb-[40vh] sm:px-12 lg:pt-20">
+        <article className="mx-auto w-full max-w-[46rem] px-6 pt-10 pb-6 sm:px-12 lg:pt-20">
           <DocHeader meta={meta} />
           {content ? (
             <DocEditor key={meta.id} pageId={meta.id} initial={content} />
@@ -122,33 +148,7 @@ function DocHeader({ meta }: { meta: PageMeta }) {
 
 /* ---------- Trình soạn thảo ---------- */
 
-export function buildExtensions(editable = true) {
-  return [
-    StarterKit.configure({
-      heading: { levels: [1, 2, 3] },
-      link: { openOnClick: !editable, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } },
-    }),
-    TaskList,
-    TaskItem.configure({ nested: true }),
-    Highlight.configure({ multicolor: false }),
-    Image.configure({ allowBase64: true }),
-    ...(editable
-      ? [
-          Placeholder.configure({
-            includeChildren: false,
-            placeholder: ({ node, editor: ed }) => {
-              if (node.type.name === 'heading') return 'Tiêu đề'
-              if (ed.isEmpty) return 'Bắt đầu viết, hoặc gõ “/” để chèn khung vẽ tay, danh sách, PDF…'
-              return 'Gõ “/” để chèn khối'
-            },
-          }),
-        ]
-      : []),
-    InkBlock,
-    PageLink,
-    Callout,
-  ]
-}
+export { buildExtensions }
 
 /** Bản chỉ xem — dùng cho trang chia sẻ công khai */
 export function ReadOnlyDoc({ content }: { content: JSONContent }) {
@@ -166,16 +166,92 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
   const saveTimer = useRef<number | undefined>(undefined)
   const editorRef = useRef<Editor | null>(null)
 
+  /* @ nhắc trang */
+  const pages = usePages()
+  const [mention, setMention] = useState<MentionState | null>(null)
+  const mentionRef = useRef<MentionState | null>(null)
+  mentionRef.current = mention
+  const mentionDismissed = useRef<number | null>(null)
+  const mentionOpts = mention ? mentionOptions(pages, mention.query, pageId) : []
+  const mentionOptsRef = useRef(mentionOpts)
+  mentionOptsRef.current = mentionOpts
+  const pickMention = useCallback(
+    async (o: MentionOption) => {
+      const m = mentionRef.current
+      const ed = editorRef.current
+      if (!m || !ed) return
+      setMention(null)
+      let id: string
+      let label: string
+      if (o.kind === 'page') {
+        id = o.page.id
+        label = pageTitle(o.page)
+      } else {
+        id = await createPage('doc', pageId, { title: o.title })
+        label = o.title
+      }
+      ed.chain()
+        .focus()
+        .deleteRange({ from: m.from, to: m.to })
+        .insertContent([{ type: 'pageMention', attrs: { pageId: id, label } }, { type: 'text', text: ' ' }])
+        .run()
+    },
+    [pageId],
+  )
+
+  /* Công thức */
+  const [math, setMath] = useState<MathDraft | null>(null)
+
   const runItem = useCallback(
     (item: SlashItem) => {
       const s = slashRef.current
       const ed = editorRef.current
       if (!s || !ed) return
       setSlash(null)
-      item.run(ed, { from: s.from, to: s.to }, { pageId })
+      item.run(ed, { from: s.from, to: s.to }, { pageId, openMath: (kind) => openNewMath(ed, kind) })
     },
     [pageId],
   )
+
+  const openNewMath = (ed: Editor, kind: 'inline' | 'block') => {
+    const pos = ed.state.selection.from
+    const c = ed.view.coordsAtPos(pos)
+    setMath({ kind, pos, latex: '', isNew: true, x: c.left, y: c.bottom })
+  }
+  useEffect(() => {
+    const onEdit = (e: Event) => {
+      const { kind, pos, latex } = (e as CustomEvent<MathEditDetail>).detail
+      const ed = editorRef.current
+      if (!ed) return
+      const dom = ed.view.nodeDOM(pos) as HTMLElement | null
+      const r = dom?.getBoundingClientRect()
+      setMath({ kind, pos, latex, isNew: false, x: r?.left ?? 100, y: r?.bottom ?? 100 })
+    }
+    window.addEventListener(MATH_EVENT, onEdit)
+    return () => window.removeEventListener(MATH_EVENT, onEdit)
+  }, [])
+  const saveMath = (latex: string) => {
+    const ed = editorRef.current
+    const d = math
+    setMath(null)
+    if (!ed || !d) return
+    const v = latex.trim()
+    if (d.isNew) {
+      if (!v) return void ed.commands.focus()
+      if (d.kind === 'block') ed.chain().focus().insertBlockMath({ latex: v, pos: d.pos }).run()
+      else ed.chain().focus().insertInlineMath({ latex: v, pos: d.pos }).run()
+    } else if (!v) {
+      removeMath(d)
+    } else if (d.kind === 'block') ed.chain().focus().updateBlockMath({ latex: v, pos: d.pos }).run()
+    else ed.chain().focus().updateInlineMath({ latex: v, pos: d.pos }).run()
+  }
+  const removeMath = (d: MathDraft | null = math) => {
+    const ed = editorRef.current
+    setMath(null)
+    if (!ed || !d) return
+    if (d.kind === 'block') ed.chain().focus().deleteBlockMath({ pos: d.pos }).run()
+    else ed.chain().focus().deleteInlineMath({ pos: d.pos }).run()
+  }
 
   const editor = useEditor({
     extensions: buildExtensions(),
@@ -183,6 +259,26 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
     editorProps: {
       attributes: { class: 'doc-prose outline-none', spellcheck: 'false' },
       handleKeyDown: (_view, event) => {
+        const m = mentionRef.current
+        if (m) {
+          const opts = mentionOptsRef.current
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            if (!opts.length) return false
+            const d = event.key === 'ArrowDown' ? 1 : -1
+            setMention({ ...m, index: (m.index + d + opts.length) % opts.length })
+            return true
+          }
+          if (event.key === 'Enter' || event.key === 'Tab') {
+            if (!opts.length) return false
+            pickMention(opts[Math.min(m.index, opts.length - 1)])
+            return true
+          }
+          if (event.key === 'Escape') {
+            mentionDismissed.current = m.from
+            setMention(null)
+            return true
+          }
+        }
         const s = slashRef.current
         if (!s) return false
         const items = filterSlash(s.query)
@@ -222,6 +318,8 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
     onTransaction: ({ editor: ed }) => {
       const next = computeSlash(ed, dismissedAt.current)
       setSlash((prev) => (next ? { ...next, index: prev && prev.query === next.query ? prev.index : 0 } : null))
+      const nm = next ? null : computeMention(ed, mentionDismissed.current)
+      setMention((prev) => (nm ? { ...nm, index: prev && prev.query === nm.query ? prev.index : 0 } : null))
     },
     onUpdate: ({ editor: ed }) => {
       clearTimeout(saveTimer.current)
@@ -247,6 +345,24 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
     })
   }, [editor, pageId])
 
+  // Chèn nội dung tệp Markdown vào cuối trang (từ menu “…”)
+  useEffect(() => {
+    if (!editor) return
+    const onAppend = async (e: Event) => {
+      try {
+        const { markdownToDoc } = await import('./markdown')
+        const doc = await markdownToDoc((e as CustomEvent<string>).detail)
+        editor.chain().focus('end').insertContent(doc.content ?? []).run()
+        toast('Đã chèn nội dung Markdown vào cuối trang.')
+      } catch (err) {
+        console.error(err)
+        toast('Không đọc được tệp Markdown này.')
+      }
+    }
+    window.addEventListener('muc:append-markdown', onAppend)
+    return () => window.removeEventListener('muc:append-markdown', onAppend)
+  }, [editor])
+
   // Lưu ngay khi rời trang/đóng tab
   useEffect(() => {
     const flush = () => {
@@ -265,8 +381,22 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
   return (
     <>
       <EditorContent editor={editor} />
+      {/* Bấm vào khoảng trống dưới nội dung → con trỏ xuống cuối trang (như Notion) */}
+      <div
+        aria-hidden
+        className="h-[40vh] cursor-text"
+        onMouseDown={(e) => {
+          e.preventDefault()
+          editor?.chain().focus('end').run()
+        }}
+      />
       {editor && <BubbleToolbar editor={editor} />}
+      {editor && <TableToolbar editor={editor} />}
       {slash && <SlashMenu state={slash} onPick={runItem} onHover={(index) => setSlash({ ...slash, index })} />}
+      {mention && (
+        <MentionMenu state={mention} options={mentionOpts} onPick={pickMention} onHover={(index) => setMention({ ...mention, index })} />
+      )}
+      {math && <MathEditor key={`${math.pos}-${math.isNew}`} draft={math} onSave={saveMath} onRemove={() => removeMath()} onClose={() => setMath(null)} />}
     </>
   )
 }
@@ -355,7 +485,7 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
       const { state, view } = editor
       const sel = state.selection
       const isNodeSel = (sel as { node?: unknown }).node !== undefined
-      if (sel.empty || isNodeSel || !editor.isFocused || editor.isActive('codeBlock')) {
+      if (sel.empty || isNodeSel || !editor.isFocused || editor.isActive('codeBlock') || (sel as { $anchorCell?: unknown }).$anchorCell) {
         if (!linkMode) setPos(null)
         return
       }
@@ -436,6 +566,7 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
           {btn(editor.isActive('strike'), 'Gạch ngang', () => editor.chain().focus().toggleStrike().run(), Strikethrough)}
           <span className="mx-0.5 h-5 w-px bg-border" />
           {btn(editor.isActive('highlight'), 'Tô sáng', () => editor.chain().focus().toggleHighlight().run(), Highlighter)}
+          <ColorButton editor={editor} />
           {btn(editor.isActive('code'), 'Mã', () => editor.chain().focus().toggleCode().run(), Code)}
           {btn(editor.isActive('link'), 'Gắn liên kết', () => {
             setUrl(editor.getAttributes('link').href ?? '')

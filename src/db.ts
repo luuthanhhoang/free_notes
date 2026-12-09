@@ -68,7 +68,8 @@ export function notebookFileIds(nb?: NotebookData): string[] {
   return [...ids]
 }
 
-export type PageKind = 'doc' | 'notebook'
+/** folder: chỉ chứa trang khác, không có nội dung riêng */
+export type PageKind = 'doc' | 'notebook' | 'folder'
 
 /** Trường đồng bộ: tự động gán bởi hook, ứng dụng không cần quan tâm */
 interface SyncFields {

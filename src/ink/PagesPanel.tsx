@@ -18,7 +18,20 @@ import { ItemsLayer } from './items'
 const THUMB_W = 132
 
 /** Ảnh thu nhỏ một trang: giấy + nét mực vẽ chung trên một canvas, chỉ khi nhìn thấy */
-const SheetThumb = memo(function SheetThumb({ sheet, paper, pdfId }: { sheet: Sheet; paper?: Paper; pdfId?: string }) {
+export const SheetThumb = memo(function SheetThumb({
+  sheet,
+  paper,
+  pdfId,
+  width = THUMB_W,
+  ownerId,
+}: {
+  sheet: Sheet
+  paper?: Paper
+  pdfId?: string
+  width?: number
+  ownerId?: string
+}) {
+  const THUMB_W = width
   const ref = useRef<HTMLCanvasElement>(null)
   const [visible, setVisible] = useState(false)
   const h = Math.round((THUMB_W * sheet.height) / sheet.width)
@@ -42,13 +55,13 @@ const SheetThumb = memo(function SheetThumb({ sheet, paper, pdfId }: { sheet: Sh
     ctx.setTransform(k, 0, 0, k, 0, 0)
     if (!sheet.pdfPage) drawPaper(ctx, paper, sheet.width, sheet.height, 2.2)
     drawAll(ctx, sheet.strokes)
-  }, [visible, sheet, paper, h])
+  }, [visible, sheet, paper, h, THUMB_W])
 
   return (
     <div className="relative overflow-hidden rounded-[2px] bg-paper" style={{ width: THUMB_W, height: h }}>
       {pdfId && sheet.pdfPage && visible && (
         <div className="absolute inset-0 [&>canvas]:size-full">
-          <PdfLayer pdfId={pdfId} pageNum={sheet.pdfPage} displayWidth={THUMB_W} />
+          <PdfLayer pdfId={pdfId} pageNum={sheet.pdfPage} displayWidth={THUMB_W} ownerId={ownerId} />
         </div>
       )}
       {visible && !!sheet.items?.length && (
@@ -97,7 +110,7 @@ export function PagesPanel({
     >
       <div className="flex h-11 shrink-0 items-center justify-between pl-4 pr-2 text-sm">
         <span className="font-medium">
-          Trang <span className="font-normal tabular-nums text-muted-foreground">· {nb.sheets.length}</span>
+          <span className="tabular-nums">{nb.sheets.length}</span> trang
         </span>
         <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Đóng danh sách trang">
           <X />

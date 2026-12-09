@@ -28,6 +28,8 @@ const DocView = lazy(() => import('@/editor/DocView').then((m) => ({ default: m.
 const NotebookView = lazy(() => import('@/components/Notebook').then((m) => ({ default: m.NotebookView })))
 const AuthPage = lazy(() => import('@/components/auth/AuthPage').then((m) => ({ default: m.AuthPage })))
 const PublicPage = lazy(() => import('@/components/PublicPage').then((m) => ({ default: m.PublicPage })))
+const FolderView = lazy(() => import('@/components/FolderView'))
+const TemplateGallery = lazy(() => import('@/components/TemplateGallery'))
 
 function useIsMobile() {
   const q = '(max-width: 767px)'
@@ -71,6 +73,12 @@ function Workspace() {
   const [desktopOpen, setDesktopOpen] = useState(() => readLocal('fn:shell', { sidebar: true }).sidebar)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  // Thư viện mẫu: chỉ tải gói khi mở lần đầu
+  const [templates, setTemplates] = useState<{ open: boolean; parentId: string | null; loaded: boolean }>({
+    open: false,
+    parentId: null,
+    loaded: false,
+  })
   const [settings, setSettings] = useState<{ open: boolean; tab: SettingsTab }>({ open: false, tab: 'account' })
   const [guestOffer, setGuestOffer] = useState(0)
   const sidebarOpen = isMobile ? mobileOpen : desktopOpen
@@ -132,7 +140,9 @@ function Workspace() {
   else if (route.name === 'page') {
     if (meta === undefined) view = null
     else if (!meta || meta.trashed || meta.deleted) view = <Missing />
-    else view = meta.kind === 'notebook' ? <NotebookView meta={meta} /> : <DocView meta={meta} />
+    else
+      view =
+        meta.kind === 'notebook' ? <NotebookView meta={meta} /> : meta.kind === 'folder' ? <FolderView meta={meta} /> : <DocView meta={meta} />
   } else view = <Home />
 
   const acceptGuest = async () => {
@@ -156,6 +166,7 @@ function Workspace() {
         toggleSidebar,
         openPalette: () => setPaletteOpen(true),
         openSettings: (tab = 'account') => setSettings({ open: true, tab }),
+        openTemplates: (parentId = null) => setTemplates({ open: true, parentId, loaded: true }),
         isMobile,
       }}
     >
@@ -194,6 +205,15 @@ function Workspace() {
         </main>
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      {templates.loaded && (
+        <Suspense fallback={null}>
+          <TemplateGallery
+            open={templates.open}
+            parentId={templates.parentId}
+            onOpenChange={(open) => setTemplates((t) => ({ ...t, open }))}
+          />
+        </Suspense>
+      )}
       <SettingsDialog
         open={settings.open}
         tab={settings.tab}

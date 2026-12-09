@@ -1,5 +1,6 @@
 import { memo, useMemo, useState, type DragEvent } from 'react'
 import {
+  ChevronDown,
   ChevronRight,
   ChevronsLeft,
   ChevronsUpDown,
@@ -12,6 +13,8 @@ import {
   Copy,
   FilePlus2,
   FileUp,
+  FolderPlus,
+  LayoutTemplate,
   MoreHorizontal,
   NotebookPen,
   Plus,
@@ -20,7 +23,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react'
-import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageMeta } from '@/db'
+import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageKind, type PageMeta } from '@/db'
 import { importPdf } from '@/ink/pdf'
 import { goHome, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
 import { cloudEnabled } from '@/lib/supabase'
@@ -40,15 +43,26 @@ import { PageIcon, useShell } from './shell'
 
 type DropZone = 'before' | 'inside' | 'after'
 
-export async function newPage(kind: 'doc' | 'notebook', parentId: string | null = null) {
+export async function newPage(kind: PageKind, parentId: string | null = null) {
   const id = await createPage(kind, parentId)
   openPage(id)
   return id
 }
 
+/** Nhập tệp: PDF → sổ để chú thích, Markdown → trang văn bản */
 export async function newPdf(parentId: string | null = null) {
-  const f = await pickFile('application/pdf')
+  const f = await pickFile('application/pdf,.md,.markdown,text/markdown')
   if (!f) return
+  if (/\.(md|markdown)$/i.test(f.name) || f.type === 'text/markdown') {
+    try {
+      const { importMarkdownFile } = await import('@/editor/markdown')
+      openPage(await importMarkdownFile(f, parentId))
+    } catch (err) {
+      console.error(err)
+      toast('Không đọc được tệp Markdown này.')
+    }
+    return
+  }
   toast(`Đang nhập “${f.name}”…`)
   try {
     const id = await importPdf(f, parentId)
@@ -60,7 +74,7 @@ export async function newPdf(parentId: string | null = null) {
 
 export function Sidebar({ route }: { route: Route }) {
   const pages = usePages()
-  const { toggleSidebar, openPalette, openSettings } = useShell()
+  const { toggleSidebar, openPalette, openSettings, openTemplates } = useShell()
   const activeId = route.name === 'page' ? route.id : null
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => readLocal('fn:expanded', {}))
@@ -122,18 +136,19 @@ export function Sidebar({ route }: { route: Route }) {
       </div>
 
       <div className="space-y-0.5 px-2 pb-2">
+        <CreateMenu>
+          <button className="mb-2 flex h-9 w-full items-center gap-2 rounded-lg bg-ink px-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-[filter,transform] hover:brightness-110 active:scale-[0.98] data-[state=open]:brightness-110">
+            <Plus className="size-4" strokeWidth={2.2} />
+            Tạo mới
+            <ChevronDown className="ml-auto size-3.5 opacity-70" />
+          </button>
+        </CreateMenu>
         <SideButton onClick={openPalette} icon={<Search className="size-4" />}>
           Tìm kiếm
           <Kbd className="ml-auto">{modKey} K</Kbd>
         </SideButton>
-        <SideButton onClick={() => newPage('doc')} icon={<FilePlus2 className="size-4" />}>
-          Trang mới
-        </SideButton>
-        <SideButton onClick={() => newPage('notebook')} icon={<NotebookPen className="size-4" />}>
-          Sổ viết tay mới
-        </SideButton>
-        <SideButton onClick={() => newPdf()} icon={<FileUp className="size-4" />}>
-          Nhập PDF để chú thích
+        <SideButton onClick={() => openTemplates()} icon={<LayoutTemplate className="size-4" />}>
+          Mẫu ghi chú
         </SideButton>
       </div>
 
@@ -148,13 +163,14 @@ export function Sidebar({ route }: { route: Route }) {
         <Section
           title="Trang của tôi"
           action={
-            <button
-              onClick={() => newPage('doc')}
-              className="grid size-5 place-items-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-foreground"
-              aria-label="Thêm trang"
-            >
-              <Plus className="size-3.5" />
-            </button>
+            <CreateMenu align="end">
+              <button
+                className="grid size-5 place-items-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+                aria-label="Tạo trang, sổ hoặc thư mục"
+              >
+                <Plus className="size-3.5" />
+              </button>
+            </CreateMenu>
           }
         >
           {pages && !children.get(null)?.length && (
@@ -199,6 +215,34 @@ function Logo() {
       <rect width="32" height="32" rx="8" className="fill-ink" />
       <path d="M9 22.5c3-1 5-5 7-9 1.5-3 3.5-4.5 5.5-4 1.5.5 1.5 2.5 0 4.5-2 3-5.5 5.5-8.5 7" fill="none" stroke="white" strokeWidth="2.6" strokeLinecap="round" />
     </svg>
+  )
+}
+
+/** Một chỗ để tạo mọi thứ: trang, sổ, thư mục, từ mẫu, nhập tệp */
+function CreateMenu({ children, align = 'start' }: { children: React.ReactNode; align?: 'start' | 'end' }) {
+  const { openTemplates } = useShell()
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align={align} className="w-60">
+        <DropdownMenuItem onSelect={() => newPage('doc')}>
+          <FilePlus2 /> Trang văn bản
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => newPage('notebook')}>
+          <NotebookPen /> Sổ viết tay
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => newPage('folder')}>
+          <FolderPlus /> Thư mục
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => openTemplates()}>
+          <LayoutTemplate /> Từ mẫu ghi chú…
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => newPdf()}>
+          <FileUp /> Nhập PDF hoặc Markdown…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -330,7 +374,11 @@ const Row = memo(function Row({
         e.preventDefault()
         onDrop?.(zoneOf(e))
       }}
-      onClick={() => openPage(meta.id)}
+      onClick={() => {
+        openPage(meta.id)
+        // Mở thư mục thì mở rộng luôn trên cây
+        if (meta.kind === 'folder' && !expanded) onToggle?.()
+      }}
       className={cn(
         'group/row relative flex h-8 cursor-pointer items-center gap-1 rounded-md pr-1 text-sm transition-colors select-none',
         active ? 'bg-sidebar-accent font-medium text-foreground' : 'text-sidebar-foreground/85 hover:bg-sidebar-accent/70',
@@ -355,7 +403,7 @@ const Row = memo(function Row({
       >
         <ChevronRight className={cn('size-3.5 transition-transform duration-150', expanded && 'rotate-90', !hasChildren && 'opacity-40')} />
       </button>
-      <PageIcon meta={meta} size={15} />
+      <PageIcon meta={meta} size={15} open={expanded} />
       <span className="ml-1 min-w-0 flex-1 truncate">{pageTitle(meta)}</span>
       <div className="flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
         <RowMenu meta={meta} />
@@ -378,6 +426,7 @@ const Row = memo(function Row({
 })
 
 function RowMenu({ meta }: { meta: PageMeta }) {
+  const { openTemplates } = useShell()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -398,6 +447,12 @@ function RowMenu({ meta }: { meta: PageMeta }) {
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => newPage('notebook', meta.id)}>
           <NotebookPen /> Thêm sổ viết tay con
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => newPage('folder', meta.id)}>
+          <FolderPlus /> Thêm thư mục con
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openTemplates(meta.id)}>
+          <LayoutTemplate /> Tạo từ mẫu ở đây
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={async () => {
@@ -434,7 +489,7 @@ function AccountMenu() {
           {user ? <Avatar name={name} url={profile?.avatar_url} size={24} /> : <Logo />}
           <span className="min-w-0 flex-1">
             <span className={cn('block truncate text-sm font-semibold text-foreground', !user && 'font-heading text-[1.05rem] tracking-tight')}>{name}</span>
-            {!user && cloudEnabled && <span className="-mt-0.5 block truncate text-[11px] text-muted-foreground">Chế độ khách · chưa đồng bộ</span>}
+            {!user && cloudEnabled && <span className="-mt-0.5 block truncate text-[11px] text-muted-foreground">Chưa đăng nhập</span>}
           </span>
           <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
         </button>

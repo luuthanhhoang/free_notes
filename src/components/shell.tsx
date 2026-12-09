@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import { FileText, NotebookPen } from 'lucide-react'
+import { FileText, FolderClosed, FolderOpen, NotebookPen } from 'lucide-react'
 import type { PageMeta } from '@/db'
 import { cn } from '@/lib/utils'
 
@@ -8,6 +8,8 @@ export interface Shell {
   toggleSidebar: () => void
   openPalette: () => void
   openSettings: (tab?: import('./Settings').SettingsTab) => void
+  /** mở thư viện mẫu; parentId = thư mục sẽ chứa trang mới */
+  openTemplates: (parentId?: string | null) => void
   isMobile: boolean
 }
 
@@ -16,6 +18,7 @@ export const ShellContext = createContext<Shell>({
   toggleSidebar: () => {},
   openPalette: () => {},
   openSettings: () => {},
+  openTemplates: () => {},
   isMobile: false,
 })
 export const useShell = () => useContext(ShellContext)
@@ -25,10 +28,13 @@ export function PageIcon({
   meta,
   className,
   size = 16,
+  open,
 }: {
   meta?: Pick<PageMeta, 'icon' | 'kind'> | null
   className?: string
   size?: number
+  /** thư mục đang mở rộng ở thanh bên */
+  open?: boolean
 }) {
   if (meta?.icon) {
     return (
@@ -37,6 +43,6 @@ export function PageIcon({
       </span>
     )
   }
-  const Icon = meta?.kind === 'notebook' ? NotebookPen : FileText
+  const Icon = meta?.kind === 'notebook' ? NotebookPen : meta?.kind === 'folder' ? (open ? FolderOpen : FolderClosed) : FileText
   return <Icon className={cn('shrink-0 text-muted-foreground', className)} size={size} strokeWidth={1.7} />
 }
