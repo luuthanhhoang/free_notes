@@ -39,6 +39,8 @@ export interface FocusPrefs {
   mode: Mode
   autoBreak: boolean
   sound: boolean
+  /** mục tiêu phút tập trung mỗi ngày */
+  goal: number
 }
 
 const KEY = 'fn:focus'
@@ -67,6 +69,7 @@ export const DEFAULT_PREFS: FocusPrefs = {
   mode: 'timer',
   autoBreak: true,
   sound: true,
+  goal: 120,
 }
 
 /** Phiên bấm giờ tự do phải đủ 10 phút mới “trồng” được cây */
@@ -229,9 +232,15 @@ export function skipBreak() {
 export function nextFocus() {
   startFocus({ label: state.label, taskId: state.taskId, pageId: state.pageId })
 }
+/** Thêm/bớt phút (luôn chừa lại ít nhất 1 phút) */
 export function addMinutes(n: number) {
   if (state.phase === 'idle' || state.mode !== 'timer') return
-  set({ planned: Math.max(60_000, state.planned + n * 60_000) })
+  set({ planned: Math.max(elapsed(state) + 60_000, state.planned + n * 60_000) })
+}
+/** Đặt lại số phút còn lại của phiên đang chạy */
+export function setRemainingMinutes(n: number) {
+  if (state.phase === 'idle' || state.mode !== 'timer' || !(n > 0)) return
+  set({ planned: elapsed(state) + Math.round(n * 60) * 1000 })
 }
 
 /* ---------- Đồng hồ nền: kiểm tra hết giờ, tiêu đề tab, chế độ nghiêm ---------- */

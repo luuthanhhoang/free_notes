@@ -23,6 +23,7 @@ import {
 import { firstSync, useAuth } from '@/sync/auth'
 import { seedIfFirstRun } from '@/seed'
 import { FocusWidget } from '@/focus/FocusWidget'
+import { LookupLayer } from '@/lookup/LookupLayer'
 import { Reminders } from '@/planner/Reminders'
 
 // Tách gói: chỉ tải khi cần
@@ -35,6 +36,7 @@ const TemplateGallery = lazy(() => import('@/components/TemplateGallery'))
 const FocusPage = lazy(() => import('@/focus/FocusPage'))
 const TasksPage = lazy(() => import('@/planner/TasksPage'))
 const CalendarPage = lazy(() => import('@/planner/CalendarPage'))
+const LibraryPage = lazy(() => import('@/library/LibraryPage'))
 
 function useIsMobile() {
   const q = '(max-width: 767px)'
@@ -150,6 +152,7 @@ function Workspace() {
   else if (route.name === 'focus') view = <FocusPage />
   else if (route.name === 'tasks') view = <TasksPage list={route.list} />
   else if (route.name === 'calendar') view = <CalendarPage />
+  else if (route.name === 'library') view = <LibraryPage />
   else if (route.name === 'page') {
     if (meta === undefined) view = null
     else if (!meta || meta.trashed || meta.deleted) view = <Missing />
@@ -219,6 +222,7 @@ function Workspace() {
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <FocusWidget hidden={route.name === 'focus'} />
+      <LookupLayer />
       <Reminders />
       {templates.loaded && (
         <Suspense fallback={null}>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronDown, Coffee, Maximize2, Pause, Play, Plus, Square, X } from 'lucide-react'
+import { flushSync } from 'react-dom'
+import { ChevronDown, Coffee, Maximize2, Minus, Pause, Play, Plus, Square, X } from 'lucide-react'
 import { goFocus, openPage, readLocal, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -14,7 +15,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Plant } from './Plant'
-import { addMinutes, elapsed, giveUp, pauseFocus, progress, remaining, resumeFocus, skipBreak, stopStopwatch, useFocus, useNow, STOPWATCH_MIN } from './store'
+import { ClockEdit } from './ClockEdit'
+import { addMinutes, elapsed, giveUp, pauseFocus, progress, remaining, resumeFocus, setRemainingMinutes, skipBreak, stopStopwatch, useFocus, useNow, STOPWATCH_MIN } from './store'
 
 /* Hẹn giờ nổi: đi theo bạn qua mọi trang, kéo đặt ở đâu cũng được (nhớ vị trí),
  * thu gọn thành viên thuốc nhỏ hoặc mở rộng để điều khiển. */
@@ -39,7 +41,8 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
   const [pos, setPos] = useState<Pos>(() => readLocal(POS_KEY, { right: 20, bottom: 20 }))
   const [confirm, setConfirm] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ id: number; x: number; y: number; r: number; b: number; moved: boolean } | null>(null)
+  // Lúc kéo chỉ dịch bằng transform (GPU), không render lại React; thả tay mới ghi vị trí
+  const drag = useRef<{ id: number; x: number; y: number; r: number; b: number; w: number; h: number; moved: boolean; next: Pos; raf: number } | null>(null)
 
   const setOpenSaved = (o: boolean) => {
     setOpen(o)
@@ -75,10 +78,11 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
   const paused = !!s.pausedAt
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('button, a, input')) return
-    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, r: pos.right, b: pos.bottom, moved: false }
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button, a, input')) return
+    const el = e.currentTarget as HTMLElement
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, r: pos.right, b: pos.bottom, w: el.offsetWidth, h: el.offsetHeight, moved: false, next: pos, raf: 0 }
     try {
-      e.currentTarget.setPointerCapture(e.pointerId)
+      el.setPointerCapture(e.pointerId)
     } catch {
       /* bỏ qua */
     }
@@ -88,16 +92,35 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
     if (!d || d.id !== e.pointerId) return
     const dx = e.clientX - d.x
     const dy = e.clientY - d.y
-    if (!d.moved && Math.hypot(dx, dy) < 4) return
-    d.moved = true
-    setPos(clampPos({ right: d.r - dx, bottom: d.b - dy }))
+    if (!d.moved) {
+      if (Math.hypot(dx, dy) < 4) return
+      d.moved = true
+      ref.current?.classList.add('dragging')
+    }
+    d.next = {
+      right: Math.min(Math.max(MARGIN, d.r - dx), window.innerWidth - d.w - MARGIN),
+      bottom: Math.min(Math.max(MARGIN, d.b - dy), window.innerHeight - d.h - MARGIN),
+    }
+    if (d.raf) return
+    d.raf = requestAnimationFrame(() => {
+      d.raf = 0
+      if (ref.current) ref.current.style.transform = `translate3d(${d.r - d.next.right}px, ${d.b - d.next.bottom}px, 0)`
+    })
   }
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current
     if (!d || d.id !== e.pointerId) return
     drag.current = null
-    if (d.moved) writeLocal(POS_KEY, pos)
-    else if (!open) setOpenSaved(true)
+    cancelAnimationFrame(d.raf)
+    if (d.moved) {
+      const el = ref.current
+      flushSync(() => setPos(d.next))
+      if (el) {
+        el.style.transform = ''
+        el.classList.remove('dragging')
+      }
+      writeLocal(POS_KEY, d.next)
+    } else if (!open) setOpenSaved(true)
   }
 
   const ring = (
@@ -122,7 +145,7 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
         onPointerCancel={onPointerUp}
         style={{ right: pos.right, bottom: pos.bottom }}
         className={cn(
-          'fixed z-[60] touch-none select-none border bg-popover/95 text-popover-foreground shadow-[0_8px_30px_rgb(0_0_0/0.12)] backdrop-blur-md',
+          'fixed z-[60] touch-none select-none border [&.dragging]:cursor-grabbing [&.dragging]:shadow-[0_16px_40px_rgb(0_0_0/0.18)] [&.dragging]:will-change-transform bg-popover/95 text-popover-foreground shadow-[0_8px_30px_rgb(0_0_0/0.12)] backdrop-blur-md',
           'animate-in fade-in-0 zoom-in-95 duration-200',
           open ? 'w-72 cursor-grab rounded-3xl p-4 active:cursor-grabbing' : 'flex cursor-grab items-center gap-2 rounded-full py-1 pr-1.5 pl-1 active:cursor-grabbing',
         )}
@@ -159,7 +182,24 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
               </div>
             </div>
             <div className="mt-1">{ring}</div>
-            <div className={cn('mt-2 font-mono text-4xl font-semibold tracking-tight tabular-nums', paused && 'text-muted-foreground')}>{fmtClock(shown)}</div>
+            <div className="mt-2 flex items-center gap-1">
+              {!stopwatch && (
+                <Button variant="ghost" size="icon-sm" className="rounded-full text-muted-foreground" onClick={() => addMinutes(-5)} aria-label="Bớt 5 phút" title="Bớt 5 phút">
+                  <Minus />
+                </Button>
+              )}
+              <ClockEdit
+                ms={shown}
+                editable={!stopwatch}
+                onCommit={setRemainingMinutes}
+                className={cn('font-mono text-4xl font-semibold tracking-tight tabular-nums', paused && 'text-muted-foreground')}
+              />
+              {!stopwatch && (
+                <Button variant="ghost" size="icon-sm" className="rounded-full text-muted-foreground" onClick={() => addMinutes(5)} aria-label="Thêm 5 phút" title="Thêm 5 phút">
+                  <Plus />
+                </Button>
+              )}
+            </div>
             {s.label && (
               <button
                 onClick={() => s.pageId && openPage(s.pageId)}
@@ -182,13 +222,9 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
                   <Button className="flex-1" variant={paused ? 'default' : 'outline'} onClick={paused ? resumeFocus : pauseFocus}>
                     {paused ? <Play className="fill-current" /> : <Pause className="fill-current" />} {paused ? 'Tiếp tục' : 'Tạm dừng'}
                   </Button>
-                  {stopwatch ? (
+                  {stopwatch && (
                     <Button variant="outline" onClick={stopStopwatch} aria-label="Hoàn thành">
                       <Square className="fill-current" /> Xong
-                    </Button>
-                  ) : (
-                    <Button variant="outline" size="icon" onClick={() => addMinutes(5)} aria-label="Thêm 5 phút" title="Thêm 5 phút">
-                      <Plus />
                     </Button>
                   )}
                   <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => setConfirm(true)} aria-label="Bỏ cuộc" title="Bỏ cuộc">

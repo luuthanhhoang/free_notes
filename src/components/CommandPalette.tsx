@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { JSONContent } from '@tiptap/react'
-import { CalendarDays, CheckCheck, FilePlus2, FileUp, FolderPlus, LayoutTemplate, Moon, NotebookPen, Sprout, Sun, Trash2 } from 'lucide-react'
+import { BookOpen, CalendarDays, CheckCheck, Library, FilePlus2, FileUp, FolderPlus, LayoutTemplate, Moon, NotebookPen, Sprout, Sun, Trash2 } from 'lucide-react'
 import { useTheme } from '@/lib/theme'
 import { db } from '@/db'
-import { goCalendar, goFocus, goTasks, goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
+import { goCalendar, goFocus, goLibrary, goTasks, goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
 import { dayLabel, useItems } from '@/lib/planner'
 import { getFocus, getPrefs, startFocus } from '@/focus/store'
 import {
@@ -19,6 +19,8 @@ import {
 import { PageIcon, useShell } from './shell'
 import { newPage, newPdf } from './Sidebar'
 import { notebookTexts } from '@/ink/ocr'
+import { openLookup } from '@/lookup/LookupLayer'
+import { isEnglishLike } from '@/lookup/online'
 
 function plainText(node?: JSONContent): string {
   if (!node) return ''
@@ -71,6 +73,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   }, [list, texts, inkTexts, q])
 
   const cmd = (keywords: string) => !q || keywords.includes(q)
+  // gõ một từ/cụm tiếng Anh → gợi ý tra từ điển
+  const wordQuery = !!query.trim() && query.trim().split(/\s+/).length <= 5 && isEnglishLike(query.trim())
   const allTasks = useItems('task')
   const taskHits = useMemo(
     () => (q ? (allTasks ?? []).filter((t) => normalize(t.title).includes(q)).sort((a, b) => (a.status === 'done' ? 1 : 0) - (b.status === 'done' ? 1 : 0)).slice(0, 6) : []),
@@ -134,8 +138,18 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               ))}
             </CommandGroup>
           )}
-          {['bat dau tap trung focus pomodoro trong cay hen gio', 'viec can lam todo task', 'lich hoc calendar lich nhac hen', 'nghi giai lao'].some(cmd) && (
+          {(['bat dau tap trung focus pomodoro trong cay hen gio', 'viec can lam todo task', 'lich hoc calendar lich nhac hen', 'nghi giai lao', 'tra tu dien dich translate dictionary', 'thu vien cong dong goi library'].some(cmd) || wordQuery) && (
             <CommandGroup heading="Học tập">
+              {(cmd('tra tu dien dich translate dictionary') || wordQuery) && (
+                <CommandItem value="lookup" onSelect={() => run(() => setTimeout(() => openLookup(query.trim()), 50))}>
+                  <BookOpen /> Tra từ điển{query.trim() ? ` “${query.trim()}”` : ''}
+                </CommandItem>
+              )}
+              {cmd('thu vien cong dong goi library') && (
+                <CommandItem value="library" onSelect={() => run(goLibrary)}>
+                  <Library /> Thư viện cộng đồng
+                </CommandItem>
+              )}
               {cmd('bat dau tap trung focus pomodoro trong cay hen gio') && (
                 <CommandItem value="focus-start" onSelect={() => run(() => (getFocus().phase === 'idle' ? startFocus() : goFocus()))}>
                   <Sprout /> {getFocus().phase === 'idle' ? `Bắt đầu tập trung ${getPrefs().minutes} phút` : 'Mở phiên tập trung đang chạy'}
