@@ -1,6 +1,16 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
+/** Chỉ giữ phần gốc https://<ref>.supabase.co — phòng khi dán nhầm địa chỉ "API URL" có đuôi /rest/v1/ */
+function projectOrigin(raw: string | undefined) {
+  if (!raw) return undefined
+  try {
+    return new URL(raw.trim()).origin
+  } catch {
+    return undefined
+  }
+}
+
+const url = projectOrigin(import.meta.env.VITE_SUPABASE_URL as string | undefined)
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 
 /** null khi chưa cấu hình máy chủ → ứng dụng chạy chế độ chỉ-trên-máy */
