@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import Dexie from 'dexie'
-import { Cloud, CloudOff, Download, HardDrive, Laptop, Loader2, LogOut, Moon, Palette, RefreshCw, Search, Sun, Trash2, Upload, UserRound } from 'lucide-react'
+import { Cloud, CloudOff, Download, FileInput, HardDrive, Laptop, Loader2, LogOut, Moon, Palette, RefreshCw, Search, Sun, Trash2, Upload, UserRound } from 'lucide-react'
 import { GUEST_DB, copyAllFrom, db, exportBackup, importBackup, openStandalone } from '@/db'
 import { ocrEnabled, setOcrEnabled } from '@/ink/ocr'
 import { deleteOrphans, orphanBytes, orphanCount, scanOrphans, type OrphanScan } from '@/lib/cleanup'
@@ -27,12 +27,15 @@ import { deleteAccount, fetchUsage, updateEmail, updatePassword, updateProfile, 
 import { syncNow } from '@/sync/engine'
 import { Avatar } from './Avatar'
 
-export type SettingsTab = 'account' | 'sync' | 'appearance'
+const ImportPanel = lazy(() => import('@/importer/ImportPanel'))
+
+export type SettingsTab = 'account' | 'sync' | 'import' | 'appearance'
 
 export function SettingsDialog({ open, tab, onOpenChange, onTab }: { open: boolean; tab: SettingsTab; onOpenChange: (o: boolean) => void; onTab: (t: SettingsTab) => void }) {
   const tabs: { id: SettingsTab; label: string; Icon: typeof UserRound }[] = [
     { id: 'account', label: 'Tài khoản', Icon: UserRound },
     { id: 'sync', label: 'Đồng bộ & dữ liệu', Icon: HardDrive },
+    { id: 'import', label: 'Nhập từ app khác', Icon: FileInput },
     { id: 'appearance', label: 'Giao diện', Icon: Palette },
   ]
   return (
@@ -58,6 +61,13 @@ export function SettingsDialog({ open, tab, onOpenChange, onTab }: { open: boole
         <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-8">
           {tab === 'account' && <AccountTab onClose={() => onOpenChange(false)} />}
           {tab === 'sync' && <SyncTab />}
+          {tab === 'import' && (
+            <Section title="Nhập từ app khác" desc="Anki, Notion, Markdown hoặc Obsidian thành trang của Mực.">
+              <Suspense fallback={<Loader2 className="size-4 animate-spin text-muted-foreground" />}>
+                <ImportPanel onFinish={() => onOpenChange(false)} />
+              </Suspense>
+            </Section>
+          )}
           {tab === 'appearance' && <AppearanceTab />}
         </div>
       </DialogContent>

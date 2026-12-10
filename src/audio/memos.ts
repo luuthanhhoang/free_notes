@@ -115,6 +115,10 @@ export function usePrompts(): SpeakPrompt[] | undefined {
     [],
   )
 }
+export async function getPrompt(id: string): Promise<SpeakPrompt | null> {
+  const r = await db.items.get(id)
+  return r && !r.deleted && r.kind === 'prompt' ? toPrompt(r) : null
+}
 export async function putPrompt(p: Omit<SpeakPrompt, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) {
   const id = p.id ?? nanoid(12)
   await db.items.put({ id, kind: 'prompt', data: strip({ ...p, id, createdAt: p.createdAt ?? Date.now() }), deleted: 0 })
