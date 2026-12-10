@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
-import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
+import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Languages, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
 import { createPage, db, type PageMeta } from '@/db'
 import { onRemoteContent } from '@/sync/engine'
 import { onContentReplaced, saveWithHistory } from '@/lib/versions'
@@ -27,6 +27,7 @@ const PageTasks = lazy(() => import('@/planner/PageTasks'))
 import { Topbar } from '@/components/Topbar'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { EmojiPicker } from '@/components/EmojiPicker'
+import { translateRangeBelow } from './translateInsert'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 export function DocView({ meta }: { meta: PageMeta }) {
@@ -604,6 +605,11 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
             setUrl(editor.getAttributes('link').href ?? '')
             setLinkMode(true)
           }, Link2)}
+          <span className="mx-0.5 h-5 w-px bg-border" />
+          {btn(false, 'Dịch đoạn đã chọn, chèn bản dịch bên dưới', () => {
+            const { from, to } = editor.state.selection
+            void translateRangeBelow(editor, from, to)
+          }, Languages)}
         </>
       )}
     </div>,

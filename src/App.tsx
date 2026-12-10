@@ -37,7 +37,6 @@ const TemplateGallery = lazy(() => import('@/components/TemplateGallery'))
 const FocusPage = lazy(() => import('@/focus/FocusPage'))
 const TasksPage = lazy(() => import('@/planner/TasksPage'))
 const CalendarPage = lazy(() => import('@/planner/CalendarPage'))
-const LibraryPage = lazy(() => import('@/library/LibraryPage'))
 const ReviewPage = lazy(() => import('@/review/ReviewPage'))
 const RecordingsPage = lazy(() => import('@/audio/RecordingsPage'))
 const AudioLayer = lazy(() => import('@/audio/AudioLayer'))
@@ -156,7 +155,6 @@ function Workspace() {
   else if (route.name === 'focus') view = <FocusPage />
   else if (route.name === 'tasks') view = <TasksPage list={route.list} />
   else if (route.name === 'calendar') view = <CalendarPage />
-  else if (route.name === 'library') view = <LibraryPage />
   else if (route.name === 'review') view = <ReviewPage route={route} />
   else if (route.name === 'recordings') view = <RecordingsPage tab={route.tab} />
   else if (route.name === 'page') {

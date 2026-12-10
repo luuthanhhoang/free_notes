@@ -165,6 +165,24 @@ export const TEMPLATES: Template[] = [
       p('Viết lại bài học trong 3–5 câu bằng lời của bạn.'),
     ),
   })),
+  docTemplate('essay-task2', 'Dàn bài IELTS Writing Task 2', '✍️', 'study', 'Khung bài luận 4 đoạn kèm câu mẫu và danh sách tự kiểm tra trước khi nộp.', () => ({
+    title: 'Bài luận IELTS Task 2',
+    doc: doc(
+      callout('📝', 'Đề bài: dán đề vào đây. Gạch chân từ khoá và xác định dạng đề (discuss both views / opinion / problem–solution…).'),
+      h(2, 'Dàn ý nhanh (5 phút)'),
+      ul('Quan điểm của tôi: …', 'Ý 1 + ví dụ: …', 'Ý 2 + ví dụ: …'),
+      h(2, 'Mở bài'),
+      p(t('Diễn đạt lại đề + nêu hướng bài. ', [{ type: 'italic' }]), 'It is often argued that … This essay will discuss both views and explain why I believe …'),
+      h(2, 'Thân bài 1'),
+      p(t('Câu chủ đề → giải thích → ví dụ. ', [{ type: 'italic' }]), 'On the one hand, those who argue that …'),
+      h(2, 'Thân bài 2'),
+      p(t('Câu chủ đề → giải thích → ví dụ. ', [{ type: 'italic' }]), 'On the other hand, …'),
+      h(2, 'Kết bài'),
+      p(t('Tóm lại hai ý + nhắc lại quan điểm. ', [{ type: 'italic' }]), 'In conclusion, …'),
+      h(2, 'Tự kiểm tra'),
+      todo('Trả lời đúng mọi phần của đề', 'Mỗi đoạn có một ý chính rõ ràng', 'Có ít nhất 2 collocation mới', 'Đủ 250 từ', 'Soát lỗi chia động từ và mạo từ'),
+    ),
+  })),
   docTemplate('exam', 'Đề cương ôn thi', '🧠', 'study', 'Chia chương, công thức, lỗi hay mắc và lịch ôn.', () => ({
     title: 'Đề cương ôn thi',
     doc: doc(
