@@ -67,6 +67,7 @@ import {
   type TaskRepeat,
 } from '@/lib/planner'
 import { completeTask, repeatLabel, subtaskProgress } from '@/lib/tasks'
+import { REMIND_OFF } from '@/lib/reminders'
 import { findFreeSlot, taskMinutes, taskStart, type Span } from '@/lib/schedule'
 import { getFocus, startFocus } from '@/focus/store'
 import './planner.css'
@@ -230,8 +231,8 @@ export async function autoSchedule(t: Task) {
     toast('Không còn khoảng trống nào trong 7 ngày tới.')
     return
   }
-  await patchItem('task', t.id, { due: dayKey(at), dueTime: hhmm(at), minutes, remind: t.remind ?? 10 })
-  const undo = { label: 'Hoàn tác', onClick: () => patchItem('task', t.id, { due: t.due ?? null, dueTime: t.dueTime ?? null, minutes: t.minutes ?? null, remind: t.remind ?? null }) }
+  await patchItem('task', t.id, { due: dayKey(at), dueTime: hhmm(at), minutes })
+  const undo = { label: 'Hoàn tác', onClick: () => patchItem('task', t.id, { due: t.due ?? null, dueTime: t.dueTime ?? null, minutes: t.minutes ?? null }) }
   const text = `Đã xếp “${t.title}” vào ${dayPhrase(dayKey(at))} ${hhmm(at)} (${fmtMinutes(minutes)}).`
   // Đang ở Lịch thì khối hiện ngay; ở chỗ khác thì cho mở Lịch đúng ngày
   if (location.pathname.startsWith('/calendar')) sonner(text, { action: undo })
@@ -616,8 +617,8 @@ export function SubtaskList({ t, dense }: { t: Task; dense?: boolean }) {
 
 /* ---------- Chi tiết việc ---------- */
 
-const REMIND_OPTS: { v: number | null; label: string }[] = [
-  { v: null, label: 'Không nhắc' },
+const REMIND_OPTS: { v: number; label: string }[] = [
+  { v: REMIND_OFF, label: 'Không nhắc' },
   { v: 0, label: 'Đúng giờ' },
   { v: 10, label: '10 phút trước' },
   { v: 30, label: '30 phút trước' },
@@ -703,7 +704,7 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
                   <WhenPanel
                     due={task.due ?? null}
                     time={task.dueTime ?? null}
-                    onChange={(x) => set({ due: x.due, dueTime: x.time, remind: x.time ? (task.remind ?? 10) : (task.remind ?? null) })}
+                    onChange={(x) => set({ due: x.due, dueTime: x.time })}
                   />
                 </PopoverContent>
               </Popover>
@@ -775,12 +776,12 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
           {task.dueTime && (
             <Field icon={<Clock />} label="Nhắc">
               <select
-                value={task.remind ?? ''}
-                onChange={(e) => set({ remind: e.target.value === '' ? null : Number(e.target.value) })}
+                value={task.remind ?? 0}
+                onChange={(e) => set({ remind: Number(e.target.value) })}
                 className="h-7 rounded-md border bg-background px-2 text-xs"
               >
                 {REMIND_OPTS.map((o) => (
-                  <option key={String(o.v)} value={o.v ?? ''}>
+                  <option key={o.v} value={o.v}>
                     {o.label}
                   </option>
                 ))}
@@ -922,7 +923,7 @@ export async function createTaskFrom(parsed: QuickParse, defaults: Partial<Task>
     priority: parsed.priority ?? defaults.priority ?? 0,
     due: parsed.due ?? defaults.due ?? null,
     dueTime: parsed.dueTime ?? null,
-    remind: parsed.dueTime ? 10 : null,
+    remind: null,
     tags: parsed.tags.length ? parsed.tags : (defaults.tags ?? []),
     listId: list?.id ?? defaults.listId ?? null,
     pageId: defaults.pageId ?? null,

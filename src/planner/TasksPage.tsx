@@ -15,6 +15,7 @@ import {
   Search,
   Star,
   Sun,
+  Flag,
   Trash2,
   X,
 } from 'lucide-react'
@@ -39,12 +40,14 @@ import {
   useItems,
   type Task,
   type TaskList,
-  type TaskStatus,
+  PRIORITY,
+  startOfWeek,
 } from '@/lib/planner'
-import { byDue, byOrder, byOrderInDay, dueGroups, matchTask, orderForDrop, tagCounts, upcomingGroups, type Group } from '@/lib/tasks'
+import { byDue, byOrder, dropPatch, dueGroups, isInbox, listGroups, matchTask, orderForDrop, priorityGroups, STATUS_COLS, tagCounts, todayGroups, todaySummary, upcomingGroups, type Group } from '@/lib/tasks'
 import { deleteTask, focusOnTask, TaskDialog, TaskRow, toggleTask } from './shared'
 import { useSortable, type DropAt } from './dnd'
 import { QuickAdd } from './QuickAdd'
+import { NotifyInvite } from './NotifyInvite'
 
 export { QuickAdd }
 
@@ -95,7 +98,7 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
   const today = todayKey()
   const in7 = dayKey(addDays(Date.now(), 6))
   const sortKey = tag ? `tag:${tag}` : (currentList?.id ?? view ?? 'today')
-  const canManual = !tag && (view === 'inbox' || view === 'all' || !!currentList)
+  const canManual = !tag && (view === 'inbox' || !!currentList)
   const sort: Sort = canManual ? (sorts[sortKey] ?? (view === 'all' ? 'due' : 'manual')) : 'due'
   const setSort = (s: Sort) => {
     const next = { ...sorts, [sortKey]: s }
@@ -103,7 +106,8 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
     writeLocal('fn:tasks-sort', next)
   }
 
-  /* ---------- Nhóm việc cần hiện ---------- */
+  /* ---------- Nhóm việc cần hiện: mỗi khung một cách nhóm riêng, Bảng dùng cùng nhóm làm cột ---------- */
+  const board = layout === 'board'
   const groups = useMemo<Group[]>(() => {
     const all = tasks ?? []
     const open = all.filter((t) => t.status !== 'done')
@@ -115,46 +119,38 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
         { key: 'done', label: 'Đã xong', items: hit.filter((t) => t.status === 'done').sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)).slice(0, 30) },
       ].filter((g) => g.items.length)
     }
-    if (layout === 'board') {
-      const base = tag
-        ? all.filter((t) => t.tags?.some((x) => x.toLowerCase() === tag.toLowerCase()))
-        : currentList
-          ? all.filter((t) => t.listId === currentList.id)
-          : view === 'today'
-            ? all.filter((t) => (t.due && t.due <= today) || (t.status === 'done' && t.doneAt && dayKey(t.doneAt) === today))
-            : view === 'upcoming'
-              ? all.filter((t) => t.due && t.due <= in7)
-              : view === 'important'
-                ? all.filter((t) => t.priority === 3)
-                : view === 'inbox'
-                  ? all.filter((t) => !t.listId)
-                  : all
-      return COLS.map((c) => ({
+    // Bảng trạng thái: hợp với một danh sách (dự án) hoặc một nhãn
+    const statusBoard = (base: Task[]): Group[] =>
+      STATUS_COLS.map((c) => ({
         key: c.id,
         label: c.label,
+        dot: c.dot,
+        set: { status: c.id },
         items: base
           .filter((t) => t.status === c.id && (c.id !== 'done' || isRecentDone(t)))
           .sort(c.id === 'done' ? (a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0) : byOrder)
           .slice(0, 100),
       }))
+    if (tag) {
+      const base = all.filter((t) => t.tags?.some((x) => x.toLowerCase() === tag.toLowerCase()))
+      return board ? statusBoard(base) : dueGroups(base.filter((t) => t.status !== 'done'), today, dayLabel)
     }
-    if (tag) return dueGroups(open.filter((t) => t.tags?.some((x) => x.toLowerCase() === tag.toLowerCase())), today, dayLabel)
-    if (currentList || view === 'inbox' || view === 'all') {
-      const base = currentList ? all.filter((t) => t.listId === currentList.id) : view === 'inbox' ? all.filter((t) => !t.listId) : all
-      const items = base.filter((t) => t.status !== 'done' || (currentList && isRecentDone(t)))
-      if (sort === 'manual') return [{ key: 'manual', label: '', items: items.sort(byOrder) }]
-      return dueGroups(items, today, dayLabel)
+    if (currentList) {
+      const base = all.filter((t) => t.listId === currentList.id)
+      if (board) return statusBoard(base)
+      const items = base.filter((t) => t.status !== 'done' || isRecentDone(t))
+      return sort === 'manual' ? [{ key: 'manual', label: '', items: items.sort(byOrder) }] : dueGroups(items, today, dayLabel)
     }
-    if (view === 'today') {
-      const overdue = open.filter((t) => t.due && t.due < today).sort(byDue)
-      const todays = open.filter((t) => t.due === today).sort(byOrderInDay)
-      const out: Group[] = []
-      if (overdue.length) out.push({ key: 'overdue', label: 'Quá hạn', items: overdue })
-      out.push({ key: today, label: overdue.length ? 'Hôm nay' : '', items: todays, due: today })
-      return out
+    if (view === 'today') return todayGroups(all, today)
+    if (view === 'upcoming')
+      return upcomingGroups(all, today, board ? 7 : 14, dayLabel).map((g) => (g.due ? { ...g, hint: g.due === today ? undefined : shortDate(g.due) } : g))
+    if (view === 'important') return priorityGroups(open)
+    if (view === 'inbox') {
+      const items = all.filter(isInbox)
+      if (board) return priorityGroups(items, true)
+      return [{ key: 'manual', label: '', items: sort === 'manual' ? items.sort(byOrder) : items.sort(byDue) }]
     }
-    if (view === 'upcoming') return upcomingGroups(all, today, 7, dayLabel)
-    if (view === 'important') return dueGroups(open.filter((t) => t.priority === 3), today, dayLabel)
+    if (view === 'all') return listGroups(all, sortedLists)
     // Đã xong: nhóm theo ngày hoàn thành
     const done = all.filter((t) => t.status === 'done').sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
     const m = new Map<string, Task[]>()
@@ -163,7 +159,8 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
       m.set(k, [...(m.get(k) ?? []), t])
     }
     return [...m.entries()].map(([k, items]) => ({ key: k, label: k === 'none' ? 'Trước đây' : dayLabel(k), items }))
-  }, [tasks, view, currentList, layout, today, in7, tag, query, sort])
+  }, [tasks, view, currentList, board, today, tag, query, sort, sortedLists])
+  const summary = useMemo(() => (view === 'today' && !tag && !query ? todaySummary(tasks ?? [], today) : null), [tasks, view, today, tag, query])
 
   const doneToday = useMemo(
     () => (view === 'today' && !query ? (tasks ?? []).filter((t) => t.status === 'done' && t.doneAt && dayKey(t.doneAt) === today).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)) : []),
@@ -176,8 +173,8 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
     return {
       today: open.filter((t) => t.due && t.due <= today).length,
       upcoming: open.filter((t) => t.due && t.due > today && t.due <= in7).length,
-      important: open.filter((t) => t.priority === 3).length,
-      inbox: open.filter((t) => !t.listId).length,
+      important: open.filter((t) => (t.priority ?? 0) > 0).length,
+      inbox: open.filter(isInbox).length,
       all: open.length,
       done: 0,
       list: (id: string) => open.filter((t) => t.listId === id).length,
@@ -190,25 +187,19 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
       const t = tasks?.find((x) => x.id === id)
       const g = groups.find((x) => x.key === at.group)
       if (!t || !g) return
-      if (layout === 'board') {
-        const status = at.group as TaskStatus
-        const order = orderForDrop(g.items, id, at.beforeId)
-        if (status === t.status && order === null) return
-        await patchItem('task', id, { status, ...(order !== null ? { order } : {}), doneAt: status === 'done' ? (t.doneAt ?? Date.now()) : null })
-        return
-      }
       const order = orderForDrop(g.items, id, at.beforeId)
-      const due = g.due
-      const changeDue = due !== undefined && due !== (t.due ?? null)
-      if (!changeDue && order === null) return
-      await patchItem('task', id, { ...(order !== null ? { order } : {}), ...(changeDue ? { due, ...(due ? {} : { dueTime: null }) } : {}) })
-      if (changeDue)
+      const patch = dropPatch(t, g)
+      if (!patch && order === null) return
+      await patchItem('task', id, { ...(order !== null ? { order } : {}), ...patch })
+      if (patch && 'due' in patch) {
+        const due = patch.due
         toast(due ? `Dời “${t.title}” sang ${dayPhrase(due)}.` : `Bỏ hạn “${t.title}”.`, {
           label: 'Hoàn tác',
           run: () => patchItem('task', id, { due: t.due ?? null, dueTime: t.dueTime ?? null, order: t.order }),
         })
+      }
     },
-    [tasks, groups, layout],
+    [tasks, groups],
   )
   const { dragId, over, onPointerDown } = useSortable(onDrop)
   const drag = useMemo(() => ({ onPointerDown }), [onPointerDown])
@@ -459,13 +450,18 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
 
             {view !== 'done' && !query && <QuickAdd defaults={defaults} lists={sortedLists} inputId={QUICK_ID} />}
 
-            {tasks === undefined ? null : layout === 'board' ? (
-              <Board groups={groups} render={row} over={over} />
+            {summary && (summary.open > 0 || summary.done > 0) && <TodaySummary s={summary} onReschedule={rescheduleOverdue} />}
+            {(view === 'today' || view === 'upcoming') && !query && <NotifyInvite tasks={tasks ?? []} />}
+
+            {tasks === undefined ? null : layout === 'board' && !query ? (
+              <Board groups={groups} render={row} over={over} draggable={draggable} />
             ) : total || doneToday.length ? (
               <div className="space-y-5">
                 {groups.map((g) => {
                   const isOver = over?.group === g.key
-                  const canDrop = draggable && (g.due !== undefined || g.key === 'manual' || g.items.length > 0)
+                  const canDrop = draggable && (g.due !== undefined || !!g.set || g.key === 'manual' || g.items.length > 0)
+                  // Tất cả: danh sách trống chỉ hiện khi đang kéo (để thả vào)
+                  if (!g.items.length && view === 'all' && !dragId) return null
                   return (
                     <section
                       key={g.key}
@@ -480,10 +476,11 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
                             g.key === today && 'text-ink',
                           )}
                         >
+                          {g.dot && <Dot c={g.dot} />}
                           {g.label}
-                          {g.due && g.due !== today && !/\d/.test(g.label) && <span className="font-normal normal-case">{shortDate(g.due)}</span>}
+                          {g.hint && !/\d/.test(g.label) && <span className="font-normal normal-case">{g.hint}</span>}
                           <span className="font-normal">{g.items.length || ''}</span>
-                          {g.key === 'overdue' && view === 'today' && (
+                          {g.key === 'overdue' && (view === 'today' || view === 'upcoming') && (
                             <button onClick={rescheduleOverdue} className="ml-auto rounded-md px-2 py-0.5 font-medium tracking-normal text-ink normal-case hover:bg-ink-soft">
                               Dời sang hôm nay
                             </button>
@@ -495,13 +492,12 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
                           <div key={t.id}>
                             {isOver && over?.beforeId === t.id && dragId !== t.id && <DropLine />}
                             {row(t, g)}
+                            {view === 'inbox' && !query && <Triage t={t} lists={sortedLists} />}
                           </div>
                         ))}
                         {isOver && over?.beforeId === null && <DropLine />}
-                        {!g.items.length && g.due !== undefined && (
-                          <p className={cn('mx-3 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground/80', view === 'today' && 'border-transparent py-4 text-center text-sm')}>
-                            {view === 'today' ? 'Không còn việc nào cho hôm nay.' : 'Kéo việc vào đây để dời sang ngày này'}
-                          </p>
+                        {!g.items.length && (g.due !== undefined || g.set) && (
+                          <p className="mx-3 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground/80">{emptyHint(g)}</p>
                         )}
                       </div>
                     </section>
@@ -671,45 +667,140 @@ function ListRailItem({ l, active, count }: { l: TaskList; active: boolean; coun
 
 /* ---------- Bảng: kéo thẻ giữa các cột (chuột + cảm ứng) ---------- */
 
-const COLS: { id: TaskStatus; label: string; tone: string }[] = [
-  { id: 'todo', label: 'Cần làm', tone: 'bg-muted-foreground/50' },
-  { id: 'doing', label: 'Đang làm', tone: 'bg-emerald-500' },
-  { id: 'done', label: 'Xong', tone: 'bg-ink' },
-]
+/** Chấm màu: lớp Tailwind (bg-…) hoặc mã màu danh sách */
+const Dot = ({ c }: { c: string }) => (c.startsWith('bg-') ? <span className={cn('size-2 shrink-0 rounded-full', c)} /> : <span className="size-2 shrink-0 rounded-full" style={{ background: c }} />)
 
-function Board({ groups, render, over }: { groups: Group[]; render: (t: Task, g: Group) => React.ReactNode; over: DropAt | null }) {
+function emptyHint(g: Group) {
+  if (g.key === 'timed') return 'Chưa có việc nào có giờ. Gõ “3h chiều” khi thêm việc, hoặc kéo việc vào Lịch.'
+  if (g.key === 'anytime') return 'Kéo việc vào đây để làm hôm nay.'
+  if (g.set?.priority !== undefined) return 'Kéo việc vào đây để đặt mức ưu tiên này.'
+  if (g.set && 'listId' in g.set) return 'Kéo việc vào đây để chuyển sang danh sách này.'
+  return 'Kéo việc vào đây để dời sang ngày này.'
+}
+
+/* ---------- Bảng: cột = nhóm của khung đang xem (ngày, ưu tiên, danh sách, trạng thái) ---------- */
+
+function Board({ groups, render, over, draggable }: { groups: Group[]; render: (t: Task, g: Group) => React.ReactNode; over: DropAt | null; draggable: boolean }) {
+  const many = groups.length > 4
   return (
     // Theo bề rộng thật của bảng (thanh bên + cột danh sách có thể chiếm chỗ), không theo bề rộng cửa sổ
     <div className="@container">
-    <div className="grid gap-3 @2xl:grid-cols-3">
-      {groups.map((g) => {
-        const c = COLS.find((x) => x.id === g.key)!
-        const isOver = over?.group === g.key
-        return (
-          <section
-            key={g.key}
-            data-drop-group={g.key}
-            className={cn('flex min-h-40 flex-col rounded-2xl border bg-muted/35 p-2 transition-colors', isOver && 'border-ink/50 bg-ink-soft')}
-          >
-            <h3 className="flex items-center gap-2 px-2 pt-1 pb-2 text-sm font-medium">
-              <span className={cn('size-2 rounded-full', c.tone)} />
-              {c.label}
-              <span className="text-xs font-normal text-muted-foreground">{g.items.length}</span>
-            </h3>
-            <div className="space-y-1.5">
-              {g.items.map((t) => (
-                <div key={t.id}>
-                  {isOver && over?.beforeId === t.id && <DropLine />}
-                  <div className="rounded-xl border bg-card shadow-card transition-shadow hover:shadow-pop">{render(t, g)}</div>
-                </div>
-              ))}
-              {isOver && over?.beforeId === null && <DropLine />}
-              {!g.items.length && <p className="px-2 py-6 text-center text-xs text-muted-foreground">Kéo thẻ vào đây</p>}
-            </div>
-          </section>
-        )
-      })}
+      <div
+        className={cn(
+          many ? 'thin-scroll -mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-3 sm:-mx-8 sm:px-8' : 'grid gap-3',
+          !many && (groups.length === 4 ? '@2xl:grid-cols-2 @5xl:grid-cols-4' : groups.length === 3 ? '@2xl:grid-cols-3' : '@2xl:grid-cols-2'),
+        )}
+      >
+        {groups.map((g) => {
+          const isOver = over?.group === g.key
+          return (
+            <section
+              key={g.key}
+              data-drop-group={draggable ? g.key : undefined}
+              className={cn('flex min-h-40 flex-col rounded-2xl border bg-muted/35 p-2 transition-colors', many && 'w-72 shrink-0 snap-start', isOver && 'border-ink/50 bg-ink-soft')}
+            >
+              <h3 className={cn('flex items-center gap-2 px-2 pt-1 pb-2 text-sm font-medium', g.key === 'overdue' && 'text-red-600 dark:text-red-400')}>
+                {g.dot && <Dot c={g.dot} />}
+                <span className="truncate">{g.label}</span>
+                {g.hint && !/\d/.test(g.label) && <span className="text-xs font-normal text-muted-foreground">{g.hint}</span>}
+                <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">{g.items.length}</span>
+              </h3>
+              <div className="space-y-1.5">
+                {g.items.map((t) => (
+                  <div key={t.id}>
+                    {isOver && over?.beforeId === t.id && <DropLine />}
+                    <div className="rounded-xl border bg-card shadow-card transition-shadow hover:shadow-pop">{render(t, g)}</div>
+                  </div>
+                ))}
+                {isOver && over?.beforeId === null && <DropLine />}
+                {!g.items.length && <p className="px-2 py-6 text-center text-xs text-muted-foreground">{draggable ? 'Kéo thẻ vào đây' : 'Trống'}</p>}
+              </div>
+            </section>
+          )
+        })}
+      </div>
     </div>
+  )
+}
+
+/* ---------- Tóm tắt Hôm nay ---------- */
+
+function TodaySummary({ s, onReschedule }: { s: ReturnType<typeof todaySummary>; onReschedule: () => void }) {
+  const mins = s.sessions * 25
+  const stat = (n: React.ReactNode, label: string, tone?: string) => (
+    <div className="min-w-0">
+      <div className={cn('font-heading text-xl font-semibold tabular-nums', tone)}>{n}</div>
+      <div className="truncate text-[11.5px] text-muted-foreground">{label}</div>
+    </div>
+  )
+  return (
+    <div className="planner-in mt-4 flex flex-wrap items-center gap-x-8 gap-y-3 rounded-2xl border bg-card px-5 py-3.5 shadow-card">
+      {stat(s.open, 'việc cần làm')}
+      {stat(s.timed, 'có giờ')}
+      {stat(
+        <>
+          {s.sessions}
+          <span className="ml-1 text-sm font-normal text-muted-foreground">phiên</span>
+        </>,
+        `ước tính ~${mins >= 60 ? `${Math.floor(mins / 60)} giờ${mins % 60 ? ` ${mins % 60}′` : ''}` : `${mins} phút`} tập trung`,
+      )}
+      {stat(s.done, 'đã xong hôm nay', s.done ? 'text-ink' : undefined)}
+      {s.overdue > 0 && (
+        <Button variant="outline" size="sm" onClick={onReschedule} className="ml-auto border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400">
+          Dời {s.overdue} việc quá hạn sang hôm nay
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/* ---------- Hộp thư: xử lý nhanh bằng một chạm ---------- */
+
+function Triage({ t, lists }: { t: Task; lists: TaskList[] }) {
+  const next = addDays(startOfWeek(Date.now()), 7)
+  const btn = 'inline-flex h-7 shrink-0 items-center gap-1 rounded-full border bg-background px-2.5 text-xs text-muted-foreground transition-colors hover:border-ink/40 hover:bg-ink-soft hover:text-ink'
+  const set = (patch: Partial<Task>, msg: string) => {
+    void patchItem('task', t.id, patch)
+    toast(`“${t.title}” → ${msg}`, { label: 'Hoàn tác', run: () => patchItem('task', t.id, { due: t.due ?? null, listId: t.listId ?? null, priority: t.priority }) })
+  }
+  return (
+    <div className="thin-scroll -mt-0.5 mb-1.5 flex gap-1.5 overflow-x-auto pr-3 pl-11">
+      <button className={btn} onClick={() => set({ due: todayKey() }, 'hôm nay')}>
+        <Sun className="size-3" /> Hôm nay
+      </button>
+      <button className={btn} onClick={() => set({ due: dayKey(addDays(Date.now(), 1)) }, 'ngày mai')}>
+        Ngày mai
+      </button>
+      <button className={btn} onClick={() => set({ due: dayKey(next) }, 'tuần sau')}>
+        Tuần sau
+      </button>
+      {lists.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button className={btn}>
+              <ListIcon className="size-3" /> Danh sách…
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-48">
+            {lists.map((l) => (
+              <DropdownMenuItem key={l.id} onSelect={() => set({ listId: l.id }, l.name)}>
+                <span className="size-2 rounded-full" style={{ background: l.color }} /> {l.name}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {([3, 2, 1] as const).map((p) => (
+        <button
+          key={p}
+          className={cn(btn, 'px-2', t.priority === p && 'border-ink/50 bg-ink-soft text-ink')}
+          onClick={() => void patchItem('task', t.id, { priority: t.priority === p ? 0 : p })}
+          title={`Ưu tiên ${PRIORITY[p].label.toLowerCase()}`}
+          aria-label={`Ưu tiên ${PRIORITY[p].label.toLowerCase()}`}
+        >
+          <Flag className={cn('size-3', PRIORITY[p].cls)} />
+        </button>
+      ))}
     </div>
   )
 }

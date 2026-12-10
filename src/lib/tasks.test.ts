@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Task } from './planner'
-import { completeTask, dueGroups, matchTask, nextDue, orderBetween, orderForDrop, repeatLabel, stepRepeat, subtaskProgress, tagCounts, upcomingGroups } from './tasks'
+import { completeTask, dropPatch, dueGroups, isInbox, listGroups, matchTask, nextDue, orderBetween, orderForDrop, priorityGroups, repeatLabel, stepRepeat, subtaskProgress, tagCounts, todayGroups, todaySummary, upcomingGroups } from './tasks'
 
 // Thứ Tư 9/12/2026
 const NOW = new Date(2026, 11, 9, 10, 0)
@@ -129,5 +129,60 @@ describe('matchTask & việc con', () => {
   it('tiến độ việc con', () => {
     expect(subtaskProgress(task({ subtasks: [{ id: '1', title: '', done: true }, { id: '2', title: '', done: false }] }))).toEqual({ done: 1, total: 2 })
     expect(subtaskProgress(task({}))).toEqual({ done: 0, total: 0 })
+  })
+})
+
+describe('nhóm theo khung xem', () => {
+  const T = (p: Partial<Task>): Task => ({ id: Math.random().toString(36).slice(2), title: 'x', status: 'todo', priority: 0, due: null, dueTime: null, remind: null, tags: [], listId: null, pageId: null, order: 0, createdAt: 0, ...p })
+  const today = '2026-12-09'
+
+  it('Hôm nay: quá hạn, theo giờ (xếp theo giờ), không giờ', () => {
+    const g = todayGroups([T({ id: 'a', due: '2026-12-08' }), T({ id: 'b', due: today, dueTime: '15:00' }), T({ id: 'c', due: today, dueTime: '08:00' }), T({ id: 'd', due: today }), T({ id: 'e', due: '2026-12-10' })], today)
+    expect(g.map((x) => [x.key, x.items.map((t) => t.id)])).toEqual([
+      ['overdue', ['a']],
+      ['timed', ['c', 'b']],
+      ['anytime', ['d']],
+    ])
+    expect(g[2].set).toEqual({ dueTime: null })
+  })
+
+  it('tóm tắt Hôm nay đếm việc, có giờ, phiên ước tính', () => {
+    const s = todaySummary([T({ due: today, estimate: 3 }), T({ due: today, dueTime: '9:00', minutes: 50 }), T({ due: '2026-12-01' }), T({ due: today, status: 'done', doneAt: NOW.getTime() })], today)
+    expect(s).toEqual({ open: 3, overdue: 1, timed: 1, sessions: 3 + 2 + 1, done: 1 })
+  })
+
+  it('Quan trọng: nhóm theo ưu tiên, thả vào thì đổi ưu tiên', () => {
+    const tasks = [T({ id: 'h', priority: 3 }), T({ id: 'm', priority: 2 }), T({ id: 'n', priority: 0 })]
+    expect(priorityGroups(tasks).map((g) => [g.key, g.items.map((t) => t.id)])).toEqual([
+      ['p3', ['h']],
+      ['p2', ['m']],
+      ['p1', []],
+    ])
+    expect(priorityGroups(tasks, true)).toHaveLength(4)
+    expect(dropPatch(tasks[2], priorityGroups(tasks)[0])).toEqual({ priority: 3 })
+  })
+
+  it('Hộp thư: chưa có ngày và chưa vào danh sách', () => {
+    expect(isInbox(T({}))).toBe(true)
+    expect(isInbox(T({ due: today }))).toBe(false)
+    expect(isInbox(T({ listId: 'l' }))).toBe(false)
+    expect(isInbox(T({ status: 'done' }))).toBe(false)
+  })
+
+  it('Tất cả: nhóm theo danh sách, danh sách đã xoá về nhóm không danh sách', () => {
+    const g = listGroups([T({ id: 'a' }), T({ id: 'b', listId: 'L1' }), T({ id: 'c', listId: 'gone' })], [{ id: 'L1', name: 'Toán', color: '#000' }])
+    expect(g.map((x) => [x.label, x.items.map((t) => t.id)])).toEqual([
+      ['Không danh sách', ['a', 'c']],
+      ['Toán', ['b']],
+    ])
+    expect(dropPatch(T({ listId: null }), g[1])).toEqual({ listId: 'L1' })
+  })
+
+  it('dropPatch: đổi ngày, trạng thái, không đổi thì null', () => {
+    const t = T({ due: today, dueTime: '9:00' })
+    expect(dropPatch(t, { key: 'x', label: '', items: [], due: today })).toBeNull()
+    expect(dropPatch(t, { key: 'x', label: '', items: [], due: null })).toEqual({ due: null, dueTime: null })
+    expect(dropPatch(t, { key: 'x', label: '', items: [], due: today, set: { dueTime: null } })).toEqual({ dueTime: null })
+    expect(dropPatch(t, { key: 'x', label: '', items: [], set: { status: 'done' } })).toEqual({ status: 'done', doneAt: NOW.getTime() })
   })
 })
