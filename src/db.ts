@@ -116,6 +116,30 @@ export interface PageContent extends SyncFields {
   id: string
   doc?: JSONContent
   notebook?: NotebookData
+  /** 1 = `doc` là bản dựng lại từ Y.Doc của trang; 0/không có = JSON ghi trực tiếp, Y.Doc chưa có (xem docs/yjs.md) */
+  yjs?: 0 | 1
+}
+
+/** Trạng thái Y.Doc đã gộp của một trang văn bản */
+export interface YDocRec {
+  id: string
+  state: Uint8Array
+  /** hash của bản chuyển từ JSON (seed) mà máy này dùng */
+  seedHash?: string
+  /** 1 = JSON dùng để chuyển chưa từng được đẩy lên máy chủ */
+  seedDirty?: 0 | 1
+}
+/** Một update Yjs của trang (cục bộ chờ đẩy, hoặc đã có trên máy chủ) */
+export interface YUpdateRec {
+  seq?: number
+  pageId: string
+  /** null khi đã gộp vào YDocRec.state */
+  data: Uint8Array | null
+  /** 1 = chưa đẩy lên máy chủ */
+  pending: 0 | 1
+  /** id hàng trên máy chủ (page_updates.id) */
+  rid?: string
+  kind?: 'seed' | 'update' | 'snapshot' | 'json'
 }
 
 export interface FileRec extends SyncFields {
@@ -137,14 +161,24 @@ export function nextRev(prev = 0) {
 }
 
 const REMOTE = '__mucRemote'
-type Tx = Transaction & { [REMOTE]?: boolean; parent?: Tx }
-const isRemote = (tx?: Transaction) => {
+const YMAT = '__mucY'
+type Tx = Transaction & { [REMOTE]?: boolean; [YMAT]?: boolean; parent?: Tx }
+const txFlag = (tx: Transaction | undefined, flag: typeof REMOTE | typeof YMAT) => {
   let t = tx as Tx | undefined
   while (t) {
-    if (t[REMOTE]) return true
+    if (t[flag]) return true
     t = t.parent
   }
   return false
+}
+const isRemote = (tx?: Transaction) => txFlag(tx, REMOTE)
+
+/* Ai đó ghi thẳng `doc` JSON (không qua Y.Doc) → tầng Yjs đưa thay đổi vào Y.Doc */
+type DocWriteListener = (pageId: string, store: MucDB) => void
+const docWriteListeners = new Set<DocWriteListener>()
+export function onLocalDocWrite(l: DocWriteListener) {
+  docWriteListeners.add(l)
+  return () => void docWriteListeners.delete(l)
 }
 
 /** Ảnh chụp nội dung một trang tại một thời điểm — chỉ lưu trên máy này, không đồng bộ */
@@ -184,6 +218,8 @@ export class MucDB extends Dexie {
   versions!: Table<PageVersion, number>
   ocr!: Table<OcrRec, string>
   items!: Table<ItemRec, string>
+  ydocs!: Table<YDocRec, string>
+  yupdates!: Table<YUpdateRec, number>
   constructor(name: string) {
     super(name)
     this.version(1).stores({ pages: 'id, parentId, updatedAt', contents: 'id', files: 'id' })
@@ -202,6 +238,8 @@ export class MucDB extends Dexie {
     this.version(6).stores({ packs: 'id, kind', dict: 'id, w, pack' })
     // Bỏ Thư viện (12/2026): xoá gói và từ điển đã cài — chỉ là bản sao tải về, không phải ghi chú của người dùng
     this.version(7).stores({ packs: null, dict: null })
+    // Yjs cho nội dung trang văn bản (docs/yjs.md)
+    this.version(8).stores({ ydocs: 'id', yupdates: '++seq, pageId, pending, rid, [pending+pageId]' })
 
     // Mọi lần ghi từ ứng dụng → đánh dấu chờ đồng bộ. Ghi từ máy chủ thì không.
     for (const table of [this.pages, this.contents, this.files, this.items] as Table<SyncFields>[]) {
@@ -217,6 +255,27 @@ export class MucDB extends Dexie {
         return { dirty: 1, rev: nextRev(obj.rev) }
       })
     }
+
+    // Nội dung trang văn bản: ghi từ Y.Doc → yjs = 1; ghi thẳng JSON → yjs = 0 và báo tầng Yjs sau khi giao dịch xong
+    const notifyDocWrite = (key: string, tx: Transaction) =>
+      tx.on('complete', () => docWriteListeners.forEach((l) => l(key, this)))
+    this.contents.hook('creating', (key, obj, tx) => {
+      if (isRemote(tx) || !obj.doc) return
+      if (txFlag(tx, YMAT)) obj.yjs = 1
+      else {
+        obj.yjs = 0
+        notifyDocWrite(key as string, tx)
+      }
+    })
+    this.contents.hook('updating', (mods, key, _obj, tx) => {
+      if (isRemote(tx)) return undefined
+      if (txFlag(tx, YMAT)) return { yjs: 1 }
+      // Dexie 4 có thể đưa thay đổi theo đường dẫn ('doc.content'…)
+      const touchesDoc = Object.keys(mods).some((k) => (k === 'doc' && (mods as Partial<PageContent>).doc) || k.startsWith('doc.'))
+      if (!touchesDoc) return undefined
+      notifyDocWrite(key as string, tx)
+      return { yjs: 0 }
+    })
   }
 }
 
@@ -247,8 +306,16 @@ export function openStandalone(name: string) {
 
 /** Ghi dữ liệu đến từ máy chủ: không bị đánh dấu "chờ đồng bộ" */
 export function remoteTx<T>(fn: () => Promise<T>, store: MucDB = db): Promise<T> {
-  return store.transaction('rw', [store.pages, store.contents, store.files, store.items], async (tx) => {
+  return store.transaction('rw', [store.pages, store.contents, store.files, store.items, store.ydocs, store.yupdates], async (tx) => {
     ;(tx as Tx)[REMOTE] = true
+    return fn()
+  })
+}
+
+/** Ghi `doc` JSON dựng lại từ Y.Doc: vẫn chờ đồng bộ (để trang công khai/bản cũ đọc được) nhưng không quay lại tầng Yjs */
+export function yTx<T>(fn: () => Promise<T>, store: MucDB = db): Promise<T> {
+  return store.transaction('rw', [store.contents, store.ydocs, store.yupdates], async (tx) => {
+    ;(tx as Tx)[YMAT] = true
     return fn()
   })
 }
@@ -351,7 +418,7 @@ export async function deleteForever(id: string) {
   await db.contents.each((c) => {
     if (c.notebook && !doomed.has(c.id)) for (const f of notebookFileIds(c.notebook)) inUse.add(f)
   })
-  await db.transaction('rw', db.pages, db.contents, db.files, async () => {
+  await db.transaction('rw', [db.pages, db.contents, db.files, db.ydocs, db.yupdates], async () => {
     for (let i = 0; i < ids.length; i++) {
       const fileIds = notebookFileIds(contents[i]?.notebook).filter((f) => !inUse.has(f))
       await db.pages.update(ids[i], {
@@ -364,6 +431,8 @@ export async function deleteForever(id: string) {
       if (fileIds.length) await db.files.bulkDelete(fileIds)
     }
     await db.contents.bulkDelete(ids)
+    await db.ydocs.bulkDelete(ids)
+    await db.yupdates.where('pageId').anyOf(ids).delete()
   })
   await db.versions.where('pageId').anyOf(ids).delete()
   await db.ocr.where('pageId').anyOf(ids).delete()
@@ -439,8 +508,8 @@ const blobToDataUrl = (b: Blob) =>
     r.readAsDataURL(b)
   })
 
-const strip = <T extends SyncFields>(o: T) => {
-  const { dirty: _d, rev: _r, ...rest } = o
+const strip = <T extends SyncFields & { yjs?: 0 | 1 }>(o: T) => {
+  const { dirty: _d, rev: _r, yjs: _y, ...rest } = o
   return rest
 }
 

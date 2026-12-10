@@ -113,6 +113,27 @@ async function until(fn: () => Promise<boolean>, ms = 8000) {
   return false
 }
 
+const parasOf = (...texts: string[]) => ({ type: 'doc', content: texts.map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })) })
+const parasIn = (c?: { doc?: unknown }) =>
+  (((c?.doc as { content?: { content?: { text?: string }[] }[] })?.content ?? []).filter((p) => p.content !== undefined || true) as { type?: string; content?: { text?: string }[] }[])
+    .filter((p) => p.type === 'paragraph')
+    .map((p) => (p.content ?? []).map((t) => t.text).join(''))
+const cardDoc = (text: string) => ({
+  type: 'doc',
+  content: [
+    { type: 'paragraph', content: [{ type: 'text', text }] },
+    {
+      type: 'details',
+      attrs: { open: false, card: { id: 'card-it', due: 0, ivl: 0, ease: 2.5, reps: 0, lapses: 0 } },
+      content: [
+        { type: 'detailsSummary', content: [{ type: 'text', text: 'H2O?' }] },
+        { type: 'detailsContent', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Nước' }] }] },
+      ],
+    },
+  ],
+})
+const cardIn = (c?: { doc?: { content?: { type?: string; attrs?: Record<string, unknown> }[] } }) =>
+  c?.doc?.content?.find((n) => n.type === 'details')?.attrs?.card as Record<string, unknown> | undefined
 const docOf = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
 const textOf = (c?: Pick<dbm.PageContent, 'doc'>) => c?.doc?.content?.[0]?.content?.[0]?.text
 
@@ -214,28 +235,117 @@ describe.skipIf(!up)('đồng bộ với Supabase cục bộ', () => {
     expect(data?.doc).toEqual(docOf('mới'))
   })
 
-  it('cùng sửa khi ngoại tuyến: bản sửa sau thắng ở cả hai máy, bản thua vào lịch sử', async () => {
+  it('cùng sửa khi ngoại tuyến (Yjs): cả hai đoạn chữ đều còn ở cả hai máy và trên máy chủ', async () => {
     const a1 = await Device.of(alice)
     const a2 = await Device.of(alice)
     await use(a1)
-    const id = await dbm.createPage('doc', null, { title: 'Xung đột', doc: docOf('gốc') })
+    const id = await dbm.createPage('doc', null, { title: 'Gộp', doc: parasOf('mở đầu', 'kết') })
     await sync(a1)
     await sync(a2)
 
     await use(a1)
-    await dbm.db.contents.update(id, { doc: docOf('máy 1 sửa trước') })
+    await dbm.db.contents.update(id, { doc: parasOf('mở đầu', 'máy 1 viết khi ngoại tuyến', 'kết') })
     await leave()
-    await new Promise((r) => setTimeout(r, 20))
     await use(a2)
-    await dbm.db.contents.update(id, { doc: docOf('máy 2 sửa sau') })
+    await dbm.db.contents.update(id, { doc: parasOf('mở đầu', 'kết', 'máy 2 viết khi ngoại tuyến') })
+    await sync(a2)
+    await sync(a1)
     await sync(a2)
 
+    const want = ['mở đầu', 'máy 1 viết khi ngoại tuyến', 'kết', 'máy 2 viết khi ngoại tuyến']
+    expect(parasIn(await dbm.db.contents.get(id))).toEqual(want)
+    await use(a1)
+    expect(parasIn(await dbm.db.contents.get(id))).toEqual(want)
+    const { data } = await alice.client.from('page_contents').select('doc, rev, y_rev').eq('id', id).single()
+    expect(parasIn(data!)).toEqual(want)
+    expect(Number(data!.y_rev)).toBe(Number(data!.rev))
+  })
+
+  it('chuyển JSON cũ sang Yjs đúng một lần dù hai máy cùng chuyển', async () => {
+    // Trang do bản app cũ tạo: chỉ có JSON
+    const id = `lg${run}${Date.now().toString(36)}`
+    const now = Date.now()
+    await alice.client.from('pages').upsert({ id, kind: 'doc', title: 'Cũ', created_at: now, updated_at: now, rev: now }, { onConflict: 'id' })
+    await alice.client.from('page_contents').upsert({ id, doc: parasOf('một', 'hai'), rev: now }, { onConflict: 'id' })
+
+    const a1 = await Device.of(alice)
+    const a2 = await Device.of(alice)
     await sync(a1)
-    expect(textOf(await dbm.db.contents.get(id))).toBe('máy 2 sửa sau')
-    const versions = await dbm.db.versions.where('pageId').equals(id).toArray()
-    expect(versions.map((v) => textOf(v))).toContain('máy 1 sửa trước')
     await sync(a2)
-    expect(textOf(await dbm.db.contents.get(id))).toBe('máy 2 sửa sau')
+    await sync(a1)
+    const { data: rows } = await alice.client.from('page_updates').select('id, kind').eq('page_id', id)
+    expect(rows!.filter((r) => r.kind === 'seed')).toHaveLength(1)
+    for (const dev of [a1, a2]) {
+      await use(dev)
+      expect(parasIn(await dbm.db.contents.get(id))).toEqual(['một', 'hai'])
+    }
+    // Sửa tiếp ở cả hai máy vẫn không nhân đôi chữ gốc
+    await use(a1)
+    await dbm.db.contents.update(id, { doc: parasOf('một', 'hai', 'ba') })
+    await sync(a1)
+    await sync(a2)
+    expect(parasIn(await dbm.db.contents.get(id))).toEqual(['một', 'hai', 'ba'])
+  })
+
+  it('trang công khai /s/:id vẫn đọc được JSON đã gộp (không cần đăng nhập)', async () => {
+    const a1 = await Device.of(alice)
+    const a2 = await Device.of(alice)
+    await use(a1)
+    const id = await dbm.createPage('doc', null, { title: 'Công khai', doc: parasOf('A') })
+    await dbm.db.pages.update(id, { isPublic: 1 })
+    await sync(a1)
+    await sync(a2)
+    await use(a2)
+    await dbm.db.contents.update(id, { doc: parasOf('A', 'B') })
+    await sync(a2)
+
+    const anon = newClient()
+    const { data, error } = await anon.from('page_contents').select('doc').eq('id', id).single()
+    expect(error).toBeNull()
+    expect(parasIn(data!)).toEqual(['A', 'B'])
+    // Nhật ký Yjs không lộ ra ngoài
+    const { data: upd } = await anon.from('page_updates').select('id').eq('page_id', id)
+    expect(upd ?? []).toEqual([])
+  })
+
+  it('chấm thẻ ở máy A trong khi máy B sửa chữ: không mất bên nào', async () => {
+    const { queueSched, flush } = await import('@/review/store')
+    const a1 = await Device.of(alice)
+    const a2 = await Device.of(alice)
+    await use(a1)
+    const id = await dbm.createPage('doc', null, { doc: cardDoc('Hoá học') })
+    await sync(a1)
+    await sync(a2)
+
+    await use(a1)
+    queueSched({ pageId: id, cardId: 'card-it', ord: '' }, { due: 777, ivl: 2, ease: 2.5, reps: 1, lapses: 0 } as never)
+    await flush()
+    await leave()
+    await use(a2)
+    const d = cardDoc('Hoá học — máy B ghi thêm')
+    await dbm.db.contents.update(id, { doc: d })
+    await sync(a2)
+    await sync(a1)
+    await sync(a2)
+    for (const dev of [a2, a1]) {
+      await use(dev)
+      const c = await dbm.db.contents.get(id)
+      expect(parasIn(c)[0]).toBe('Hoá học — máy B ghi thêm')
+      expect(cardIn(c)).toMatchObject({ id: 'card-it', due: 777, reps: 1 })
+    }
+  })
+
+  it('RLS page_updates: người khác không đọc, không thêm được vào trang của mình', async () => {
+    const a1 = await Device.of(alice)
+    await use(a1)
+    const id = await dbm.createPage('doc', null, { doc: parasOf('riêng') })
+    await sync(a1)
+    const { data: mine } = await alice.client.from('page_updates').select('id').eq('page_id', id)
+    expect(mine!.length).toBeGreaterThan(0)
+    const { data: seen } = await bob.client.from('page_updates').select('id').eq('page_id', id)
+    expect(seen ?? []).toEqual([])
+    const { error } = await bob.client.from('page_updates').insert({ id: `${id}:seed`, page_id: id, kind: 'seed', data: 'AAA=', hash: 'x' })
+    expect(error).not.toBeNull()
   })
 
   it('đồng hồ máy chậm: bản sửa sau khi nhận bản từ máy nhanh vẫn được máy chủ nhận', async () => {

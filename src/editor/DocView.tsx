@@ -1,9 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
+import Collaboration, { isChangeOrigin } from '@tiptap/extension-collaboration'
+import type * as Y from 'yjs'
 import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Languages, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
 import { createPage, db, type PageMeta } from '@/db'
-import { onRemoteContent } from '@/sync/engine'
+import { firstSync, onRemoteContent } from '@/sync/engine'
+import { Y_FIELD, acquire, ensureY, onYReset, release, yjsEnabled, type LiveDoc } from '@/sync/ydoc'
 import { onContentReplaced, saveWithHistory } from '@/lib/versions'
 import { notifyCardsChanged } from '@/lib/flashcards'
 import { pageTitle, pickFile, toast, usePages } from '@/lib/app'
@@ -30,17 +33,48 @@ import { EmojiPicker } from '@/components/EmojiPicker'
 import { translateRangeBelow } from './translateInsert'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
-export function DocView({ meta }: { meta: PageMeta }) {
-  const [content, setContent] = useState<JSONContent | null>(null)
+const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] }
+
+/** Nội dung để mở trình soạn: Y.Doc (gộp chỉnh sửa giữa các thiết bị) hoặc JSON (khi tắt Yjs) */
+function useDocSource(pageId: string) {
+  const [src, setSrc] = useState<{ content: JSONContent; live: LiveDoc | null } | null>(null)
+  const [resetKey, setResetKey] = useState(0)
+
+  useEffect(() => onYReset((id) => id === pageId && setResetKey((k) => k + 1)), [pageId])
 
   useEffect(() => {
     let alive = true
-    setContent(null)
-    db.contents.get(meta.id).then((c) => alive && setContent(c?.doc ?? { type: 'doc', content: [{ type: 'paragraph' }] }))
+    let held: LiveDoc | null = null
+    setSrc(null)
+    ;(async () => {
+      if (yjsEnabled()) {
+        try {
+          // Trang chưa chuyển sang Yjs: chờ lượt đồng bộ đầu (tối đa 4 giây) để chuyển từ đúng bản mới nhất
+          if (navigator.onLine) await Promise.race([firstSync, new Promise((r) => setTimeout(r, 4000))])
+          if (alive && (await ensureY(pageId))) {
+            const l = await acquire(pageId)
+            if (!alive) return void release(l)
+            held = l
+            setSrc({ content: EMPTY_DOC, live: l })
+            return
+          }
+        } catch (err) {
+          console.error('Không mở được Y.Doc, dùng JSON', err)
+        }
+      }
+      const c = await db.contents.get(pageId)
+      if (alive) setSrc({ content: c?.doc ?? EMPTY_DOC, live: null })
+    })()
     return () => {
       alive = false
+      if (held) void release(held)
     }
-  }, [meta.id])
+  }, [pageId, resetKey])
+  return { src, resetKey }
+}
+
+export function DocView({ meta }: { meta: PageMeta }) {
+  const { src, resetKey } = useDocSource(meta.id)
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -66,8 +100,8 @@ export function DocView({ meta }: { meta: PageMeta }) {
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto" id="doc-scroll">
         <article className="mx-auto w-full max-w-[46rem] px-6 pt-10 pb-6 sm:px-12 lg:pt-20">
           <DocHeader meta={meta} />
-          {content ? (
-            <DocEditor key={meta.id} pageId={meta.id} initial={content} />
+          {src ? (
+            <DocEditor key={`${meta.id}:${resetKey}`} pageId={meta.id} initial={src.content} ydoc={src.live?.doc ?? null} />
           ) : (
             <div className="space-y-3 pt-2" aria-hidden>
               <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
@@ -164,7 +198,7 @@ export function ReadOnlyDoc({ content }: { content: JSONContent }) {
 
 type SlashState = { query: string; from: number; to: number; x: number; y: number; index: number }
 
-function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }) {
+function DocEditor({ pageId, initial, ydoc }: { pageId: string; initial: JSONContent; ydoc: Y.Doc | null }) {
   const [slash, setSlash] = useState<SlashState | null>(null)
   const slashRef = useRef<SlashState | null>(null)
   slashRef.current = slash
@@ -262,8 +296,9 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
   }
 
   const editor = useEditor({
-    extensions: buildExtensions(),
-    content: initial,
+    // Yjs: trình soạn gắn thẳng vào Y.Doc — thay đổi từ máy/tab khác chỉ vẽ lại phần đổi, giữ con trỏ
+    extensions: ydoc ? [...buildExtensions(true, { history: false }), Collaboration.configure({ document: ydoc, field: Y_FIELD })] : buildExtensions(),
+    content: ydoc ? undefined : initial,
     editorProps: {
       attributes: { class: 'doc-prose outline-none', spellcheck: 'false' },
       handleKeyDown: (_view, event) => {
@@ -329,7 +364,17 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
       const nm = next ? null : computeMention(ed, mentionDismissed.current)
       setMention((prev) => (nm ? { ...nm, index: prev && prev.query === nm.query ? prev.index : 0 } : null))
     },
-    onUpdate: ({ editor: ed }) => {
+    onUpdate: ({ editor: ed, transaction }) => {
+      if (ydoc) {
+        // Nội dung đã nằm trong Y.Doc (tầng Yjs tự lưu + dựng lại JSON); chỉ cập nhật "sửa lúc" khi chính máy này sửa
+        if (isChangeOrigin(transaction)) return
+        clearTimeout(saveTimer.current)
+        saveTimer.current = window.setTimeout(() => {
+          saveTimer.current = undefined
+          db.pages.update(pageId, { updatedAt: Date.now() })
+        }, 450)
+        return
+      }
       clearTimeout(saveTimer.current)
       saveTimer.current = window.setTimeout(() => {
         const doc = ed.getJSON()
@@ -347,7 +392,7 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
 
   // Thiết bị khác vừa sửa trang này → cập nhật nội dung, giữ vị trí con trỏ
   useEffect(() => {
-    if (!editor) return
+    if (!editor || ydoc) return // Yjs: thay đổi từ ngoài tự vào qua Y.Doc
     const reload = async () => {
       if (editor.isDestroyed) return
       const c = await db.contents.get(pageId)
@@ -369,7 +414,7 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
       offRemote()
       offReplaced()
     }
-  }, [editor, pageId])
+  }, [editor, pageId, ydoc])
 
   // Chèn nội dung tệp Markdown vào cuối trang (từ menu “…”)
   useEffect(() => {
@@ -395,14 +440,15 @@ function DocEditor({ pageId, initial }: { pageId: string; initial: JSONContent }
       if (saveTimer.current === undefined || !editor || editor.isDestroyed) return
       clearTimeout(saveTimer.current)
       saveTimer.current = undefined
-      db.contents.update(pageId, { doc: editor.getJSON() })
+      if (ydoc) db.pages.update(pageId, { updatedAt: Date.now() })
+      else db.contents.update(pageId, { doc: editor.getJSON() })
     }
     window.addEventListener('beforeunload', flush)
     return () => {
       window.removeEventListener('beforeunload', flush)
       flush()
     }
-  }, [editor, pageId])
+  }, [editor, pageId, ydoc])
 
   return (
     <>

@@ -1,13 +1,18 @@
 /* Máy chủ Supabase giả trong bộ nhớ — chỉ đủ phần bộ máy đồng bộ dùng.
  * Mô phỏng đúng các luật phía máy chủ trong supabase/migrations:
  *  - trigger sync_guard: bỏ qua lặng lẽ bản gửi lên có rev nhỏ hơn, gán server_updated_at tăng dần
- *  - RLS: mỗi người chỉ thấy / xoá được hàng của mình */
+ *  - RLS: mỗi người chỉ thấy / xoá được hàng của mình
+ *  - page_updates: khoá chính (user_id, id), chỉ thêm vào trang của mình, upsert ignoreDuplicates = bỏ qua hàng đã có */
 
 type Row = Record<string, unknown>
 type Err = { code?: string; message: string }
 type Result = { data: unknown; error: Err | null }
 
 const GUARDED = new Set(['pages', 'page_contents', 'files', 'items'])
+/** Bảng chỉ thêm, đóng dấu server_updated_at nhưng không có rev */
+const STAMPED = new Set(['page_updates'])
+/** Khoá chính gồm cả user_id */
+const keyOf = (name: string, row: Row) => (name === 'page_updates' ? `${row.user_id}|${row.id}` : (row.id as string))
 
 export class FakeServer {
   tables = new Map<string, Map<string, Row>>()
@@ -44,7 +49,7 @@ export class FakeServer {
   }
 
   get(name: string, id: string) {
-    return this.table(name).get(id)
+    return this.table(name).get(id) ?? this.rows(name).find((r) => r.id === id)
   }
 
   failNext(table: string, op: string, error: Err = { message: 'Máy chủ lỗi (giả lập)' }) {
@@ -59,12 +64,13 @@ export class FakeServer {
   /** Ghi một hàng như PostgreSQL + trigger sync_guard */
   write(name: string, row: Row) {
     const t = this.table(name)
-    const old = t.get(row.id as string)
+    const key = keyOf(name, row)
+    const old = t.get(key)
     if (GUARDED.has(name) && old && Number(row.rev) < Number(old.rev)) return
     const next: Row = { ...old, ...row }
     if (old) next.user_id = old.user_id
-    if (GUARDED.has(name)) next.server_updated_at = this.tick()
-    t.set(row.id as string, next)
+    if (GUARDED.has(name) || STAMPED.has(name)) next.server_updated_at = this.tick()
+    t.set(key, next)
   }
 
   takeFailure(table: string, op: string): Err | null {
@@ -116,6 +122,7 @@ class Query implements PromiseLike<Result> {
   private max = Infinity
   private offset = 0
   private one = false
+  private ignoreDuplicates = false
 
   constructor(
     private server: FakeServer,
@@ -125,9 +132,10 @@ class Query implements PromiseLike<Result> {
   select() {
     return this
   }
-  upsert(rows: Row | Row[]) {
+  upsert(rows: Row | Row[], opts: { ignoreDuplicates?: boolean } = {}) {
     this.op = 'upsert'
     this.payload = Array.isArray(rows) ? rows : [rows]
+    this.ignoreDuplicates = !!opts.ignoreDuplicates
     return this
   }
   insert(rows: Row | Row[]) {
@@ -189,16 +197,22 @@ class Query implements PromiseLike<Result> {
 
     if (this.op === 'upsert' || this.op === 'insert') {
       for (const row of this.payload) {
-        const old = t.get(row.id as string)
+        const full = { user_id: s.uid, ...row }
+        const old = t.get(keyOf(this.name, full))
         if (old && !mine(old)) return { data: null, error: { code: '42501', message: 'new row violates row-level security policy' } }
-        s.write(this.name, { user_id: s.uid, ...row })
+        if (this.name === 'page_updates') {
+          const page = s.table('pages').get((full as Row).page_id as string)
+          if (full.user_id !== s.uid || !page || page.user_id !== s.uid) return { data: null, error: { code: '42501', message: 'new row violates row-level security policy for table "page_updates"' } }
+        }
+        if (old && this.ignoreDuplicates) continue
+        s.write(this.name, full)
       }
       return { data: null, error: null }
     }
 
     let rows = [...t.values()].filter(mine).filter((r) => this.filters.every((f) => f(r)))
     if (this.op === 'delete') {
-      for (const r of rows) t.delete(r.id as string)
+      for (const r of rows) t.delete(keyOf(this.name, r))
       return { data: null, error: null }
     }
     for (const { col, asc } of [...this.orderBy].reverse()) {

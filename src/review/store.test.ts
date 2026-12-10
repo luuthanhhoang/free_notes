@@ -5,6 +5,7 @@ import { cardsInDoc, newCard } from '@/lib/flashcards'
 import { cardNode } from './deckImport'
 import { review } from './fsrs'
 import { expand } from './model'
+import { reconcileAllLocal } from '@/sync/ydoc'
 import { addBonus, flush, getSettings, limitsFor, loadItems, queueNote, queueSched, saveCardContent, setSettings } from './store'
 
 const NOW = new Date(2027, 0, 15, 10).getTime()
@@ -41,10 +42,12 @@ describe('ghi gộp lịch ôn vào trang', () => {
 
   it('nhiều lần chấm trên cùng trang → ghi một lần', async () => {
     const id = await page([cardNode('a', { mean: '1' }), cardNode('b', { mean: '2' }), cardNode('c', { mean: '3' })])
+    await reconcileAllLocal() // trang mới được chuyển sang Yjs ngay sau khi tạo — chờ xong rồi mới đếm
     const items = await loadItems()
     let writes = 0
-    const count = () => {
-      writes++
+    // chỉ đếm lần ghi nội dung (đánh dấu đồng bộ/Yjs không tính)
+    const count = (mods: object) => {
+      if (Object.keys(mods).some((k) => k === 'doc' || k.startsWith('doc.'))) writes++
     }
     db.contents.hook('updating', count)
     for (const it of items) queueSched(it, review(it.sched, 3, NOW))

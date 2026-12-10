@@ -52,6 +52,14 @@ async function sync(dev: Device) {
 const docOf = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
 const textOf = (c?: Pick<dbm.PageContent, 'doc'>) => c?.doc?.content?.[0]?.content?.[0]?.text
 
+const parasOf = (...texts: string[]) => ({ type: 'doc', content: texts.map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })) })
+const parasIn = (c?: Pick<dbm.PageContent, 'doc'>) => (c?.doc?.content ?? []).map((p) => (p.content ?? []).map((t) => t.text).join(''))
+
+async function editDoc(dev: Device, id: string, doc: object) {
+  await use(dev)
+  await dbm.db.contents.update(id, { doc })
+}
+
 async function edit(dev: Device, id: string, text: string) {
   await use(dev)
   await dbm.db.contents.update(id, { doc: docOf(text) })
@@ -175,26 +183,51 @@ describe('kéo về giữa hai thiết bị', () => {
     expect(versions.map((v) => [v.reason, textOf(v)])).toContainEqual(['remote', 'bản A'])
   })
 
-  it('cùng sửa khi ngoại tuyến → bản sửa sau thắng ở cả hai máy, bản thua còn trong lịch sử', async () => {
+  it('cùng sửa khi ngoại tuyến → gộp cả hai (Yjs), không bản nào đè bản nào', async () => {
     const a = new Device()
     const b = new Device()
     await use(a)
-    const id = await dbm.createPage('doc', null, { doc: docOf('gốc') })
+    const id = await dbm.createPage('doc', null, { doc: parasOf('đoạn 1', 'đoạn 2') })
     await sync(a)
     await sync(b)
 
-    await edit(a, id, 'A sửa trước')
+    await editDoc(a, id, parasOf('đoạn 1 — A thêm', 'đoạn 2'))
+    await editDoc(b, id, parasOf('đoạn 1', 'đoạn 2 — B thêm'))
+
+    await sync(b)
+    await sync(a)
+    await sync(b)
+    for (const dev of [a, b]) {
+      await use(dev)
+      expect(parasIn(await dbm.db.contents.get(id))).toEqual(['đoạn 1 — A thêm', 'đoạn 2 — B thêm'])
+      expect(await engine.countPending()).toBe(0)
+    }
+    // JSON trên máy chủ (trang công khai, bản cũ đọc) cũng đã gộp
+    expect(parasIn(server.get('page_contents', id) as unknown as dbm.PageContent)).toEqual(['đoạn 1 — A thêm', 'đoạn 2 — B thêm'])
+  })
+
+  it('sổ viết tay vẫn last-write-wins: bản sửa sau thắng, bản thua còn trong lịch sử', async () => {
+    const a = new Device()
+    const b = new Device()
+    await use(a)
+    const inked = (paper: dbm.Paper) => {
+      const nb = dbm.newNotebook(paper)
+      nb.sheets[0].strokes.push({ id: paper, tool: 'pen', color: '#000', size: 2, points: [[1, 1, 0.5]] })
+      return nb
+    }
+    const id = await dbm.createPage('notebook', null, { notebook: inked('grid') })
+    await sync(a)
+    await sync(b)
+    await use(a)
+    await dbm.db.contents.update(id, { notebook: inked('lined') })
     await new Promise((r) => setTimeout(r, 5))
-    await edit(b, id, 'B sửa sau')
-
-    // Máy sửa trước đồng bộ sau: máy chủ bỏ bản của A, A kéo về bản của B
+    await use(b)
+    await dbm.db.contents.update(id, { notebook: inked('dotted') })
     await sync(b)
     await sync(a)
-    expect(server.get('page_contents', id)!.doc).toEqual(docOf('B sửa sau'))
-    expect(textOf(await dbm.db.contents.get(id))).toBe('B sửa sau')
-    expect(await engine.countPending()).toBe(0)
+    expect((await dbm.db.contents.get(id))!.notebook!.paper).toBe('dotted')
     const lost = await dbm.db.versions.where('pageId').equals(id).toArray()
-    expect(lost.map((v) => textOf(v))).toContain('A sửa trước')
+    expect(lost.map((v) => v.notebook?.paper)).toContain('lined')
   })
 
   it('đồng hồ máy chậm hơn máy khác vẫn đẩy được bản sửa mới', async () => {
@@ -344,5 +377,192 @@ describe('chuyển tài khoản giữa lúc đồng bộ', () => {
     expect(dbm.currentDbName).toBe(guest)
     expect(await dbm.db.pages.count()).toBe(0)
     expect(await dbm.db.contents.count()).toBe(0)
+  })
+})
+
+/* ---------- Yjs: nội dung trang văn bản (docs/yjs.md) ---------- */
+
+const cardDoc = (text: string) => ({
+  type: 'doc',
+  content: [
+    { type: 'paragraph', content: [{ type: 'text', text }] },
+    {
+      type: 'details',
+      attrs: { open: false, card: { id: 'card-1', due: 0, ivl: 0, ease: 2.5, reps: 0, lapses: 0 } },
+      content: [
+        { type: 'detailsSummary', content: [{ type: 'text', text: 'H2O là gì?' }] },
+        { type: 'detailsContent', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Nước' }] }] },
+      ],
+    },
+  ],
+})
+const cardIn = (c?: Pick<dbm.PageContent, 'doc'>) => c?.doc?.content?.find((n) => n.type === 'details')?.attrs?.card as Record<string, unknown> | undefined
+const allText = (c?: Pick<dbm.PageContent, 'doc'>) => JSON.stringify(c?.doc ?? null).match(/"text":"[^"]*"/g)?.map((t) => t.slice(8, -1)) ?? []
+
+/** Trang kiểu cũ: chỉ có JSON trên máy chủ, chưa có Yjs (do bản app cũ tạo) */
+function legacyPage(id: string, doc: object, rev = Date.now()) {
+  server.write('pages', { id, user_id: UID, parent_id: null, kind: 'doc', title: 'Cũ', icon: '', sort_order: 0, favorite: false, trashed: false, deleted: false, is_public: false, created_at: rev, updated_at: rev, rev })
+  server.write('page_contents', { id, user_id: UID, doc, notebook: null, rev })
+}
+
+describe('Yjs', () => {
+  it('chuyển JSON cũ → Y.Doc đúng một lần dù hai máy cùng chuyển, không nhân đôi chữ', async () => {
+    legacyPage('legacy-01', parasOf('một', 'hai'))
+    const a = new Device()
+    const b = new Device()
+    await sync(a)
+    await sync(b)
+    expect(server.rows('page_updates').filter((r) => r.page_id === 'legacy-01').map((r) => r.kind)).toEqual(['seed'])
+    await editDoc(a, 'legacy-01', parasOf('một', 'hai', 'ba từ A'))
+    await editDoc(b, 'legacy-01', parasOf('không từ B', 'một', 'hai'))
+    await sync(a)
+    await sync(b)
+    await sync(a)
+    for (const dev of [a, b]) {
+      await use(dev)
+      expect(parasIn(await dbm.db.contents.get('legacy-01'))).toEqual(['không từ B', 'một', 'hai', 'ba từ A'])
+    }
+  })
+
+  it('JSON do bản app cũ ghi được đưa vào Y.Doc đúng một lần, máy cũ không làm hỏng dữ liệu', async () => {
+    const a = new Device()
+    const b = new Device()
+    await use(a)
+    const id = await dbm.createPage('doc', null, { doc: parasOf('gốc') })
+    await sync(a)
+    await sync(b)
+    // Bản cũ chỉ biết id, doc, notebook, rev — không gửi y_rev
+    const row = server.get('page_contents', id)!
+    expect(row.y_rev).toBe(row.rev)
+    server.write('page_contents', { id, user_id: UID, doc: parasOf('gốc', 'máy cũ thêm'), notebook: null, rev: Number(row.rev) + 10 })
+    await sync(a)
+    await sync(b)
+    await sync(a)
+    expect(server.rows('page_updates').filter((r) => r.page_id === id && r.kind === 'json')).toHaveLength(1)
+    for (const dev of [a, b]) {
+      await use(dev)
+      expect(parasIn(await dbm.db.contents.get(id))).toEqual(['gốc', 'máy cũ thêm'])
+    }
+    const fresh = server.get('page_contents', id)!
+    expect(fresh.y_rev).toBe(fresh.rev)
+  })
+
+  it('xung đột seed: máy chuyển từ JSON cũ hơn dùng Y.Doc của máy chủ, chữ của mình áp lên trên, bản kia còn trong lịch sử', async () => {
+    legacyPage('legacy-02', parasOf('gốc'))
+    const a = new Device()
+    const b = new Device()
+    // B tải trang khi còn chạy bản cũ (tắt Yjs) rồi sửa ngoại tuyến
+    b.store.set('fn:yjs-off', '1')
+    await use(b)
+    expect(await dbm.db.ydocs.count()).toBe(0)
+    await dbm.db.contents.update('legacy-02', { doc: parasOf('gốc', 'B sửa ngoại tuyến') })
+    await leave()
+    b.store.delete('fn:yjs-off')
+    // A chuyển trang và sửa tiếp
+    await sync(a)
+    await editDoc(a, 'legacy-02', parasOf('gốc', 'A sửa'))
+    await sync(a)
+    // B cập nhật app, có mạng lại: seed của B khác seed trên máy chủ
+    await sync(b)
+    await sync(b)
+    const local = await dbm.db.contents.get('legacy-02')
+    expect(parasIn(local)).toContain('B sửa ngoại tuyến')
+    expect(allText(local).filter((t) => t === 'gốc')).toHaveLength(1)
+    const versions = await dbm.db.versions.where('pageId').equals('legacy-02').toArray()
+    expect(versions.flatMap((v) => allText(v))).toContain('A sửa')
+    // Chỉ một seed trên máy chủ, hai máy hội tụ
+    expect(server.rows('page_updates').filter((r) => r.page_id === 'legacy-02' && r.kind === 'seed')).toHaveLength(1)
+    await sync(a)
+    expect(parasIn(await dbm.db.contents.get('legacy-02'))).toEqual(parasIn(local))
+  })
+
+  it('chấm thẻ ở máy A trong khi máy B sửa chữ → giữ cả lịch ôn lẫn chữ', async () => {
+    const { queueSched, flush } = await import('@/review/store')
+    const a = new Device()
+    const b = new Device()
+    await use(a)
+    const id = await dbm.createPage('doc', null, { doc: cardDoc('Hoá học') })
+    await sync(a)
+    await sync(b)
+
+    await use(a)
+    queueSched({ pageId: id, cardId: 'card-1', ord: '' }, { due: 123456, ivl: 3, ease: 2.6, reps: 1, lapses: 0 } as never)
+    await flush()
+    expect(cardIn(await dbm.db.contents.get(id))).toMatchObject({ due: 123456, reps: 1 })
+    await editDoc(b, id, { ...cardDoc('Hoá học — B ghi thêm'), content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hoá học — B ghi thêm' }] }, cardDoc('').content[1]] })
+
+    await sync(b)
+    await sync(a)
+    await sync(b)
+    for (const dev of [a, b]) {
+      await use(dev)
+      const c = await dbm.db.contents.get(id)
+      expect(parasIn(c)[0]).toBe('Hoá học — B ghi thêm')
+      expect(cardIn(c)).toMatchObject({ id: 'card-1', due: 123456, reps: 1 })
+    }
+  })
+
+  it('khôi phục phiên bản là một lần sửa Yjs, đồng bộ sang máy khác', async () => {
+    const { restoreVersion } = await import('@/lib/versions')
+    const a = new Device()
+    const b = new Device()
+    await use(a)
+    const id = await dbm.createPage('doc', null, { doc: parasOf('v1') })
+    await sync(a)
+    await editDoc(a, id, parasOf('v2'))
+    await sync(a)
+    await sync(b)
+    await use(a)
+    await restoreVersion({ pageId: id, at: 1, reason: 'manual', doc: parasOf('v1') })
+    expect(parasIn(await dbm.db.contents.get(id))).toEqual(['v1'])
+    await sync(a)
+    await sync(b)
+    expect(parasIn(await dbm.db.contents.get(id))).toEqual(['v1'])
+  })
+
+  it('gộp phía máy chủ: snapshot thay các hàng cũ, máy mới vẫn đủ nội dung', async () => {
+    engine.yTuning.serverCompact = 3
+    try {
+      const a = new Device()
+      await use(a)
+      const id = await dbm.createPage('doc', null, { doc: parasOf('0') })
+      await sync(a)
+      const texts = ['0']
+      for (let i = 1; i <= 6; i++) {
+        texts.push(String(i))
+        await dbm.db.contents.update(id, { doc: parasOf(...texts) })
+        await engine.syncNow()
+      }
+      await engine.syncNow()
+      const rows = server.rows('page_updates').filter((r) => r.page_id === id)
+      expect(rows.some((r) => r.kind === 'snapshot')).toBe(true)
+      expect(rows.filter((r) => r.kind === 'update').length).toBeLessThanOrEqual(3)
+      expect(rows.filter((r) => r.kind === 'seed')).toHaveLength(1)
+
+      const c = new Device()
+      await sync(c)
+      expect(parasIn(await dbm.db.contents.get(id))).toEqual(texts)
+    } finally {
+      engine.yTuning.serverCompact = 100
+    }
+  })
+
+  it('máy chủ chưa có bảng page_updates → vẫn đồng bộ JSON như cũ, không lỗi', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    server.missing.add('page_updates')
+    const a = new Device()
+    const b = new Device()
+    await use(a)
+    const id = await dbm.createPage('doc', null, { doc: parasOf('x') })
+    await sync(a)
+    expect(engine.getSyncState()).toMatchObject({ status: 'idle', error: '' })
+    expect(await engine.countPending()).toBe(0)
+    await sync(b)
+    expect(parasIn(await dbm.db.contents.get(id))).toEqual(['x'])
+    await editDoc(b, id, parasOf('x', 'y'))
+    await sync(b)
+    await sync(a)
+    expect(parasIn(await dbm.db.contents.get(id))).toEqual(['x', 'y'])
+    expect(warn).toHaveBeenCalled()
   })
 })

@@ -16,13 +16,13 @@ describe('nâng cấp kho cục bộ', () => {
 
     const db = openStandalone(name)
     await db.open()
-    expect(db.verno).toBe(7)
+    expect(db.verno).toBe(8)
     expect(await db.pages.get('p1')).toMatchObject({ title: 'Cũ', dirty: 1 })
     expect((await db.pages.get('p1'))!.rev).toBeGreaterThan(0)
     expect(await db.contents.get('p1')).toMatchObject({ dirty: 1 })
     expect(await db.pages.where('dirty').equals(1).count()).toBe(1)
     // các bảng thêm ở phiên bản sau đều có và dùng được
-    for (const t of ['versions', 'ocr', 'items'] as const) expect(await db[t].count()).toBe(0)
+    for (const t of ['versions', 'ocr', 'items', 'ydocs', 'yupdates'] as const) expect(await db[t].count()).toBe(0)
     await db.items.add({ id: 'task-1', kind: 'task', data: {} })
     expect(await db.items.where('kind').equals('task').count()).toBe(1)
     db.close()
@@ -48,7 +48,7 @@ describe('nâng cấp kho cục bộ', () => {
 
     const db = openStandalone(name)
     await db.open()
-    expect(db.verno).toBe(7)
+    expect(db.verno).toBe(8)
     expect(db.tables.map((t) => t.name)).not.toContain('dict')
     expect(db.tables.map((t) => t.name)).not.toContain('packs')
     expect(await db.items.get('ev-1')).toEqual({ id: 'ev-1', kind: 'event', data: { title: 'Lý' }, dirty: 0, rev: 5 })
