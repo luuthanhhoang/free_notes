@@ -16,6 +16,7 @@ const KEY = process.env.MUC_IT_SUPABASE_KEY!
 let current: SupabaseClient | null = null
 vi.mock('@/lib/supabase', () => ({
   cloudEnabled: true,
+  loadSupabase: async () => current,
   supabase: new Proxy(
     {},
     {

@@ -1,7 +1,7 @@
 import Dexie, { liveQuery, type Subscription } from 'dexie'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import type { JSONContent } from '@tiptap/core'
-import { supabase } from '@/lib/supabase'
+import { loadSupabase, supabase } from '@/lib/supabase'
 import { snapshotBeforeRemote } from '@/lib/versions'
 import { db, remoteTx, type ItemKind, type MucDB, type PageContent, type PageKind, type PageMeta } from '@/db'
 import { onLocalYUpdate, yServer, ySyncOn, yjsEnabled } from './yflags'
@@ -550,8 +550,10 @@ export async function deleteRemoteFiles(ids: string[]) {
 
 export async function fetchRemoteFile(fileId: string, ownerId?: string): Promise<Blob | null> {
   const owner = ownerId ?? userId
-  if (!supabase || !owner) return null
-  const { data, error } = await supabase.storage.from('files').download(`${owner}/${fileId}`)
+  if (!owner) return null
+  const sb = await loadSupabase()
+  if (!sb) return null
+  const { data, error } = await sb.storage.from('files').download(`${owner}/${fileId}`)
   if (error || !data) return null
   if (owner === userId) {
     await remoteTx(async () => {

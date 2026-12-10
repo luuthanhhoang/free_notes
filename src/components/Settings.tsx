@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import Dexie from 'dexie'
-import { Cloud, CloudOff, Download, FileInput, HardDrive, Laptop, Loader2, LogOut, Moon, Palette, RefreshCw, Search, Sun, Trash2, Upload, UserRound } from 'lucide-react'
+import { Cloud, Download, FileInput, HardDrive, Laptop, Loader2, LogOut, Moon, Palette, RefreshCw, Search, Sun, Trash2, Upload, UserRound } from 'lucide-react'
 import { GUEST_DB, copyAllFrom, db, exportBackup, importBackup, openStandalone } from '@/db'
 import { ocrEnabled, setOcrEnabled } from '@/ink/ocr'
 import { deleteOrphans, orphanBytes, orphanCount, scanOrphans, type OrphanScan } from '@/lib/cleanup'
@@ -26,6 +26,7 @@ import {
 import { deleteAccount, fetchUsage, updateEmail, updatePassword, updateProfile, useAuth, useSync } from '@/sync/auth'
 import { syncNow } from '@/sync/engine'
 import { Avatar } from './Avatar'
+import { SyncBadge } from './SyncBadge'
 
 const ImportPanel = lazy(() => import('@/importer/ImportPanel'))
 
@@ -478,22 +479,7 @@ function OcrSection() {
   )
 }
 
-export function SyncBadge({ compact }: { compact?: boolean }) {
-  const s = useSync()
-  const map = {
-    off: { Icon: CloudOff, label: 'Chỉ trên máy', cls: 'text-muted-foreground' },
-    idle: { Icon: Cloud, label: s.pending ? 'Chờ đồng bộ' : 'Đã đồng bộ', cls: 'text-emerald-600 dark:text-emerald-400' },
-    syncing: { Icon: RefreshCw, label: 'Đang đồng bộ', cls: 'text-ink' },
-    offline: { Icon: CloudOff, label: 'Ngoại tuyến', cls: 'text-amber-600 dark:text-amber-400' },
-    error: { Icon: CloudOff, label: 'Lỗi đồng bộ', cls: 'text-destructive' },
-  }[s.status]
-  return (
-    <span className={cn('inline-flex items-center gap-1.5 text-xs font-medium', map.cls)} title={map.label}>
-      <map.Icon className={cn('size-3.5', s.status === 'syncing' && 'animate-spin')} />
-      {!compact && map.label}
-    </span>
-  )
-}
+export { SyncBadge }
 
 /* ---------- Giao diện ---------- */
 

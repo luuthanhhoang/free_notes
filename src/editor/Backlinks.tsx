@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Link2 } from 'lucide-react'
 import type { JSONContent } from '@tiptap/react'
 import { db } from '@/db'
@@ -47,30 +47,48 @@ export function Backlinks({ pageId }: { pageId: string }) {
 
   const live = useMemo(() => new Map((pages ?? []).filter((p) => !p.trashed && !p.deleted).map((p) => [p.id, p])), [pages])
   const titles = useMemo(() => new Map([...live.values()].map((p) => [p.id, pageTitle(p)])), [live])
+  // Danh sách trang đổi mỗi lần chính trang này lưu (updatedAt) → bỏ qua lần lưu của trang đang mở,
+  // vẫn quét lại khi trang khác đổi (có thể vừa thêm lời nhắc) hoặc đổi tên
+  const docsKey = useMemo(
+    () =>
+      [...live.values()]
+        .map((p) => `${p.id}\u0001${p.kind}\u0001${titles.get(p.id)}\u0001${p.id === pageId ? '' : p.updatedAt}`)
+        .join('\u0002'),
+    [live, titles, pageId],
+  )
+  const latest = useRef({ live, titles })
+  latest.current = { live, titles }
 
   useEffect(() => {
     let alive = true
     const scan = async () => {
+      const { live, titles } = latest.current
       const needle = `"pageId":"${pageId}"`
       const found: Ref[] = []
-      await db.contents.each((c) => {
-        if (c.id === pageId || !c.doc) return
+      // Chỉ đọc trang văn bản còn sống (sổ viết tay/PDF không có lời nhắc, đọc lên rất nặng)
+      const ids = [...live.values()].filter((p) => p.kind === 'doc' && p.id !== pageId).map((p) => p.id)
+      for (const c of await db.contents.bulkGet(ids)) {
+        if (!c?.doc) continue
         const json = JSON.stringify(c.doc)
-        if (!json.includes(needle)) return
+        if (!json.includes(needle)) continue
         const snippets = findSnippets(c.doc, pageId, titles)
         if (snippets.length) found.push({ pageId: c.id, snippets })
-      })
+      }
       if (alive) setRefs(found)
     }
-    scan()
+    // Quét lúc rảnh: không giành CPU với lúc dựng trình soạn thảo (liên kết ngược nằm cuối trang)
+    const idle = typeof window.requestIdleCallback === 'function'
+    const handle = idle ? window.requestIdleCallback(() => void scan(), { timeout: 1500 }) : window.setTimeout(() => void scan(), 300)
     // Quay lại tab/cửa sổ → quét lại (có thể vừa thêm lời nhắc ở trang khác)
     const onFocus = () => document.visibilityState === 'visible' && scan()
     document.addEventListener('visibilitychange', onFocus)
     return () => {
       alive = false
+      if (idle) window.cancelIdleCallback(handle)
+      else window.clearTimeout(handle)
       document.removeEventListener('visibilitychange', onFocus)
     }
-  }, [pageId, titles])
+  }, [pageId, docsKey])
 
   const shown = (refs ?? []).filter((r) => live.has(r.pageId))
   if (!shown.length) return null

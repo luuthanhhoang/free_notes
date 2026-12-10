@@ -7,8 +7,7 @@ import { cn } from '@/lib/utils'
 import { Sidebar } from '@/components/Sidebar'
 import { Home } from '@/components/Home'
 import { Trash } from '@/components/Trash'
-import { CommandPalette } from '@/components/CommandPalette'
-import { SettingsDialog, type SettingsTab } from '@/components/Settings'
+import type { SettingsTab } from '@/components/Settings'
 import { ShellContext } from '@/components/shell'
 import {
   AlertDialog,
@@ -23,8 +22,6 @@ import {
 import { firstSync, useAuth } from '@/sync/auth'
 import { seedIfFirstRun } from '@/seed'
 import { FocusWidget } from '@/focus/FocusWidget'
-import { LookupLayer } from '@/lookup/LookupLayer'
-import { Reminders } from '@/planner/Reminders'
 import { PwaLayer } from '@/pwa/PwaLayer'
 
 // Tách gói: chỉ tải khi cần
@@ -42,6 +39,31 @@ const RecordingsPage = lazy(() => import('@/audio/RecordingsPage'))
 const AudioLayer = lazy(() => import('@/audio/AudioLayer'))
 const SubjectPage = lazy(() => import('@/subjects/SubjectPage'))
 const RecapPage = lazy(() => import('@/recap/RecapPage'))
+// Các lớp ít dùng ngay lúc mở: bảng lệnh và Cài đặt nạp khi mở lần đầu (và nạp sẵn lúc rảnh),
+// tra cứu và nhắc hẹn gắn vào sau lần vẽ đầu
+const loadPalette = () => import('@/components/CommandPalette')
+const loadSettings = () => import('@/components/Settings')
+const CommandPalette = lazy(() => loadPalette().then((m) => ({ default: m.CommandPalette })))
+const SettingsDialog = lazy(() => loadSettings().then((m) => ({ default: m.SettingsDialog })))
+const LookupLayer = lazy(() => import('@/lookup/LookupLayer').then((m) => ({ default: m.LookupLayer })))
+const Reminders = lazy(() => import('@/planner/Reminders').then((m) => ({ default: m.Reminders })))
+
+/** Chạy khi trình duyệt rảnh (Safari chưa có requestIdleCallback → hẹn giờ) */
+function whenIdle(fn: () => void, timeout = 2000): () => void {
+  if (typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(fn, { timeout })
+    return () => window.cancelIdleCallback(id)
+  }
+  const id = setTimeout(fn, 600)
+  return () => clearTimeout(id)
+}
+
+/** true từ lần đầu `on` bật trở đi — để chỉ gắn hộp thoại sau lần mở đầu tiên rồi giữ luôn */
+function useLatch(on: boolean) {
+  const [latched, setLatched] = useState(on)
+  if (on && !latched) setLatched(true)
+  return latched || on
+}
 
 function useIsMobile() {
   const q = '(max-width: 767px)'
@@ -94,6 +116,20 @@ function Workspace() {
   const [settings, setSettings] = useState<{ open: boolean; tab: SettingsTab }>({ open: false, tab: 'account' })
   const [guestOffer, setGuestOffer] = useState(0)
   const sidebarOpen = isMobile ? mobileOpen : desktopOpen
+  const paletteMounted = useLatch(paletteOpen)
+  const settingsMounted = useLatch(settings.open)
+  const [idle, setIdle] = useState(false)
+
+  // Sau lần vẽ đầu: gắn lớp tra cứu + nhắc hẹn, nạp sẵn gói bảng lệnh và Cài đặt để mở lần đầu vẫn tức thì
+  useEffect(
+    () =>
+      whenIdle(() => {
+        setIdle(true)
+        void loadPalette()
+        void loadSettings()
+      }),
+    [],
+  )
 
   const toggleSidebar = useCallback(() => {
     if (isMobile) setMobileOpen((o) => !o)
@@ -228,10 +264,18 @@ function Workspace() {
           <Suspense fallback={null}>{view}</Suspense>
         </main>
       </div>
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      {paletteMounted && (
+        <Suspense fallback={null}>
+          <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+        </Suspense>
+      )}
       <FocusWidget hidden={route.name === 'focus'} />
-      <LookupLayer />
-      <Reminders />
+      {idle && (
+        <Suspense fallback={null}>
+          <LookupLayer />
+          <Reminders />
+        </Suspense>
+      )}
       <PwaLayer />
       <Suspense fallback={null}>
         <AudioLayer onRecordingsPage={route.name === 'recordings' && route.tab === 'memos'} />
@@ -245,12 +289,16 @@ function Workspace() {
           />
         </Suspense>
       )}
-      <SettingsDialog
-        open={settings.open}
-        tab={settings.tab}
-        onOpenChange={(open) => setSettings((s) => ({ ...s, open }))}
-        onTab={(tab) => setSettings({ open: true, tab })}
-      />
+      {settingsMounted && (
+        <Suspense fallback={null}>
+          <SettingsDialog
+            open={settings.open}
+            tab={settings.tab}
+            onOpenChange={(open) => setSettings((s) => ({ ...s, open }))}
+            onTab={(tab) => setSettings({ open: true, tab })}
+          />
+        </Suspense>
+      )}
 
       <AlertDialog open={guestOffer > 0}>
         <AlertDialogContent>

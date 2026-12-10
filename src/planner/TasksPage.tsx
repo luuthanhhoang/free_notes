@@ -280,6 +280,11 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
     toast(`Đã dời ${items.length} việc sang hôm nay.`, { label: 'Hoàn tác', run: () => items.forEach((t) => patchItem('task', t.id, { due: t.due ?? null })) })
   }
 
+  // Hàm ổn định → TaskRow (memo) chỉ vẽ lại dòng có thay đổi, không vẽ lại cả danh sách mỗi lần chọn / gõ
+  const openRow = useCallback((x: Task) => {
+    setSelected(x.id)
+    setOpenId(x.id)
+  }, [])
   const row = (t: Task, g?: Group) => (
     <TaskRow
       key={t.id}
@@ -287,10 +292,7 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
       list={t.listId && !currentList ? listById.get(t.listId) : undefined}
       page={t.pageId ? pageById.get(t.pageId) : null}
       pomos={pomos.get(t.id)}
-      onOpen={(x) => {
-        setSelected(x.id)
-        setOpenId(x.id)
-      }}
+      onOpen={openRow}
       selected={selected === t.id}
       drag={draggable && g ? (dragId === t.id ? { ...drag, dragging: true } : drag) : undefined}
       lists={sortedLists}

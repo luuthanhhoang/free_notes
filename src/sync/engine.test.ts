@@ -8,7 +8,8 @@ import { getItems, putItem, removeItem } from '@/lib/planner'
 
 vi.mock('@/lib/supabase', async () => {
   const { server } = await import('@/test/fakeSupabase')
-  return { supabase: server.client(), cloudEnabled: true }
+  const supabase = server.client()
+  return { supabase, cloudEnabled: true, loadSupabase: async () => supabase }
 })
 
 /* Mỗi "thiết bị" = một kho IndexedDB riêng + localStorage riêng (con trỏ kéo về),

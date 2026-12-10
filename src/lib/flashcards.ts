@@ -53,8 +53,8 @@ export async function collectCards(): Promise<Flashcard[]> {
   const contents = await db.contents.bulkGet(pages)
   const out: Flashcard[] = []
   for (const c of contents) {
-    if (!c?.doc || !JSON.stringify(c.doc).includes('"card":{')) continue
-    out.push(...cardsInDoc(c.id, c.doc))
+    // duyệt cây trực tiếp: rẻ hơn JSON.stringify cả trang chỉ để dò xem có thẻ không
+    if (c?.doc) out.push(...cardsInDoc(c.id, c.doc))
   }
   return out
 }

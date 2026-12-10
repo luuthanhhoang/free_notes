@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import Dexie from 'dexie'
 import type { Session, User } from '@supabase/supabase-js'
-import { supabase, type OAuthProvider } from '@/lib/supabase'
+import { cloudEnabled, loadSupabase, maybeSignedIn, type OAuthProvider } from '@/lib/supabase'
 import { GUEST_DB, currentDbName, dbNameFor, switchDatabase } from '@/db'
 import { navigate } from '@/lib/router'
 import { countPending, firstSync, getSyncState, startSync, stopSync, subscribeSync, syncNow } from './engine'
@@ -37,7 +37,8 @@ export const useAuth = () => useContext(Ctx)
 export const useSync = () => useSyncExternalStore(subscribeSync, getSyncState)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [ready, setReady] = useState(!supabase)
+  // Khách (không còn phiên trên máy, không vừa bấm liên kết đăng nhập) → vẽ app ngay, Supabase nạp sau ở nền
+  const [ready, setReady] = useState(() => !maybeSignedIn())
   const [user, setUser] = useState<User | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [dbName, setDbName] = useState(currentDbName)
@@ -45,10 +46,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const uidRef = useRef<string | null>(null)
 
   const loadProfile = useCallback(async (u: User | null) => {
-    if (!supabase || !u) return setProfile(null)
+    if (!cloudEnabled || !u) return setProfile(null)
     const meta = u.user_metadata ?? {}
     // Hiện ngay thông tin có sẵn trong phiên, rồi cập nhật từ bảng profiles
     setProfile((p) => p ?? { display_name: meta.full_name ?? meta.name ?? u.email?.split('@')[0] ?? '', avatar_url: meta.avatar_url ?? meta.picture ?? '' })
+    const supabase = (await loadSupabase())!
     const { data } = await supabase.from('profiles').select('display_name, avatar_url').eq('id', u.id).maybeSingle()
     if (data) setProfile(data)
   }, [])
@@ -70,29 +72,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   useEffect(() => {
-    if (!supabase) return
+    if (!cloudEnabled) return
     let alive = true
-    supabase.auth.getSession().then(({ data }) => {
-      if (!alive) return
-      apply(data.session)
-      setReady(true)
-    })
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setRecovering(true)
-        navigate('/reset-password', { replace: true })
-      }
-      if (event === 'USER_UPDATED' && session?.user) void loadProfile(session.user)
-      // Chạy ngoài callback để tránh khoá phiên của supabase-js
-      setTimeout(() => apply(session), 0)
+    let unsub = () => {}
+    void loadSupabase().then((supabase) => {
+      if (!alive || !supabase) return
+      supabase.auth.getSession().then(({ data }) => {
+        if (!alive) return
+        apply(data.session)
+        setReady(true)
+      })
+      const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          setRecovering(true)
+          navigate('/reset-password', { replace: true })
+        }
+        if (event === 'USER_UPDATED' && session?.user) void loadProfile(session.user)
+        // Chạy ngoài callback để tránh khoá phiên của supabase-js
+        setTimeout(() => apply(session), 0)
+      })
+      unsub = () => sub.subscription.unsubscribe()
     })
     return () => {
       alive = false
-      sub.subscription.unsubscribe()
+      unsub()
     }
   }, [apply, loadProfile])
 
   const signOut = useCallback(async (opts: { force?: boolean } = {}) => {
+    const supabase = await loadSupabase()
     if (!supabase) return { ok: true }
     const uid = uidRef.current
     // Cố đẩy nốt thay đổi trước khi rời đi
@@ -131,14 +139,15 @@ function Splash() {
 /* ---------- Các thao tác tài khoản ---------- */
 
 const origin = () => location.origin
+const client = async () => (await loadSupabase())!
 
 export async function signInWithPassword(email: string, password: string) {
-  const { error } = await supabase!.auth.signInWithPassword({ email: email.trim(), password })
+  const { error } = await (await client()).auth.signInWithPassword({ email: email.trim(), password })
   if (error) throw error
 }
 
 export async function signUp(email: string, password: string, name: string) {
-  const { data, error } = await supabase!.auth.signUp({
+  const { data, error } = await (await client()).auth.signUp({
     email: email.trim(),
     password,
     options: { data: { full_name: name.trim() }, emailRedirectTo: `${origin()}/` },
@@ -150,37 +159,37 @@ export async function signUp(email: string, password: string, name: string) {
 }
 
 export async function signInWithMagicLink(email: string) {
-  const { error } = await supabase!.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: `${origin()}/` } })
+  const { error } = await (await client()).auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: `${origin()}/` } })
   if (error) throw error
 }
 
 export async function signInWithProvider(provider: OAuthProvider) {
-  const { error } = await supabase!.auth.signInWithOAuth({ provider, options: { redirectTo: `${origin()}/` } })
+  const { error } = await (await client()).auth.signInWithOAuth({ provider, options: { redirectTo: `${origin()}/` } })
   if (error) throw error
 }
 
 export async function sendPasswordReset(email: string) {
-  const { error } = await supabase!.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${origin()}/reset-password` })
+  const { error } = await (await client()).auth.resetPasswordForEmail(email.trim(), { redirectTo: `${origin()}/reset-password` })
   if (error) throw error
 }
 
 export async function updatePassword(password: string) {
-  const { error } = await supabase!.auth.updateUser({ password })
+  const { error } = await (await client()).auth.updateUser({ password })
   if (error) throw error
 }
 
 export async function updateEmail(email: string) {
-  const { error } = await supabase!.auth.updateUser({ email: email.trim() }, { emailRedirectTo: `${origin()}/` })
+  const { error } = await (await client()).auth.updateUser({ email: email.trim() }, { emailRedirectTo: `${origin()}/` })
   if (error) throw error
 }
 
 export async function updateProfile(uid: string, patch: Partial<Profile>) {
-  const { error } = await supabase!.from('profiles').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', uid)
+  const { error } = await (await client()).from('profiles').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', uid)
   if (error) throw error
 }
 
 export async function deleteAccount(uid: string) {
-  const sb = supabase!
+  const sb = await client()
   // Xoá tệp trên Storage trước (CSDL không tự xoá được tệp)
   for (;;) {
     const { data } = await sb.storage.from('files').list(uid, { limit: 100 })
@@ -197,6 +206,7 @@ export async function deleteAccount(uid: string) {
 }
 
 export async function fetchUsage(): Promise<{ pages: number; files: number; file_bytes: number; content_bytes: number } | null> {
+  const supabase = await loadSupabase()
   if (!supabase) return null
   const { data } = await supabase.rpc('my_usage')
   return data

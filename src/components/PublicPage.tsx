@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { JSONContent } from '@tiptap/react'
-import { supabase } from '@/lib/supabase'
+import { cloudEnabled, loadSupabase } from '@/lib/supabase'
 import { navigate } from '@/lib/router'
 import { relativeTime } from '@/lib/app'
 import type { NotebookData } from '@/db'
@@ -28,9 +28,10 @@ export function PublicPage({ id }: { id: string }) {
   const [page, setPage] = useState<Shared | null | undefined>(undefined)
 
   useEffect(() => {
-    if (!supabase) return setPage(null)
+    if (!cloudEnabled) return setPage(null)
     let alive = true
     ;(async () => {
+      const supabase = (await loadSupabase())!
       const [{ data: meta }, { data: content }] = await Promise.all([
         supabase.from('pages').select('id, user_id, kind, title, icon, updated_at').eq('id', id).eq('is_public', true).maybeSingle(),
         supabase.from('page_contents').select('doc, notebook').eq('id', id).maybeSingle(),
