@@ -345,11 +345,11 @@ function warnMissingItems() {
   itemsMissing = true
 }
 
-/* Loại dữ liệu thêm sau bảng items: cần migration 20261212000000_recordings.sql trên máy chủ */
-const NEW_KINDS = new Set<ItemKind>(['memo', 'prompt'])
+/* Loại dữ liệu thêm sau bảng items: cần migration 20261212000000_recordings.sql (ghi âm) và 20261215000000_subjects.sql (môn học) trên máy chủ */
+const NEW_KINDS = new Set<ItemKind>(['memo', 'prompt', 'subject'])
 let kindsWarned = false
 function warnMissingKinds() {
-  if (!kindsWarned) console.warn('Supabase chưa nhận bản ghi âm — hãy chạy supabase/migrations/20261212000000_recordings.sql. Bản ghi vẫn lưu trên máy này.')
+  if (!kindsWarned) console.warn('Supabase chưa nhận loại dữ liệu mới (ghi âm, môn học) — hãy chạy các migration mới trong supabase/migrations. Dữ liệu vẫn lưu trên máy này.')
   kindsWarned = true
 }
 

@@ -7,6 +7,7 @@ import {
   FileUp,
   FolderClosed,
   FolderPlus,
+  GraduationCap,
   LayoutTemplate,
   MoreHorizontal,
   NotebookPen,
@@ -17,6 +18,9 @@ import { db, duplicatePage, trashPage, type PageMeta } from '@/db'
 import { openPage, pageTitle, readLocal, relativeTime, restoreAndOpen, toast, usePages, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { SheetThumb } from '@/ink/PagesPanel'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { subjectIdFor } from '@/subjects/model'
+import { goSubject, markSubject } from '@/subjects/store'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -99,6 +103,7 @@ export default function FolderView({ meta }: { meta: PageMeta }) {
             <Button size="sm" variant="ghost" onClick={() => newPdf(meta.id)}>
               <FileUp /> Nhập tệp
             </Button>
+            <SubjectButton folderId={meta.id} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="sm" variant="ghost" className="ml-auto text-muted-foreground">
@@ -151,6 +156,25 @@ export default function FolderView({ meta }: { meta: PageMeta }) {
         </div>
       </div>
     </div>
+  )
+}
+
+/** Thư mục là môn → vào trang môn; chưa là môn → một chạm biến thành môn */
+function SubjectButton({ folderId }: { folderId: string }) {
+  const rec = useLiveQuery(() => db.items.get(subjectIdFor(folderId)), [folderId])
+  const isSubject = !!rec && !rec.deleted
+  return (
+    <Button
+      size="sm"
+      variant={isSubject ? 'secondary' : 'ghost'}
+      onClick={async () => {
+        if (!isSubject) await markSubject(folderId)
+        goSubject(folderId)
+      }}
+    >
+      {isSubject ? <span className="size-2 rounded-full" style={{ background: rec.data.color as string }} /> : <GraduationCap />}
+      {isSubject ? 'Trang môn học' : 'Biến thành môn học'}
+    </Button>
   )
 }
 

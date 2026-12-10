@@ -16,6 +16,7 @@ export type Route =
   | { name: 'calendar' }
   | { name: 'review'; deck?: string; view?: 'browse' | 'stats' }
   | { name: 'recordings'; tab: 'memos' | 'practice' }
+  | { name: 'subject'; id: string }
 
 const safeDecode = (s: string) => {
   try {
@@ -30,6 +31,7 @@ function parse(path: string): Route {
   let m: RegExpMatchArray | null
   if ((m = p.match(/^\/p\/([\w-]+)$/))) return { name: 'page', id: m[1] }
   if ((m = p.match(/^\/s\/([\w-]+)$/))) return { name: 'share', id: m[1] }
+  if ((m = p.match(/^\/subject\/([\w-]+)$/))) return { name: 'subject', id: m[1] }
   if (p === '/trash') return { name: 'trash' }
   if (p === '/focus') return { name: 'focus' }
   if (p === '/tasks') return { name: 'tasks' }
