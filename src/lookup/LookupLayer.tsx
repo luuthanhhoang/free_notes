@@ -189,7 +189,7 @@ function LookupPanel({ req, onClose }: { req: Req; onClose: () => void }) {
       aria-label="Tra cứu"
       className={cn(
         'fixed z-[75] flex flex-col overflow-hidden border bg-popover text-popover-foreground shadow-float',
-        mobile ? 'inset-x-0 bottom-0 max-h-[78dvh] rounded-t-3xl animate-in slide-in-from-bottom-8 duration-200' : 'max-h-[min(560px,80vh)] w-96 rounded-2xl animate-in fade-in-0 zoom-in-95 duration-150',
+        mobile ? 'inset-x-0 bottom-0 max-h-[78dvh] rounded-t-3xl pb-[env(safe-area-inset-bottom)] animate-in slide-in-from-bottom-8 duration-200' : 'max-h-[min(560px,80vh)] w-96 rounded-2xl animate-in fade-in-0 zoom-in-95 duration-150',
         !mobile && !pos && 'invisible',
       )}
       style={mobile ? undefined : { left: pos?.left, top: pos?.top }}

@@ -1,3 +1,4 @@
+import { THEME_COLOR } from '@/pwa/env'
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 
 /* Sáng / tối / theo hệ thống. Theme được áp trước khi React chạy bằng
@@ -16,7 +17,7 @@ function apply(theme: Theme) {
   document.head.appendChild(css)
   root.classList.toggle('dark', dark)
   root.style.colorScheme = dark ? 'dark' : 'light'
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1a1920' : '#fcfcfd')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? THEME_COLOR.dark : THEME_COLOR.light)
   void root.offsetHeight
   setTimeout(() => css.remove(), 0)
   return dark ? 'dark' : 'light'

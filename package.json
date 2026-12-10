@@ -9,7 +9,9 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "pwa:assets": "node scripts/pwa-assets.mjs",
+    "pwa:screenshots": "node scripts/pwa-screenshots.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -59,6 +61,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
+    "sharp": "^0.35.6",
     "supabase": "^3.5.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",

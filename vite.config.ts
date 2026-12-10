@@ -11,10 +11,13 @@ export default defineConfig({
     tailwindcss(),
     // Chạy ngoại tuyến: lưu sẵn vỏ ứng dụng + các gói lười tải (kể cả worker pdf.js)
     VitePWA({
-      registerType: 'autoUpdate',
+      // prompt: có bản mới thì hỏi "Tải lại" (src/pwa/setup.ts) thay vì đổi ngầm lúc đang ghi
+      registerType: 'prompt',
+      injectRegister: false, // tự đăng ký trong src/pwa/setup.ts
       manifest: false, // dùng public/manifest.webmanifest
       workbox: {
-        globPatterns: ['**/*.{js,mjs,css,html,svg,woff2,webmanifest}'],
+        // Ảnh khởi động iOS (public/splash, ~0,9 MB) không lưu sẵn: iOS chỉ tải đúng một ảnh hợp máy
+        globPatterns: ['**/*.{js,mjs,css,html,svg,woff2,webmanifest}', 'icons/*.png', 'apple-touch-icon.png', 'favicon-32.png'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
