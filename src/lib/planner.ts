@@ -29,6 +29,28 @@ export interface Task {
   doneAt?: number | null
   /** phút nhắc trước hạn (khi có dueTime) */
   remind?: number | null
+  /** việc con (checklist) */
+  subtasks?: Subtask[]
+  /** lặp lại: hoàn thành thì nhảy hạn sang lần sau */
+  repeat?: TaskRepeat | null
+  /** thời lượng dự kiến (phút) — dùng khi xếp vào lịch */
+  minutes?: number | null
+  /** bản ghi "đã xong" của một lần trong chuỗi lặp → id việc gốc */
+  repeatOf?: string | null
+}
+
+export interface Subtask {
+  id: string
+  title: string
+  done: boolean
+}
+
+export interface TaskRepeat {
+  every: 'day' | 'weekday' | 'week' | 'month' | 'year'
+  /** mỗi n đơn vị (mặc định 1) */
+  n?: number
+  /** every = week: các thứ (0 = CN) */
+  days?: number[]
 }
 
 export interface TaskList {
@@ -58,7 +80,13 @@ export interface StudyEvent {
   notes?: string
   /** các lần đã bỏ (ms bắt đầu) */
   skip?: number[]
+  /** loại: buổi học (mặc định), thi, tự học */
+  type?: EventType
+  /** phòng học / địa điểm */
+  place?: string
 }
+
+export type EventType = 'class' | 'exam' | 'study'
 
 export interface FocusSession {
   id: string
@@ -166,6 +194,12 @@ export function dayLabel(k: string) {
   return `${WEEKDAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}${d.getFullYear() !== new Date().getFullYear() ? '/' + d.getFullYear() : ''}`
 }
 
+/** Nhãn ngày đặt giữa câu: “hôm nay”, “ngày mai”, “T7 12/12” */
+export function dayPhrase(k: string) {
+  const l = dayLabel(k)
+  return /^(Hôm|Ngày)/.test(l) ? l.toLowerCase() : l
+}
+
 /** Các lần diễn ra của một lịch trong khoảng [from, to) */
 export function occurrences(e: StudyEvent, from: number, to: number): number[] {
   const out: number[] = []
@@ -209,7 +243,11 @@ export interface QuickParse {
   priority?: Priority
   tags: string[]
   listName?: string
+  repeat?: TaskRepeat
+  minutes?: number
 }
+
+const WD_RE = '(chủ nhật|thứ (?:2|3|4|5|6|7|hai|ba|tư|năm|sáu|bảy)|cn|t[2-7])'
 
 export function parseQuick(input: string): QuickParse {
   let s = ` ${input} `
@@ -218,6 +256,39 @@ export function parseQuick(input: string): QuickParse {
   let due: string | undefined
   let dueTime: string | undefined
   let listName: string | undefined
+  let repeat: TaskRepeat | undefined
+  let minutes: number | undefined
+
+  // lặp lại: "hằng ngày", "mỗi tuần", "mỗi T2 T5", "ngày thường", "hằng tháng"
+  const reps: [RegExp, () => TaskRepeat][] = [
+    [/\s(?:hằng|hàng|mỗi) ngày thường(?=\s)|\sngày thường(?=\s)/i, () => ({ every: 'weekday' })],
+    [/\s(?:hằng|hàng|mỗi) ngày(?=\s)|\sdaily(?=\s)/i, () => ({ every: 'day' })],
+    [/\s(?:hằng|hàng|mỗi) tuần(?=\s)|\sweekly(?=\s)/i, () => ({ every: 'week' })],
+    [/\s(?:hằng|hàng|mỗi) tháng(?=\s)|\smonthly(?=\s)/i, () => ({ every: 'month' })],
+    [/\s(?:hằng|hàng|mỗi) năm(?=\s)/i, () => ({ every: 'year' })],
+  ]
+  for (const [re, fn] of reps) {
+    if (re.test(s)) {
+      repeat = fn()
+      s = s.replace(re, ' ')
+      break
+    }
+  }
+  if (!repeat) {
+    const m = s.match(new RegExp(`\\s(?:mỗi|hằng|hàng)((?:\\s+${WD_RE})+)(?=\\s)`, 'i'))
+    if (m) {
+      const days = [...m[1].matchAll(new RegExp(WD_RE, 'gi'))].map((x) => WD_WORDS[x[1].toLowerCase()]).filter((x) => x !== undefined)
+      if (days.length) {
+        repeat = { every: 'week', days: [...new Set(days)].sort() }
+        s = s.replace(m[0], ' ')
+      }
+    }
+  }
+  // thời lượng: 30p, 45 phút, 1 tiếng
+  s = s.replace(/\s(\d{1,3})\s?(p|ph|phút|phut|tiếng|tieng)(?=\s)/i, (_, n, u) => {
+    minutes = /^t/i.test(u) ? Number(n) * 60 : Number(n)
+    return ' '
+  })
 
   s = s.replace(/\s!([123])(?=\s)/, (_, p) => {
     priority = (4 - Number(p)) as Priority // !1 = quan trọng nhất
@@ -271,7 +342,22 @@ export function parseQuick(input: string): QuickParse {
     }
   }
   if (dueTime && !due) due = todayKey()
-  return { title: s.replace(/\s+/g, ' ').trim(), due, dueTime, priority, tags, listName }
+  if (repeat && !due) due = firstRepeatDay(repeat, todayKey())
+  const out: QuickParse = { title: s.replace(/\s+/g, ' ').trim(), due, dueTime, priority, tags, listName }
+  if (repeat) out.repeat = repeat
+  if (minutes) out.minutes = minutes
+  return out
+}
+
+/** Ngày đầu tiên (kể cả hôm nay) khớp quy tắc lặp */
+export function firstRepeatDay(r: TaskRepeat, from: string): string {
+  let d = parseDay(from)
+  for (let i = 0; i < 8; i++) {
+    const wd = d.getDay()
+    if (r.every === 'weekday' ? wd >= 1 && wd <= 5 : r.every === 'week' && r.days?.length ? r.days.includes(wd) : true) return dayKey(d)
+    d = addDays(d, 1)
+  }
+  return from
 }
 
 export const LIST_COLORS = ['#7c5cff', '#2f80ed', '#16a34a', '#f59e0b', '#ef4444', '#ec4899', '#0ea5e9', '#64748b']

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, CalendarPlus, FileText, Play, Repeat as RepeatIcon, Trash2 } from 'lucide-react'
+import { Bell, BookOpen, CalendarPlus, FileText, GraduationCap, MapPin, NotebookPen, Play, Repeat as RepeatIcon, Trash2 } from 'lucide-react'
 import { toast, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { startFocus } from '@/focus/store'
 import { notificationsAllowed } from '@/focus/alerts'
 import { ensureNotifications } from '@/pwa/notify'
-import { dayKey, LIST_COLORS, pad, patchItem, putItem, removeItem, restoreItem, WEEKDAYS, type Repeat, type StudyEvent } from '@/lib/planner'
+import { addDays, dayKey, LIST_COLORS, pad, patchItem, putItem, removeItem, restoreItem, WEEKDAYS, type EventType, type Repeat, type StudyEvent } from '@/lib/planner'
+import { calendarIcs } from '@/lib/schedule'
 import { Chip, PageChip, PagePicker } from './shared'
 
 export type EventDraft = Partial<StudyEvent> & { start: number; minutes: number; occurrence?: number }
@@ -27,7 +28,18 @@ const REMINDS: { v: number | null; label: string }[] = [
   { v: 30, label: '30 phút' },
   { v: 60, label: '1 giờ' },
 ]
-const DURATIONS = [30, 45, 60, 90, 120]
+const DURATIONS = [30, 45, 60, 90, 120, 180]
+const TYPES: { id: EventType; label: string; Icon: typeof BookOpen }[] = [
+  { id: 'class', label: 'Buổi học', Icon: BookOpen },
+  { id: 'exam', label: 'Thi / kiểm tra', Icon: GraduationCap },
+  { id: 'study', label: 'Tự học', Icon: NotebookPen },
+]
+/** Kết thúc chuỗi lặp nhanh: n tuần kể từ ngày bắt đầu */
+const UNTILS = [
+  { w: 4, label: '4 tuần' },
+  { w: 10, label: '10 tuần' },
+  { w: 15, label: 'Hết học kỳ (15 tuần)' },
+]
 
 export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: () => void }) {
   const pages = usePages()
@@ -44,6 +56,8 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
   const [color, setColor] = useState(draft.color ?? LIST_COLORS[0])
   const [pageId, setPageId] = useState<string | null>(draft.pageId ?? null)
   const [notes, setNotes] = useState(draft.notes ?? '')
+  const [type, setType] = useState<EventType>(draft.type ?? 'class')
+  const [place, setPlace] = useState(draft.place ?? '')
   const page = pageId ? pages?.find((p) => p.id === pageId) : null
 
   const build = (): Omit<StudyEvent, 'id'> => {
@@ -61,6 +75,8 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
       pageId,
       notes: notes.trim() || undefined,
       skip: draft.skip,
+      type: type === 'class' ? undefined : type,
+      place: place.trim() || undefined,
     }
   }
 
@@ -70,7 +86,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
     if (remind !== null && !notificationsAllowed()) void ensureNotifications()
     if (isNew) await putItem('event', data)
     else await patchItem('event', draft.id!, data)
-    toast(isNew ? 'Đã thêm lịch học.' : 'Đã lưu thay đổi.')
+    toast(isNew ? (type === 'exam' ? 'Đã thêm lịch thi.' : 'Đã thêm lịch học.') : 'Đã lưu thay đổi.')
     onClose()
   }
 
@@ -93,7 +109,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="gap-0 p-0 sm:max-w-md">
+      <DialogContent className="max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-md">
         <DialogTitle className="sr-only">{isNew ? 'Thêm lịch học' : 'Sửa lịch học'}</DialogTitle>
         <DialogDescription className="sr-only">Đặt thời gian, lặp lại và nhắc hẹn cho buổi học</DialogDescription>
         <div className="flex items-center gap-3 px-5 pt-5">
@@ -103,16 +119,36 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && save()}
-            placeholder="Học gì? vd: Giải tích 2"
+            placeholder={type === 'exam' ? 'Thi môn gì? vd: Cuối kỳ Vật lý' : 'Học gì? vd: Giải tích 2'}
             className="min-w-0 flex-1 bg-transparent font-heading text-xl font-semibold outline-none placeholder:text-muted-foreground/60"
           />
         </div>
         <div className="space-y-3.5 px-5 pt-4 pb-4">
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Loại">
+            {TYPES.map(({ id, label, Icon }) => (
+              <Chip
+                key={id}
+                active={type === id}
+                onClick={() => {
+                  setType(id)
+                  if (id === 'exam' && isNew) {
+                    setRepeat('none')
+                    setRemind(1440)
+                    if (minutes < 90) setMinutes(120)
+                  }
+                }}
+              >
+                <Icon className="size-3.5" /> {label}
+              </Chip>
+            ))}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-8 rounded-md border bg-background px-2 text-sm" />
             <input type="time" value={time} step={300} onChange={(e) => setTime(e.target.value)} className="h-8 rounded-md border bg-background px-2 text-sm" />
             <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className="h-8 rounded-md border bg-background px-2 text-sm">
-              {[...new Set([...DURATIONS, minutes])].sort((a, b) => a - b).map((m) => (
+              {[...new Set([...DURATIONS, minutes])]
+                .sort((a, b) => a - b)
+                .map((m) => (
                 <option key={m} value={m}>
                   {m >= 60 ? `${Math.floor(m / 60)} giờ${m % 60 ? ` ${m % 60} phút` : ''}` : `${m} phút`}
                 </option>
@@ -148,6 +184,19 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
                 {!until && <span>(không giới hạn)</span>}
               </label>
             )}
+            {repeat !== 'none' && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {UNTILS.map((u) => {
+                  const [y, m, d] = date.split('-').map(Number)
+                  const k = dayKey(addDays(new Date(y, m - 1, d), u.w * 7 - 1))
+                  return (
+                    <Chip key={u.w} active={until === k} onClick={() => setUntil(until === k ? '' : k)}>
+                      {u.label}
+                    </Chip>
+                  )
+                })}
+              </div>
+            )}
           </Row>
 
           <Row icon={<Bell />}>
@@ -159,6 +208,15 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
                 </Chip>
               ))}
             </div>
+          </Row>
+
+          <Row icon={<MapPin />}>
+            <input
+              value={place}
+              onChange={(e) => setPlace(e.target.value)}
+              placeholder={type === 'exam' ? 'Phòng thi, số báo danh…' : 'Phòng học, toà nhà, link học online…'}
+              className="h-8 w-full rounded-md border bg-background px-2 text-sm"
+            />
           </Row>
 
           <Row icon={<FileText />}>
@@ -187,7 +245,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Phòng học, link họp, cần chuẩn bị gì…"
+            placeholder={type === 'exam' ? 'Phạm vi thi, cần mang gì…' : 'Cần chuẩn bị gì, ghi chú thêm…'}
             className="field-sizing-content min-h-10 w-full resize-none rounded-lg bg-muted/50 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
@@ -243,39 +301,9 @@ function Row({ icon, children }: { icon: React.ReactNode; children: React.ReactN
 
 /* ---------- Xuất .ics: lịch điện thoại / Google Calendar nhắc cả khi không mở Mực ---------- */
 
-const icsDate = (t: number) => {
-  const d = new Date(t)
-  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`
-}
-const esc = (s: string) => s.replace(/[\\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n')
-const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
-
-export function eventToIcs(e: StudyEvent) {
-  const lines = [
-    'BEGIN:VEVENT',
-    `UID:${e.id}@muc`,
-    `DTSTAMP:${icsDate(Date.now())}`,
-    `DTSTART:${icsDate(e.start)}`,
-    `DTEND:${icsDate(e.start + e.minutes * 60_000)}`,
-    `SUMMARY:${esc(e.title)}`,
-  ]
-  if (e.notes) lines.push(`DESCRIPTION:${esc(e.notes)}`)
-  if (e.repeat !== 'none') {
-    const until = e.until ? `;UNTIL=${icsDate(e.until)}` : ''
-    if (e.repeat === 'daily') lines.push(`RRULE:FREQ=DAILY${until}`)
-    else if (e.repeat === 'weekdays') lines.push(`RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR${until}`)
-    else lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${(e.days ?? [new Date(e.start).getDay()]).map((d) => BYDAY[d]).join(',')}${until}`)
-  }
-  for (const s of e.skip ?? []) lines.push(`EXDATE:${icsDate(s)}`)
-  if (e.remind !== null) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(e.title)}`, `TRIGGER:-PT${e.remind}M`, 'END:VALARM')
-  lines.push('END:VEVENT')
-  return lines
-}
-
 export function downloadIcs(...events: StudyEvent[]) {
-  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Muc//Lich hoc//VI', 'CALSCALE:GREGORIAN', ...events.flatMap(eventToIcs), 'END:VCALENDAR'].join('\r\n')
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([body], { type: 'text/calendar;charset=utf-8' }))
+  a.href = URL.createObjectURL(new Blob([calendarIcs(events)], { type: 'text/calendar;charset=utf-8' }))
   a.download = events.length === 1 ? `${events[0].title || 'lich-hoc'}.ics` : 'lich-hoc-muc.ics'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)
