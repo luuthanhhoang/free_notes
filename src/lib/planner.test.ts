@@ -170,3 +170,27 @@ describe('occurrences', () => {
     }
   })
 })
+
+describe('parseQuick — lặp lại & thời lượng', () => {
+  it('hằng ngày / mỗi tuần / hằng tháng; chưa có ngày thì lấy hôm nay', () => {
+    expect(parseQuick('Học từ vựng hằng ngày 21h')).toMatchObject({ title: 'Học từ vựng', repeat: { every: 'day' }, due: '2026-12-09', dueTime: '21:00' })
+    expect(parseQuick('Dọn bàn mỗi tuần')).toMatchObject({ title: 'Dọn bàn', repeat: { every: 'week' } })
+    expect(parseQuick('Đóng học phí hằng tháng')).toMatchObject({ repeat: { every: 'month' } })
+    expect(parseQuick('Chạy bộ ngày thường')).toMatchObject({ title: 'Chạy bộ', repeat: { every: 'weekday' }, due: '2026-12-09' })
+  })
+
+  it('mỗi T2 T5 → lặp tuần các thứ đó, hạn là thứ gần nhất', () => {
+    expect(parseQuick('Nộp nhật ký mỗi T2 T5')).toMatchObject({ title: 'Nộp nhật ký', repeat: { every: 'week', days: [1, 4] }, due: '2026-12-10' })
+    expect(parseQuick('Họp lớp hằng thứ 4')).toMatchObject({ title: 'Họp lớp', repeat: { every: 'week', days: [3] }, due: '2026-12-09' })
+  })
+
+  it('thời lượng 30p, 1 tiếng', () => {
+    expect(parseQuick('Ôn hoá 45p mai')).toMatchObject({ title: 'Ôn hoá', minutes: 45, due: '2026-12-10' })
+    expect(parseQuick('Đọc sách 1 tiếng')).toMatchObject({ title: 'Đọc sách', minutes: 60 })
+  })
+
+  it('“mai” trong “mỗi ngày” không bị hiểu nhầm, không có từ khoá thì không có repeat', () => {
+    expect(parseQuick('Uống nước mỗi ngày')).toMatchObject({ due: '2026-12-09' })
+    expect(parseQuick('Đọc sách')).not.toHaveProperty('repeat')
+  })
+})

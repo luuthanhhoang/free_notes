@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { ArrowRight, CalendarDays, CheckCheck, Flame, Layers, Play, Sprout } from 'lucide-react'
+import { ArrowRight, CalendarDays, CheckCheck, Flame, GraduationCap, Layers, Play, Sprout } from 'lucide-react'
 import { goCalendar, goFocus, goTasks, openPage, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,8 @@ import { fmtClock } from '@/focus/FocusWidget'
 import { elapsed, progress, remaining, startFocus, useFocus, useNow } from '@/focus/store'
 import { focusByTask, nextTask, sessionMinutes, streaks } from '@/focus/stats'
 import { useDueCards } from '@/focus/useDueCards'
-import { addDays, hhmm, occurrences, startOfDay, todayKey, useItems } from '@/lib/planner'
+import { addDays, dayKey, dayPhrase, hhmm, occurrences, startOfDay, todayKey, useItems } from '@/lib/planner'
+import { daysUntil } from '@/lib/schedule'
 import { QuickAdd } from './TasksPage'
 import { focusOnTask, PageChip, TaskRow } from './shared'
 
@@ -44,6 +45,17 @@ export default function TodayPanel() {
       .filter((o) => o.at + o.e.minutes * 60_000 > now)
       .sort((a, b) => a.at - b.at)
       .slice(0, 3)
+  }, [events, now])
+
+  const nextExam = useMemo(() => {
+    const from = startOfDay(now).getTime()
+    let best: { title: string; at: number; color: string } | null = null
+    for (const e of events ?? []) {
+      if (e.type !== 'exam') continue
+      const at = occurrences(e, Math.max(from, now), addDays(from, 15).getTime())[0]
+      if (at !== undefined && (!best || at < best.at)) best = { title: e.title, at, color: e.color }
+    }
+    return best
   }, [events, now])
 
   const dayStart = startOfDay(now).getTime()
@@ -85,7 +97,7 @@ export default function TodayPanel() {
               ))}
             </div>
           ) : (
-            <p className="px-2 py-4 text-center text-sm text-muted-foreground">Không còn việc nào cho hôm nay ✨</p>
+            <p className="px-2 py-4 text-center text-sm text-muted-foreground">Không còn việc nào cho hôm nay.</p>
           )}
         </div>
 
@@ -165,6 +177,15 @@ export default function TodayPanel() {
           {/* Lịch học */}
           <div className="rounded-xl border bg-card p-3 shadow-card">
             <CardHead icon={<CalendarDays />} title="Lịch học hôm nay" onMore={goCalendar} />
+            {nextExam && (
+              <button onClick={goCalendar} className="mb-1 flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs text-muted-foreground hover:bg-accent">
+                <GraduationCap className="size-3.5 shrink-0" style={{ color: nextExam.color }} />
+                <span className="min-w-0 flex-1 truncate">
+                  Thi <b className="font-medium text-foreground">{nextExam.title}</b> · {dayPhrase(dayKey(nextExam.at))} {hhmm(nextExam.at)}
+                </span>
+                <span className="shrink-0 font-medium text-ink tabular-nums">{daysUntil(nextExam.at, now) <= 0 ? 'hôm nay' : `còn ${daysUntil(nextExam.at, now)} ngày`}</span>
+              </button>
+            )}
             {classes.length ? (
               <ul className="space-y-1">
                 {classes.map(({ e, at }, i) => {
