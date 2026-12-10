@@ -623,7 +623,7 @@ function ShortcutHelp() {
 function NameInput({ initial = '', onDone }: { initial?: string; onDone: (v: string | null) => void }) {
   const [v, setV] = useState(initial)
   return (
-    <input
+    <input aria-label="Tên danh sách"
       autoFocus
       value={v}
       onChange={(e) => setV(e.target.value)}

@@ -63,7 +63,7 @@ export function SharePopover({ meta }: { meta: PageMeta }) {
             {on && (
               <div className="border-t p-3">
                 <div className="flex items-center gap-1.5">
-                  <input
+                  <input aria-label="Liên kết chia sẻ"
                     readOnly
                     value={url}
                     onFocus={(e) => e.currentTarget.select()}

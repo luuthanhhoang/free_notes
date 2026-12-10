@@ -60,9 +60,27 @@ Còn lại có chủ ý: placeholder tiêu đề lớn (`foreground/20–25`) l�
 
 `src/test/a11y.test.ts` chạy axe-core trong Vitest (happy-dom) trên nút icon, dòng việc, lưới giờ, lịch tháng + lịch trình, kiểm tra phím Alt dời khối, và một ca âm để chắc bộ kiểm tra bắt được lỗi. Tương phản không đo được trong happy-dom.
 
-## Chưa làm / còn lại
+## Đợt bổ sung (11/12/2026): hộp thoại, ôn thẻ, Môn học
 
-- Chưa quét axe các hộp thoại (Cài đặt, bảng lệnh, Ghi nhanh, thêm lịch học, chi tiết việc, thư viện mẫu, môn học) và màn ôn thẻ có thẻ thật, trang Môn học — cần quét tiếp.
-- Kéo thẻ trong FolderView vào thư mục: thay bằng Alt+→ trên cây trang; kéo việc từ khung "Chưa xếp giờ" vào lưới: đặt giờ trong chi tiết việc. Kéo khối trong trình soạn thảo: dùng ⌘/Ctrl+Shift+↑/↓ có sẵn.
-- Nút trong mỗi dòng cây trang (… và +) vẫn là điểm dừng Tab; có thể gom về một phím menu sau.
-- Chưa thử VoiceOver trên thiết bị thật.
+Đã quét axe, cả sáng và tối (chờ hoạt ảnh mở xong rồi mới đo):
+- Cài đặt (Tài khoản, Đồng bộ & dữ liệu, Nhập từ app khác, Giao diện), bảng lệnh ⌘K, thư viện mẫu, Ghi nhanh (⌥N), thêm môn học, thêm lịch học, chi tiết việc, hộp xin quyền micro.
+- Màn ôn thẻ (mặt trước, mặt sau, nút chấm), trang Môn học (Tổng quan, Ghi chú, Thẻ, Ghi âm, Việc, Lịch), trang Thư mục.
+
+Kết quả: **0 lỗi serious/critical**. Đã sửa:
+- Chi tiết việc: ô chọn “Nhắc” và ô số phiên không có nhãn (critical) → có nhãn; mỗi dòng trường là `role=group` mang tên trường.
+- Nút chấm điểm ôn thẻ và các chữ màu `amber/emerald/sky-600` (3.2–4.0:1) → `-700` trên toàn app (giao diện tối giữ `-400`).
+- Đánh dấu vàng trong trang văn bản ở giao diện tối (chữ sáng trên vàng 55%: 3.1:1) → dùng `--hl-yellow` tối (8.0:1).
+- Nhãn màu môn học (“Môn học”, tên môn ở thanh bên, tên khối trong lịch) pha 70–75% màu môn với chữ → 55%; màu sáng như hổ phách nay đạt AA.
+- Gắn nhãn cho mọi ô nhập còn thiếu (ô liên kết, tìm trang, việc con, tên việc, ghi chú, nhãn, tên buổi học, địa điểm, tên danh sách, nghĩa trong Tra cứu, việc đang tập trung, số phút trong Tuỳ chỉnh tập trung, tên hiển thị/email/xác nhận xoá trong Cài đặt, tìm biểu tượng, liên kết chia sẻ, gõ đáp án, tỷ lệ nhớ, tìm thẻ, ghi chú bản ghi, công thức LaTeX).
+- Trang đăng nhập: lỗi gắn với ô (`aria-invalid` + `aria-describedby` trỏ tới thông báo lỗi).
+- Ôn thẻ: có `h1` ẩn “Phiên ôn tập”; lật thẻ thì focus sang nút “Được”, chấm xong thì focus về “Hiện đáp án” (trước đó rơi về `<body>`); vùng đáp án là vùng live để VoiceOver đọc khi lật; nút chấm có `aria-keyshortcuts`.
+
+Bàn phím:
+- Thư mục: menu “…” của mỗi thẻ có “Chuyển vào thư mục” (thay cho kéo thẻ thả vào thư mục).
+- Cây trang: nút “…” và “+” trong từng dòng không còn là điểm dừng Tab (trước đó mỗi trang thêm 2 điểm dừng). **Shift+F10** hoặc phím Menu trên dòng mở menu thao tác; đóng menu thì focus về dòng. Câu hướng dẫn cho trình đọc màn hình chuyển ra ngoài `role=tree`.
+
+## Còn lại
+
+- Chưa thử VoiceOver trên thiết bị thật (macOS/iPad): cần người dùng thử theo danh sách kiểm tra thiết bị.
+- Kéo việc từ khung “Chưa xếp giờ” vào lưới lịch: làm bằng bàn phím qua ô hạn/giờ trong chi tiết việc (chưa có phím tắt riêng).
+- Hỏi AI và Nhập (Anki/Notion/Markdown) chỉ quét qua tab Nhập trong Cài đặt; luồng nhập có tệp thật chưa quét.

@@ -1566,7 +1566,7 @@ function LinkEditor({
           onSave(/^https?:\/\//i.test(v) ? v : `https://${v}`)
         }}
       >
-        <input
+        <input aria-label="Địa chỉ liên kết"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           placeholder="vd: vi.wikipedia.org"

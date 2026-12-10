@@ -391,7 +391,7 @@ export function firstRepeatDay(r: TaskRepeat, from: string): string {
 export const LIST_COLORS = ['#7c5cff', '#2f80ed', '#16a34a', '#f59e0b', '#ef4444', '#ec4899', '#0ea5e9', '#64748b']
 export const PRIORITY: Record<Priority, { label: string; cls: string; dot: string }> = {
   3: { label: 'Cao', cls: 'text-red-600 dark:text-red-400', dot: 'bg-red-500' },
-  2: { label: 'Vừa', cls: 'text-amber-600 dark:text-amber-400', dot: 'bg-amber-500' },
-  1: { label: 'Thấp', cls: 'text-sky-600 dark:text-sky-400', dot: 'bg-sky-500' },
+  2: { label: 'Vừa', cls: 'text-amber-700 dark:text-amber-400', dot: 'bg-amber-500' },
+  1: { label: 'Thấp', cls: 'text-sky-700 dark:text-sky-400', dot: 'bg-sky-500' },
   0: { label: 'Không', cls: 'text-muted-foreground', dot: 'bg-muted-foreground/40' },
 }

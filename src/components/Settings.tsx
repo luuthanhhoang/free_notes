@@ -163,7 +163,7 @@ function AccountTab({ onClose }: { onClose: () => void }) {
             })
           }}
         >
-          <Input value={name} onChange={(e) => setName(e.target.value)} className="max-w-xs" maxLength={80} />
+          <Input aria-label="Tên hiển thị" value={name} onChange={(e) => setName(e.target.value)} className="max-w-xs" maxLength={80} />
           <Button type="submit" variant="outline" disabled={busy === 'name' || name.trim() === (profile?.display_name ?? '')}>
             {busy === 'name' && <Loader2 className="animate-spin" />} Lưu
           </Button>
@@ -181,7 +181,7 @@ function AccountTab({ onClose }: { onClose: () => void }) {
             })
           }}
         >
-          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="max-w-xs" />
+          <Input aria-label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="max-w-xs" />
           <Button type="submit" variant="outline" disabled={busy === 'email' || email.trim() === user.email}>
             {busy === 'email' && <Loader2 className="animate-spin" />} Đổi email
           </Button>
@@ -245,7 +245,7 @@ function AccountTab({ onClose }: { onClose: () => void }) {
               Mọi ghi chú, sổ viết tay và tệp PDF của {user.email} sẽ bị xoá khỏi máy chủ. Gõ <b>XOÁ</b> để xác nhận.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <Input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="XOÁ" autoFocus />
+          <Input aria-label="Gõ XOÁ để xác nhận" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="XOÁ" autoFocus />
           <AlertDialogFooter>
             <AlertDialogCancel>Giữ tài khoản</AlertDialogCancel>
             <AlertDialogAction
@@ -482,9 +482,9 @@ export function SyncBadge({ compact }: { compact?: boolean }) {
   const s = useSync()
   const map = {
     off: { Icon: CloudOff, label: 'Chỉ trên máy', cls: 'text-muted-foreground' },
-    idle: { Icon: Cloud, label: s.pending ? 'Chờ đồng bộ' : 'Đã đồng bộ', cls: 'text-emerald-600 dark:text-emerald-400' },
+    idle: { Icon: Cloud, label: s.pending ? 'Chờ đồng bộ' : 'Đã đồng bộ', cls: 'text-emerald-700 dark:text-emerald-400' },
     syncing: { Icon: RefreshCw, label: 'Đang đồng bộ', cls: 'text-ink' },
-    offline: { Icon: CloudOff, label: 'Ngoại tuyến', cls: 'text-amber-600 dark:text-amber-400' },
+    offline: { Icon: CloudOff, label: 'Ngoại tuyến', cls: 'text-amber-700 dark:text-amber-400' },
     error: { Icon: CloudOff, label: 'Lỗi đồng bộ', cls: 'text-destructive' },
   }[s.status]
   return (

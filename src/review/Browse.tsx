@@ -117,7 +117,7 @@ export default function Browse() {
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex h-10 min-w-0 flex-1 basis-64 items-center gap-2 rounded-xl border bg-card px-3 shadow-card focus-within:border-ink/40 focus-within:ring-4 focus-within:ring-ink-soft">
           <Search className="size-4 shrink-0 text-muted-foreground" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm trong mặt trước, mặt sau, nhãn…" className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none" />
+          <input aria-label="Tìm thẻ" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm trong mặt trước, mặt sau, nhãn…" className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none" />
           {q && (
             <button onClick={() => setQ('')} className="text-muted-foreground hover:text-foreground" aria-label="Xoá tìm kiếm">
               <X className="size-4" />

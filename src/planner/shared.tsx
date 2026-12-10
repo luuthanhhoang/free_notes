@@ -89,7 +89,7 @@ export function PagePicker({ value, onChange, children }: { value?: string | nul
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-1.5">
-        <input
+        <input aria-label="Tìm trang ghi chú"
           autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -391,7 +391,7 @@ export const TaskRow = memo(function TaskRow({
                     e.stopPropagation()
                     setExpand((x) => !x)
                   }}
-                  className={cn('-mx-1 inline-flex items-center gap-1 rounded px-1 text-[11.5px] tabular-nums hover:bg-accent', sub.done === sub.total ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')}
+                  className={cn('-mx-1 inline-flex items-center gap-1 rounded px-1 text-[11.5px] tabular-nums hover:bg-accent', sub.done === sub.total ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}
                   aria-expanded={expand}
                   title={expand ? 'Thu gọn việc con' : 'Xem việc con'}
                 >
@@ -609,7 +609,7 @@ export function SubtaskList({ t, dense }: { t: Task; dense?: boolean }) {
       ))}
       <div className="flex items-center gap-2.5 px-1 py-1">
         <Plus className="size-[15px] shrink-0 text-muted-foreground" />
-        <input
+        <input aria-label="Thêm việc con"
           value={v}
           onChange={(e) => setV(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && add()}
@@ -663,7 +663,7 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
           <div className="pt-1.5">
             <CheckCircle done={task.status === 'done'} priority={task.priority} onToggle={() => toggleTask(task)} />
           </div>
-          <textarea
+          <textarea aria-label="Tên việc"
             defaultValue={task.title}
             onBlur={(e) => e.target.value.trim() !== task.title && set({ title: e.target.value.trim() })}
             onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), (e.target as HTMLTextAreaElement).blur())}
@@ -673,7 +673,7 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
           />
         </div>
         <div className="space-y-3 px-5 pt-3 pb-4 sm:pl-[52px]">
-          <textarea
+          <textarea aria-label="Ghi chú thêm"
             defaultValue={task.notes ?? ''}
             onBlur={(e) => e.target.value !== (task.notes ?? '') && set({ notes: e.target.value })}
             placeholder="Ghi chú thêm…"
@@ -785,6 +785,7 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
               <select
                 value={task.remind ?? 0}
                 onChange={(e) => set({ remind: Number(e.target.value) })}
+                aria-label="Nhắc trước"
                 className="h-7 rounded-md border bg-background px-2 text-xs"
               >
                 {REMIND_OPTS.map((o) => (
@@ -837,6 +838,7 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
                 max={50}
                 value={task.estimate ?? 0}
                 onChange={(e) => set({ estimate: Math.max(0, Number(e.target.value) || 0) })}
+                aria-label="Số phiên dự kiến"
                 className="h-7 w-14 rounded-md border bg-background px-2 text-right text-xs tabular-nums"
               />
             </div>
@@ -852,7 +854,7 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
             </div>
           </Field>
           <Field icon={<span className="text-xs">#</span>} label="Nhãn">
-            <input
+            <input aria-label="Nhãn, cách nhau bằng dấu cách"
               defaultValue={task.tags?.join(' ') ?? ''}
               onBlur={(e) =>
                 set({
@@ -900,7 +902,7 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
 
 function Field({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-3 text-sm max-sm:flex-col max-sm:gap-1.5">
+    <div role="group" aria-label={label} className="flex items-start gap-3 text-sm max-sm:flex-col max-sm:gap-1.5">
       <span className="flex w-24 shrink-0 items-center gap-1.5 pt-1 text-xs text-muted-foreground [&_svg]:size-3.5">
         {icon}
         {label}

@@ -29,7 +29,7 @@ export function EmojiPicker({ value, onChange }: { value: string; onChange: (e: 
     <div className="w-[19.5rem]">
       <div className="flex items-center gap-2 border-b px-3">
         <Search className="size-4 text-muted-foreground" />
-        <input
+        <input aria-label="Tìm biểu tượng"
           autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}

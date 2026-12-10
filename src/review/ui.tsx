@@ -105,8 +105,8 @@ export function Counts({ fresh, learning, review, className, active }: { fresh: 
   return (
     <span className={cn('inline-flex items-center gap-3 text-sm font-medium', className)}>
       {cell(fresh, 'text-ink', 'fresh')}
-      {cell(learning, 'text-amber-600 dark:text-amber-400', 'learning')}
-      {cell(review, 'text-emerald-600 dark:text-emerald-400', 'review')}
+      {cell(learning, 'text-amber-700 dark:text-amber-400', 'learning')}
+      {cell(review, 'text-emerald-700 dark:text-emerald-400', 'review')}
     </span>
   )
 }

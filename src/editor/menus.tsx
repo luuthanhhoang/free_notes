@@ -194,7 +194,7 @@ export function MathEditor({ draft, onSave, onRemove, onClose }: {
       className="fixed z-50 w-[min(26rem,calc(100vw-16px))] rounded-xl border bg-popover p-2 text-popover-foreground shadow-pop animate-in fade-in zoom-in-95 duration-100"
       style={pos}
     >
-      <textarea
+      <textarea aria-label="Công thức LaTeX"
         ref={ref}
         value={latex}
         onChange={(e) => setLatex(e.target.value)}

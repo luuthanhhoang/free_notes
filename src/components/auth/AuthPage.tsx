@@ -177,6 +177,8 @@ export function AuthPage({ mode }: { mode: Mode }) {
                     <Input
                       type="email"
                       required
+                      aria-invalid={!!error || undefined}
+                      aria-describedby={error ? 'auth-error' : undefined}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       autoComplete="email"
@@ -202,6 +204,8 @@ export function AuthPage({ mode }: { mode: Mode }) {
                       <Input
                         type={showPw ? 'text' : 'password'}
                         required
+                        aria-invalid={!!error || undefined}
+                        aria-describedby={error ? 'auth-error' : undefined}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -223,7 +227,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
                 )}
 
                 {error && (
-                  <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  <p id="auth-error" role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
                     {error}
                   </p>
                 )}

@@ -676,7 +676,7 @@ export function NoteBox({ memo, placeholder = 'Ý chính, việc cần nghe lạ
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   return (
-    <Textarea
+    <Textarea aria-label="Ghi chú cho bản ghi"
       value={v}
       onChange={(e) => {
         const next = e.target.value
