@@ -73,6 +73,22 @@ function applyJSON(doc: Y.Doc, schema: Schema, json: JSONContent, origin: unknow
   doc.transact(() => updateYFragment(doc, doc.getXmlFragment(Y_FIELD), node, { mapping: new Map(), isOMark: new Map() }), origin)
 }
 
+/** So sánh JSON không phụ thuộc thứ tự khoá (jsonb của Postgres sắp lại khoá) */
+export function sameJSON(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const bb = b as unknown[]
+    return a.length === bb.length && a.every((x, i) => sameJSON(x, bb[i]))
+  }
+  const ao = a as Record<string, unknown>
+  const bo = b as Record<string, unknown>
+  const ka = Object.keys(ao).filter((k) => ao[k] !== undefined)
+  const kb = Object.keys(bo).filter((k) => bo[k] !== undefined)
+  return ka.length === kb.length && ka.every((k) => sameJSON(ao[k], bo[k]))
+}
+
 /* ---------- Mã hoá ---------- */
 
 export function toBase64(u: Uint8Array) {
@@ -123,7 +139,7 @@ export async function buildSeed(json: JSONContent | undefined) {
 
 /* ---------- Y.Doc đang mở (đếm tham chiếu) ---------- */
 
-interface Live {
+export interface LiveDoc {
   key: string
   pageId: string
   store: MucDB
@@ -136,8 +152,8 @@ interface Live {
   /** có sửa cục bộ chưa dựng lại JSON */
   localChange: boolean
 }
-const live = new Map<string, Live>()
-const loading = new Map<string, Promise<Live>>()
+const live = new Map<string, LiveDoc>()
+const loading = new Map<string, Promise<LiveDoc>>()
 const keyOf = (store: MucDB, pageId: string) => `${store.name}\u0000${pageId}`
 
 const SAVE_DELAY = 250
@@ -203,7 +219,7 @@ export async function compactLocal(pageId: string, store: MucDB = db) {
   })
 }
 
-function attach(l: Live) {
+function attach(l: LiveDoc) {
   l.doc.on('update', (u: Uint8Array, origin: unknown) => {
     if (isStored(origin)) return
     l.buf.push(u)
@@ -216,7 +232,7 @@ function attach(l: Live) {
 }
 
 /** Ghi các update cục bộ đang gom thành một hàng chờ đẩy */
-function save(l: Live): Promise<void> {
+function save(l: LiveDoc): Promise<void> {
   clearTimeout(l.saveTimer)
   l.saveTimer = undefined
   if (!l.buf.length) return l.saving
@@ -235,7 +251,7 @@ function save(l: Live): Promise<void> {
   return l.saving
 }
 
-async function materializeLive(l: Live) {
+async function materializeLive(l: LiveDoc) {
   clearTimeout(l.matTimer)
   l.matTimer = undefined
   const local = l.localChange
@@ -244,7 +260,7 @@ async function materializeLive(l: Live) {
 }
 
 /** Mở Y.Doc của trang (phải có sẵn: gọi ensureY trước). Nhớ release khi xong. */
-export async function acquire(pageId: string, store: MucDB = db): Promise<Live> {
+export async function acquire(pageId: string, store: MucDB = db): Promise<LiveDoc> {
   const key = keyOf(store, pageId)
   const cur = live.get(key)
   if (cur) {
@@ -255,7 +271,7 @@ export async function acquire(pageId: string, store: MucDB = db): Promise<Live> 
   if (!p) {
     p = (async () => {
       const doc = await loadDoc(pageId, store)
-      const l: Live = { key, pageId, store, doc, refs: 0, buf: [], saving: Promise.resolve(), localChange: false }
+      const l: LiveDoc = { key, pageId, store, doc, refs: 0, buf: [], saving: Promise.resolve(), localChange: false }
       attach(l)
       channelFor(store)
       live.set(key, l)
@@ -268,7 +284,7 @@ export async function acquire(pageId: string, store: MucDB = db): Promise<Live> 
   return l
 }
 
-export async function release(l: Live) {
+export async function release(l: LiveDoc) {
   l.refs--
   if (l.refs > 0) return
   await flushLive(l)
@@ -277,7 +293,7 @@ export async function release(l: Live) {
   l.doc.destroy()
 }
 
-async function flushLive(l: Live) {
+async function flushLive(l: LiveDoc) {
   await save(l)
   if (l.matTimer !== undefined || l.localChange) await materializeLive(l)
 }
@@ -320,7 +336,10 @@ export function ensureY(pageId: string, store: MucDB = db): Promise<boolean> {
       })
       if (created) {
         localListeners.forEach((f) => f())
-        await materialize(pageId, store)
+        // seed lấy từ chính JSON này → đánh dấu đã vào Y.Doc (không đi vòng qua reconcileLocal: tránh tự chờ mình).
+        // JSON vừa bị ghi tiếp trong lúc chuyển → để reconcileLocal đưa phần mới vào, không đè.
+        const now = await store.contents.get(pageId)
+        if (sameJSON(now?.doc ?? null, c.doc ?? null)) await materialize(pageId, store, { reconciling: true })
       }
       return true
     })().finally(() => ensuring.delete(key))
@@ -345,8 +364,16 @@ export async function migrateAll(store: MucDB = db) {
 /* ---------- Dựng lại JSON ---------- */
 
 /** Dựng lại `contents.doc` từ Y.Doc; true nếu JSON đổi */
-export async function materialize(pageId: string, store: MucDB = db, opts: { local?: boolean; doc?: Y.Doc } = {}) {
+export async function materialize(pageId: string, store: MucDB = db, opts: { local?: boolean; doc?: Y.Doc; reconciling?: boolean } = {}) {
   if (!(await store.ydocs.get(pageId))) return false
+  // JSON ghi thẳng chưa vào Y.Doc → đưa vào trước, không được đè mất
+  if (!opts.reconciling) {
+    const pending = await store.contents.get(pageId)
+    if (pending?.doc && pending.yjs === 0) {
+      await reconcileLocal(pageId, store)
+      return true
+    }
+  }
   const schema = await docSchema()
   const l = opts.doc ? null : live.get(keyOf(store, pageId))
   const doc = opts.doc ?? l?.doc ?? (await loadDoc(pageId, store))
@@ -356,7 +383,7 @@ export async function materialize(pageId: string, store: MucDB = db, opts: { loc
     if (!c) return false
     const before = c.doc ? JSON.stringify(c.doc) : ''
     const after = JSON.stringify(json)
-    if (before === after) {
+    if (c.doc && sameJSON(c.doc, json)) {
       // chỉ đánh dấu, không cần đẩy lại
       if (c.yjs !== 1) await remoteTx(() => store.contents.update(pageId, { yjs: 1 }), store).catch(() => {})
       return false
@@ -380,6 +407,7 @@ export async function materialize(pageId: string, store: MucDB = db, opts: { loc
 /** Sửa trang qua JSON: fn nhận JSON hiện tại (từ Y.Doc, không phải bản dựng lại có thể cũ), trả JSON mới; chỉ phần khác được ghi vào Y.Doc. */
 export async function updateDocJSON(pageId: string, fn: (doc: JSONContent) => JSONContent | null | undefined, store: MucDB = db) {
   if (!(await ensureY(pageId, store))) return false
+  await reconcileLocal(pageId, store)
   const schema = await docSchema()
   const l = await acquire(pageId, store)
   try {
@@ -398,6 +426,7 @@ export type CardPatch = (card: Record<string, unknown>) => Record<string, unknow
 /** Ôn tập: chỉ đổi thuộc tính `card` của đúng khối thẻ trong Y.Doc → máy khác đang gõ chữ không bị đè */
 export async function mutateCards(pageId: string, patches: Map<string, CardPatch[]>, store: MucDB = db) {
   if (!(await ensureY(pageId, store))) return false
+  await reconcileLocal(pageId, store)
   const l = await acquire(pageId, store)
   let hit = false
   try {
@@ -463,7 +492,7 @@ export async function diffToJSON(pageId: string, json: JSONContent, store: MucDB
   const schema = await docSchema()
   const clone = new Y.Doc()
   Y.applyUpdate(clone, await readState(pageId, store))
-  if (JSON.stringify(docToJSON(clone, schema)) === JSON.stringify(nodeFromJSON(schema, json).toJSON())) {
+  if (sameJSON(docToJSON(clone, schema), nodeFromJSON(schema, json).toJSON())) {
     clone.destroy()
     return null
   }
@@ -505,16 +534,21 @@ export function reconcileLocal(pageId: string, store: MucDB = db): Promise<void>
       const c = await store.contents.get(pageId)
       if (!c?.doc || c.yjs === 1 || c.notebook) return
       if (!(await store.ydocs.get(pageId))) {
-        await ensureY(pageId, store)
-        return
+        if (!(await ensureY(pageId, store))) return
+        const again = await store.contents.get(pageId)
+        if (!again?.doc || again.yjs === 1) return
+        c.doc = again.doc
       }
       const schema = await docSchema()
       const l = await acquire(pageId, store)
       try {
         applyJSON(l.doc, schema, c.doc, LOCAL)
-        await flushLive(l)
+        await save(l)
         // JSON có thể khớp sẵn (không có update) → vẫn đánh dấu đã vào Y.Doc
-        await materialize(pageId, store, { doc: l.doc })
+        clearTimeout(l.matTimer)
+        l.matTimer = undefined
+        l.localChange = false
+        await materialize(pageId, store, { doc: l.doc, reconciling: true, local: true })
       } finally {
         await release(l)
       }

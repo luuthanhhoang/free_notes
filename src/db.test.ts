@@ -16,13 +16,13 @@ describe('nâng cấp kho cục bộ', () => {
 
     const db = openStandalone(name)
     await db.open()
-    expect(db.verno).toBe(6)
+    expect(db.verno).toBe(7)
     expect(await db.pages.get('p1')).toMatchObject({ title: 'Cũ', dirty: 1 })
     expect((await db.pages.get('p1'))!.rev).toBeGreaterThan(0)
     expect(await db.contents.get('p1')).toMatchObject({ dirty: 1 })
     expect(await db.pages.where('dirty').equals(1).count()).toBe(1)
     // các bảng thêm ở phiên bản sau đều có và dùng được
-    for (const t of ['versions', 'ocr', 'items', 'packs', 'dict'] as const) expect(await db[t].count()).toBe(0)
+    for (const t of ['versions', 'ocr', 'items', 'packs', 'dict', 'ydocs', 'yupdates'] as const) expect(await db[t].count()).toBe(0)
     await db.items.add({ id: 'task-1', kind: 'task', data: {} })
     expect(await db.items.where('kind').equals('task').count()).toBe(1)
     db.close()

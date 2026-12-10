@@ -20,6 +20,7 @@ import {
   onLocalYUpdate,
   readJSON,
   readState,
+  sameJSON,
   reconcileAllLocal,
   replaceState,
   toBase64,
@@ -90,6 +91,7 @@ export function startSync(uid: string) {
   itemsMissing = false // thử lại: có thể vừa chạy migration
   yMissing = false
   yRevMissing = false
+  yProbed = false
   firstSync = new Promise((r) => (firstSyncResolve = r))
   setState({ status: navigator.onLine ? 'idle' : 'offline', error: '', lastSyncedAt: Number(localStorage.getItem(`fn:synced:${uid}`)) || 0 })
 
@@ -295,6 +297,7 @@ async function push(uid: string, store: MucDB) {
     await reconcileAllLocal(store)
     await flushAll()
   }
+  await probeY()
   await pushY(uid, store)
 
   // 4. Nội dung — gom theo dung lượng (~1.5 MB mỗi lượt)
@@ -307,7 +310,7 @@ async function push(uid: string, store: MucDB) {
       const rev = Math.round(c.rev ?? Date.now())
       const row: Record<string, unknown> = { id: c.id, user_id: uid, doc: c.doc ?? null, notebook: c.notebook ?? null, rev }
       // y_rev = rev: JSON này là bản dựng lại từ Y.Doc (máy khác không cần đưa nó vào Y.Doc nữa)
-      if (!yRevMissing) row.y_rev = c.doc && c.yjs === 1 && yjsEnabled() ? rev : null
+      if (!yRevMissing) row.y_rev = c.doc && c.yjs === 1 && ySyncOn() ? rev : null
       return row
     })
     let { error } = await sb.from('page_contents').upsert(rows, { onConflict: 'id' })
@@ -555,6 +558,18 @@ async function pull(uid: string, store: MucDB): Promise<boolean> {
 /* Máy chủ chưa chạy migration page_updates → mỗi máy giữ Y.Doc riêng, trao đổi JSON như cũ */
 let yMissing = false
 let yRevMissing = false
+let yProbed = false
+
+/** Một lần mỗi phiên: máy chủ đã có bảng page_updates chưa (trước khi ghi y_rev) */
+async function probeY() {
+  if (yProbed || !yjsEnabled()) return
+  const { error } = await supabase!.from('page_updates').select('id').limit(1)
+  if (isMissingY(error)) {
+    yMissing = true
+    warnMissingY()
+  } else if (error) throw error
+  yProbed = true
+}
 const ySyncOn = () => yjsEnabled() && !yMissing
 let yWarned = false
 function warnMissingY() {
@@ -686,7 +701,7 @@ async function resolveSeedConflict(uid: string, pageId: string, store: MucDB) {
     seedJSON = docToJSON(d, schema)
     d.destroy()
   }
-  const hadEdits = rec?.seedDirty === 1 || !seedJSON || JSON.stringify(ours) !== JSON.stringify(seedJSON)
+  const hadEdits = rec?.seedDirty === 1 || !seedJSON || !sameJSON(ours, seedJSON)
   if (store === db) await snapshot(pageId, 'remote', { doc: ours }).catch(() => {})
 
   const serverSeed = rows.find((r) => r.kind === 'seed')
@@ -697,7 +712,11 @@ async function resolveSeedConflict(uid: string, pageId: string, store: MucDB) {
     serverSeed?.hash ?? '',
     store,
   )
-  if (hadEdits && JSON.stringify(ours) !== JSON.stringify(serverJSON)) await updateDocJSON(pageId, () => ours, store)
+  if (hadEdits && !sameJSON(ours, serverJSON)) {
+    // Bản trên máy chủ (có thể gồm chữ máy khác sửa sau khi chuyển) vào lịch sử trước khi áp bản của mình lên
+    if (store === db) await snapshot(pageId, 'remote', { doc: serverJSON }).catch(() => {})
+    await updateDocJSON(pageId, () => ours, store)
+  }
   else await materialize(pageId, store)
 }
 
