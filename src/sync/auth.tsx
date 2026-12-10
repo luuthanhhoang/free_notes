@@ -4,7 +4,7 @@ import type { Session, User } from '@supabase/supabase-js'
 import { supabase, type OAuthProvider } from '@/lib/supabase'
 import { GUEST_DB, currentDbName, dbNameFor, switchDatabase } from '@/db'
 import { navigate } from '@/lib/router'
-import { firstSync, getSyncState, startSync, stopSync, subscribeSync, syncNow } from './engine'
+import { countPending, firstSync, getSyncState, startSync, stopSync, subscribeSync, syncNow } from './engine'
 
 export interface Profile {
   display_name: string
@@ -97,7 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const uid = uidRef.current
     // Cố đẩy nốt thay đổi trước khi rời đi
     await syncNow()
-    const { pending } = getSyncState()
+    const pending = await countPending()
     if (pending > 0 && !opts.force) return { ok: false, pending }
     await supabase.auth.signOut({ scope: 'local' })
     // Dữ liệu đã nằm an toàn trên máy chủ → xoá bản sao trên máy này (máy dùng chung vẫn an toàn)

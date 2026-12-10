@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "preview": "vite preview",
     "pwa:assets": "node scripts/pwa-assets.mjs",
     "pwa:screenshots": "node scripts/pwa-screenshots.mjs"
@@ -56,10 +59,13 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
+    "happy-dom": "^21.0.4",
     "sharp": "^0.35.6",
     "supabase": "^3.5.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^4.1.12"
   }
 }

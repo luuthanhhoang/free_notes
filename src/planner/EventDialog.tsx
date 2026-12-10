@@ -87,7 +87,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
   }
 
   const studyNow = () => {
-    startFocus({ minutes, label: title.trim() || 'Buổi học', pageId, mode: 'timer' })
+    startFocus({ minutes, label: title.trim() || 'Buổi học', pageId, eventId: draft.id ?? null, mode: 'timer' })
     onClose()
   }
 

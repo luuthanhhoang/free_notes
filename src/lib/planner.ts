@@ -72,9 +72,15 @@ export interface FocusSession {
   label?: string
   taskId?: string | null
   pageId?: string | null
+  /** buổi học (lịch) đã bắt đầu phiên này */
+  eventId?: string | null
+  /** thời gian tập trung thật (ms), đã trừ lúc tạm dừng — phiên cũ không có */
+  focused?: number
+  /** ghi chú sau phiên: đã làm được gì */
+  note?: string
 }
 
-export type PlantKind = 'sprout' | 'tulip' | 'bamboo' | 'pine' | 'sakura' | 'cactus'
+export type PlantKind = 'sprout' | 'tulip' | 'bamboo' | 'pine' | 'sakura' | 'cactus' | 'sunflower' | 'maple' | 'lavender' | 'bonsai'
 
 type DataOf<K extends ItemKind> = K extends 'task' ? Task : K extends 'tasklist' ? TaskList : K extends 'event' ? StudyEvent : FocusSession
 
@@ -166,7 +172,7 @@ export function occurrences(e: StudyEvent, from: number, to: number): number[] {
   const first = new Date(e.start)
   const end = Math.min(to, e.until ? e.until + DAY : Infinity)
   if (e.repeat === 'none') {
-    if (e.start >= from - e.minutes * 60_000 && e.start < to) out.push(e.start)
+    if (e.start + e.minutes * 60_000 > from && e.start < to) out.push(e.start)
     return out
   }
   // Đi từng ngày từ max(from, start) — đủ nhanh cho khoảng vài tuần

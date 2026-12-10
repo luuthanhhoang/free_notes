@@ -2,7 +2,7 @@ import { liveQuery, type Subscription } from 'dexie'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { snapshotBeforeRemote } from '@/lib/versions'
-import { db, remoteTx, type ItemKind, type PageContent, type PageKind, type PageMeta } from '@/db'
+import { db, remoteTx, type ItemKind, type MucDB, type PageContent, type PageKind, type PageMeta } from '@/db'
 
 /* Bộ máy đồng bộ
  * - Đẩy: bản ghi có dirty=1 → upsert lên Supabase (máy chủ tự bỏ bản cũ hơn theo `rev`).
@@ -44,7 +44,7 @@ export const onRemoteContent = (l: (ids: Set<string>) => void) => {
 let userId: string | null = null
 export const currentUserId = () => userId
 
-let running = false
+let inflight: Promise<void> | null = null
 let again = false
 let timer: number | undefined
 let retryDelay = 5000
@@ -62,6 +62,7 @@ export function startSync(uid: string) {
   if (!supabase) return
   stopSync()
   userId = uid
+  itemsMissing = false // thử lại: có thể vừa chạy migration
   firstSync = new Promise((r) => (firstSyncResolve = r))
   setState({ status: navigator.onLine ? 'idle' : 'offline', error: '', lastSyncedAt: Number(localStorage.getItem(`fn:synced:${uid}`)) || 0 })
 
@@ -72,15 +73,7 @@ export function startSync(uid: string) {
     .subscribe()
 
   // Đếm thay đổi chờ đồng bộ; có thay đổi mới → hẹn đồng bộ
-  pendingSub = liveQuery(async () => {
-    const [a, b, c, d] = await Promise.all([
-      db.pages.where('dirty').equals(1).count(),
-      db.contents.where('dirty').equals(1).count(),
-      db.files.where('dirty').equals(1).count(),
-      db.items.where('dirty').equals(1).count(),
-    ])
-    return a + b + c + d
-  }).subscribe((n) => {
+  pendingSub = liveQuery(() => countPending()).subscribe((n) => {
     setState({ pending: n })
     if (n > 0) scheduleSync(1500)
   })
@@ -92,7 +85,14 @@ export function startSync(uid: string) {
   scheduleSync(0)
 }
 
-export function stopSync() {
+/** Số bản ghi chưa đẩy lên máy chủ */
+export async function countPending(store: MucDB = db) {
+  const counts = await Promise.all([store.pages, store.contents, store.files, store.items].map((t) => t.where('dirty').equals(1).count()))
+  return counts.reduce((a, b) => a + b, 0)
+}
+
+/** Dừng đồng bộ; trả về lời hứa xong khi lượt đang chạy (nếu có) kết thúc */
+export function stopSync(): Promise<void> {
   clearTimeout(timer)
   clearInterval(interval)
   pendingSub?.unsubscribe()
@@ -106,6 +106,7 @@ export function stopSync() {
   firstSyncResolve?.()
   firstSyncResolve = null
   setState({ status: 'off', pending: 0, error: '' })
+  return inflight ?? Promise.resolve()
 }
 
 export function scheduleSync(delay = 1200) {
@@ -114,31 +115,51 @@ export function scheduleSync(delay = 1200) {
   timer = window.setTimeout(() => void syncNow(), delay)
 }
 
-export async function syncNow() {
-  if (!supabase || !userId) return
+/** Đồng bộ ngay. Đang có lượt chạy → chạy thêm một lượt nữa sau nó; lời hứa xong khi mọi lượt đã chạy xong. */
+export function syncNow(): Promise<void> {
+  if (!supabase || !userId) return Promise.resolve()
   if (!navigator.onLine) {
     setState({ status: 'offline' })
-    return
+    return Promise.resolve()
   }
-  if (running) {
+  if (inflight) {
     again = true
-    return
+    return inflight
   }
-  running = true
+  inflight = (async () => {
+    try {
+      do {
+        again = false
+        if (!(await runOnce())) break
+      } while (again && userId)
+    } finally {
+      inflight = null
+      again = false
+    }
+  })()
+  return inflight
+}
+
+/** Một lượt đẩy + kéo; false nếu lỗi (đã hẹn thử lại) hoặc tài khoản đã đổi */
+async function runOnce(): Promise<boolean> {
   const uid = userId
+  if (!uid) return false
+  // Giữ đúng kho của tài khoản này dù giữa chừng có chuyển tài khoản (db đổi sang kho khác)
+  const store = db
   setState({ status: 'syncing' })
   try {
-    await push(uid)
-    await pull(uid)
-    if (uid !== userId) return
+    await push(uid, store)
+    await pull(uid, store)
+    if (uid !== userId) return false
     const now = Date.now()
     localStorage.setItem(`fn:synced:${uid}`, String(now))
     retryDelay = 5000
     setState({ status: 'idle', lastSyncedAt: now, error: '' })
     firstSyncResolve?.()
     firstSyncResolve = null
+    return true
   } catch (err) {
-    if (uid !== userId) return
+    if (uid !== userId) return false
     const offline = !navigator.onLine
     setState({ status: offline ? 'offline' : 'error', error: (err as Error)?.message ?? String(err) })
     // Thử lại với thời gian chờ tăng dần, tối đa 2 phút
@@ -146,12 +167,7 @@ export async function syncNow() {
     retryDelay = Math.min(retryDelay * 2, 120_000)
     firstSyncResolve?.()
     firstSyncResolve = null
-  } finally {
-    running = false
-    if (again) {
-      again = false
-      scheduleSync(300)
-    }
+    return false
   }
 }
 
@@ -175,21 +191,21 @@ const pageToRow = (p: PageMeta, uid: string) => ({
 })
 
 /** Xác nhận đã đẩy: chỉ xoá cờ dirty nếu bản ghi không bị sửa tiếp trong lúc đẩy */
-async function ack(table: 'pages' | 'contents' | 'files' | 'items', items: { id: string; rev?: number }[]) {
+async function ack(store: MucDB, table: 'pages' | 'contents' | 'files' | 'items', items: { id: string; rev?: number }[]) {
   await remoteTx(async () => {
-    const t = db[table]
+    const t = store[table]
     for (const it of items) {
       const cur = await t.get(it.id)
       if (cur && cur.rev === it.rev) await t.update(it.id, { dirty: 0 })
     }
-  })
+  }, store)
 }
 
-async function push(uid: string) {
+async function push(uid: string, store: MucDB) {
   const sb = supabase!
 
   // 1. Trang
-  const pages = await db.pages.where('dirty').equals(1).toArray()
+  const pages = await store.pages.where('dirty').equals(1).toArray()
   for (let i = 0; i < pages.length; i += 200) {
     const chunk = pages.slice(i, i + 200)
     const { error } = await sb.from('pages').upsert(chunk.map((p) => pageToRow(p, uid)), { onConflict: 'id' })
@@ -204,14 +220,14 @@ async function push(uid: string) {
         await sb.from('files').delete().in('id', fileIds)
       }
     }
-    await ack('pages', chunk)
+    await ack(store, 'pages', chunk)
   }
 
   // 2. Tệp (PDF) — tải lên trước nội dung tham chiếu tới nó
-  const files = await db.files.where('dirty').equals(1).toArray()
+  const files = await store.files.where('dirty').equals(1).toArray()
   for (const f of files) {
     if (!f.blob) {
-      await ack('files', [f])
+      await ack(store, 'files', [f])
       continue
     }
     const { error: upErr } = await sb.storage
@@ -223,11 +239,11 @@ async function push(uid: string) {
       { onConflict: 'id' },
     )
     if (error) throw error
-    await ack('files', [f])
+    await ack(store, 'files', [f])
   }
 
   // 3. Nội dung — gom theo dung lượng (~1.5 MB mỗi lượt)
-  const contents = await db.contents.where('dirty').equals(1).toArray()
+  const contents = await store.contents.where('dirty').equals(1).toArray()
   let batch: PageContent[] = []
   let size = 0
   const flush = async () => {
@@ -235,7 +251,7 @@ async function push(uid: string) {
     const rows = batch.map((c) => ({ id: c.id, user_id: uid, doc: c.doc ?? null, notebook: c.notebook ?? null, rev: Math.round(c.rev ?? Date.now()) }))
     const { error } = await sb.from('page_contents').upsert(rows, { onConflict: 'id' })
     if (error) throw error
-    await ack('contents', batch)
+    await ack(store, 'contents', batch)
     batch = []
     size = 0
   }
@@ -248,14 +264,14 @@ async function push(uid: string) {
   await flush()
 
   // 4. Dữ liệu học tập (việc, lịch, phiên tập trung)
-  const items = await db.items.where('dirty').equals(1).toArray()
+  const items = await store.items.where('dirty').equals(1).toArray()
   for (let i = 0; i < items.length; i += 500) {
     const chunk = items.slice(i, i + 500)
     const rows = chunk.map((it) => ({ id: it.id, user_id: uid, kind: it.kind, data: it.data, deleted: !!it.deleted, rev: Math.round(it.rev ?? Date.now()) }))
     const { error } = await sb.from('items').upsert(rows, { onConflict: 'id' })
     if (error && missingTable(error)) return warnMissingItems()
     if (error) throw error
-    await ack('items', chunk)
+    await ack(store, 'items', chunk)
   }
 }
 
@@ -355,16 +371,16 @@ async function pullTable<R extends { server_updated_at: string }>(
   }
 }
 
-async function pull(uid: string) {
+async function pull(uid: string, store: MucDB) {
   await pullTable<PageRow>(uid, 'pages', 1000, async (rows) => {
     await remoteTx(async () => {
       for (const r of rows) {
-        const local = await db.pages.get(r.id)
+        const local = await store.pages.get(r.id)
         if (!newer(local, Number(r.rev))) continue
-        await db.pages.put(rowToPage(r))
-        if (r.deleted) await db.contents.delete(r.id)
+        await store.pages.put(rowToPage(r))
+        if (r.deleted) await store.contents.delete(r.id)
       }
-    })
+    }, store)
   })
 
   const changed = new Set<string>()
@@ -372,24 +388,24 @@ async function pull(uid: string) {
   await pullTable<ContentRow>(uid, 'page_contents', 40, async (rows) => {
     await remoteTx(async () => {
       for (const r of rows) {
-        const local = await db.contents.get(r.id)
+        const local = await store.contents.get(r.id)
         if (!newer(local, Number(r.rev))) continue
         if (local && JSON.stringify(local.doc ?? local.notebook ?? null) !== JSON.stringify(r.doc ?? r.notebook ?? null)) overwritten.push(local)
-        await db.contents.put({ id: r.id, doc: r.doc ?? undefined, notebook: r.notebook ?? undefined, rev: Number(r.rev), dirty: 0 })
+        await store.contents.put({ id: r.id, doc: r.doc ?? undefined, notebook: r.notebook ?? undefined, rev: Number(r.rev), dirty: 0 })
         if (local) changed.add(r.id)
       }
-    })
+    }, store)
   })
   if (!itemsMissing) {
     try {
       await pullTable<ItemRow>(uid, 'items', 1000, async (rows) => {
         await remoteTx(async () => {
           for (const r of rows) {
-            const local = await db.items.get(r.id)
+            const local = await store.items.get(r.id)
             if (!newer(local, Number(r.rev))) continue
-            await db.items.put({ id: r.id, kind: r.kind, data: r.data ?? {}, deleted: r.deleted ? 1 : 0, rev: Number(r.rev), dirty: 0 })
+            await store.items.put({ id: r.id, kind: r.kind, data: r.data ?? {}, deleted: r.deleted ? 1 : 0, rev: Number(r.rev), dirty: 0 })
           }
-        })
+        }, store)
       })
     } catch (err) {
       if (missingTable(err as { code?: string })) warnMissingItems()
@@ -397,6 +413,8 @@ async function pull(uid: string) {
     }
   }
 
+  // Đã chuyển tài khoản giữa chừng → không đụng tới kho của tài khoản mới
+  if (uid !== userId || store !== db) return
   // Giữ lại bản trên máy trước khi bị bản từ thiết bị khác ghi đè (xem lại trong Lịch sử phiên bản)
   for (const c of overwritten) await snapshotBeforeRemote(c).catch(() => {})
   if (changed.size) remoteListeners.forEach((l) => l(changed))
