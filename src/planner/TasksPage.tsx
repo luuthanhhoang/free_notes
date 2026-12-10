@@ -63,6 +63,8 @@ const VIEWS: { id: View; label: string; Icon: typeof Sun }[] = [
 ]
 type Sort = 'due' | 'manual'
 const QUICK_ID = 'tasks-quick-add'
+// Hộp thoại/menu đang mở (bỏ qua lớp Ghi nhanh đã đóng: nó vẫn nằm trong DOM với thuộc tính inert)
+const OPEN_LAYER = '[role="dialog"]:not([inert]), [role="alertdialog"], [role="menu"]'
 const SEARCH_ID = 'tasks-search'
 
 export default function TasksPage({ list: routeList }: { list?: string }) {
@@ -210,10 +212,41 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
 
   /* ---------- Phím tắt ---------- */
   const opened = openId ? (tasks?.find((t) => t.id === openId) ?? null) : null
-  const state = useRef({ flat, selected, opened })
-  state.current = { flat, selected, opened }
+  const state = useRef({ flat, selected, opened, groups, onDrop, draggable })
+  state.current = { flat, selected, opened, groups, onDrop, draggable }
   useEffect(() => {
+    /* Bàn phím thay kéo thả: Alt + ↑/↓ đổi thứ tự trong nhóm, Alt + ←/→ chuyển sang nhóm/cột kề bên */
+    const keyDrag = (e: KeyboardEvent) => {
+      const { groups, onDrop, draggable, selected } = state.current
+      const row = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-task-row]')
+      const id = row?.dataset.taskRow ?? selected
+      if (!draggable || !id) return false
+      const gi = groups.findIndex((g) => g.items.some((t) => t.id === id))
+      if (gi < 0) return false
+      const g = groups[gi]
+      const i = g.items.findIndex((t) => t.id === id)
+      let at: DropAt | null = null
+      if (e.key === 'ArrowUp' && i > 0) at = { group: g.key, beforeId: g.items[i - 1].id }
+      else if (e.key === 'ArrowDown' && i < g.items.length - 1) at = { group: g.key, beforeId: g.items[i + 2]?.id ?? null }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const ng = groups[gi + (e.key === 'ArrowLeft' ? -1 : 1)]
+        if (ng) at = { group: ng.key, beforeId: ng.items[0]?.id ?? null }
+      }
+      if (!at) return true
+      onDrop(id, at)
+      // dòng có thể dựng lại ở cột khác → trả focus về đúng việc
+      if (row) setTimeout(() => {
+        const el = document.querySelector<HTMLElement>(`[data-task-row="${id}"] [data-task-open]`)
+        if (el && document.activeElement !== el) el.focus()
+      }, 120)
+      return true
+    }
     const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.key.startsWith('Arrow') && !document.querySelector(OPEN_LAYER)) {
+        const el = document.activeElement as HTMLElement | null
+        if (!(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) && keyDrag(e)) e.preventDefault()
+        return
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const el = document.activeElement as HTMLElement | null
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) {
@@ -223,7 +256,7 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
         }
         return
       }
-      if (document.querySelector('[role="dialog"], [role="menu"]')) return
+      if (document.querySelector(OPEN_LAYER)) return
       const { flat, selected, opened } = state.current
       if (opened) return
       const idx = flat.findIndex((t) => t.id === selected)
@@ -305,6 +338,9 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
       <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 bg-background/80 px-3 backdrop-blur-md">
         <SidebarToggle />
         <h1 className="text-sm font-medium max-sm:sr-only">Việc cần làm</h1>
+        <p id="task-drag-hint" className="sr-only">
+          Alt cùng mũi tên lên xuống để đổi thứ tự, trái phải để chuyển sang nhóm bên cạnh.
+        </p>
         <label className="group/search relative ml-auto flex h-8 min-w-0 items-center rounded-lg bg-muted/70 px-2 focus-within:ring-2 focus-within:ring-ring/40 sm:w-56">
           <Search className="size-3.5 shrink-0 text-muted-foreground" />
           <input
@@ -312,7 +348,7 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Tìm việc…"
-            className="h-full min-w-0 flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground/70"
+            className="h-full min-w-0 flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground"
             aria-label="Tìm việc"
           />
           {query ? (
@@ -337,6 +373,7 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
               onClick={() => setL(id)}
               className={cn('flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors', layout === id ? 'bg-background font-medium shadow-card' : 'text-muted-foreground hover:text-foreground')}
               title={label}
+              aria-label={label}
             >
               <Icon className="size-3.5" /> <span className="max-sm:hidden">{label}</span>
             </button>
@@ -504,7 +541,7 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
                         ))}
                         {isOver && over?.beforeId === null && <DropLine />}
                         {!g.items.length && (g.due !== undefined || g.set) && (
-                          <p className="mx-3 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground/80">{emptyHint(g)}</p>
+                          <p className="mx-3 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">{emptyHint(g)}</p>
                         )}
                       </div>
                     </section>
@@ -554,6 +591,8 @@ function ShortcutHelp() {
     ['1 2 3 0', 'Ưu tiên cao → không'],
     ['F', 'Tập trung'],
     ['Del', 'Xoá'],
+    ['⌥↑ / ⌥↓', 'Đổi thứ tự'],
+    ['⌥← / ⌥→', 'Sang nhóm / cột bên'],
   ]
   return (
     <Popover>
@@ -576,7 +615,7 @@ function ShortcutHelp() {
             </div>
           ))}
         </dl>
-        <p className="mt-2.5 text-[11px] text-muted-foreground">Kéo việc để sắp xếp hoặc dời ngày. Trên điện thoại: nhấn giữ rồi kéo.</p>
+        <p className="mt-2.5 text-[11px] text-muted-foreground">Kéo việc để sắp xếp hoặc dời ngày (hoặc ⌥ + mũi tên). Trên điện thoại: nhấn giữ rồi kéo.</p>
       </PopoverContent>
     </Popover>
   )
@@ -704,6 +743,7 @@ function Board({ groups, render, over, draggable }: { groups: Group[]; render: (
             <section
               key={g.key}
               data-drop-group={draggable ? g.key : undefined}
+              aria-label={`Cột ${g.label}, ${g.items.length} việc`}
               className={cn('flex min-h-40 flex-col rounded-2xl border bg-muted/35 p-2 transition-colors', many && 'w-72 shrink-0 snap-start', isOver && 'border-ink/50 bg-ink-soft')}
             >
               <h3 className={cn('flex items-center gap-2 px-2 pt-1 pb-2 text-sm font-medium', g.key === 'overdue' && 'text-red-600 dark:text-red-400')}>
@@ -712,9 +752,9 @@ function Board({ groups, render, over, draggable }: { groups: Group[]; render: (
                 {g.hint && !/\d/.test(g.label) && <span className="text-xs font-normal text-muted-foreground">{g.hint}</span>}
                 <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">{g.items.length}</span>
               </h3>
-              <div className="space-y-1.5">
+              <div className="space-y-1.5" role={g.items.length ? 'list' : undefined}>
                 {g.items.map((t) => (
-                  <div key={t.id}>
+                  <div key={t.id} role="listitem">
                     {isOver && over?.beforeId === t.id && <DropLine />}
                     <div className="rounded-xl border bg-card shadow-card transition-shadow hover:shadow-pop">{render(t, g)}</div>
                   </div>

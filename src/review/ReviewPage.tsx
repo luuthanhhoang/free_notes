@@ -63,7 +63,7 @@ export default function ReviewPage({ route }: { route: ReviewRoute }) {
           ))}
         </nav>
       </header>
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto focus-visible:outline-none" tabIndex={0} role="region" aria-label="Nội dung ôn tập">
         <Suspense fallback={null}>{view === 'browse' ? <Browse /> : view === 'stats' ? <Stats /> : <Overview />}</Suspense>
       </div>
     </div>

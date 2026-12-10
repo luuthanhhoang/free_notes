@@ -44,7 +44,7 @@ export function SettingsDialog({ open, tab, onOpenChange, onTab }: { open: boole
       <DialogContent className="flex h-[min(40rem,90dvh)] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl sm:flex-row">
         <DialogTitle className="sr-only">Cài đặt</DialogTitle>
         <DialogDescription className="sr-only">Quản lý tài khoản, đồng bộ và giao diện</DialogDescription>
-        <nav className="flex shrink-0 gap-1 overflow-x-auto border-b bg-sidebar p-2 sm:w-52 sm:flex-col sm:border-r sm:border-b-0 sm:p-3">
+        <nav className="flex shrink-0 gap-1 overflow-x-auto border-b bg-sidebar p-2 max-sm:pr-12 max-sm:[mask-image:linear-gradient(to_left,transparent_2.75rem,black_3.5rem)] sm:w-52 sm:flex-col sm:border-r sm:border-b-0 sm:p-3">
           <p className="hidden px-2 pt-1 pb-2 text-xs font-medium text-muted-foreground sm:block">Cài đặt</p>
           {tabs.map(({ id, label, Icon }) => (
             <button

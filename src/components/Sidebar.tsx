@@ -124,7 +124,10 @@ export function Sidebar({ route }: { route: Route }) {
   const onDrop = async (targetId: string, zone: DropZone) => {
     const dragged = drag?.id
     setDrag(null)
-    if (!dragged || !pages || dragged === targetId) return
+    if (dragged) await movePage(dragged, targetId, zone)
+  }
+  const movePage = async (dragged: string, targetId: string, zone: DropZone) => {
+    if (!pages || dragged === targetId) return
     if (collectDescendants(dragged, pages).includes(targetId)) return // không thả vào chính con của nó
     const target = pages.find((p) => p.id === targetId)
     if (!target) return
@@ -159,7 +162,7 @@ export function Sidebar({ route }: { route: Route }) {
         <button
           onClick={goHome}
           className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left transition-colors hover:bg-sidebar-accent"
-          aria-label="Về trang chủ"
+          aria-label="Mực, về trang chủ"
         >
           <Logo />
           <span className="truncate font-heading text-[1.1rem] font-semibold tracking-tight text-foreground">Mực</span>
@@ -200,9 +203,21 @@ export function Sidebar({ route }: { route: Route }) {
         <SidebarSubjects route={route} pages={pages} />
         {favorites.length > 0 && (
           <Section title="Yêu thích">
-            {favorites.map((p) => (
-              <Row key={'f' + p.id} meta={p} depth={0} active={p.id === activeId} hasChildren={false} expanded={false} />
-            ))}
+            <div role="tree" aria-label="Yêu thích">
+              {favorites.map((p, i) => (
+                <div
+                  key={'f' + p.id}
+                  role="treeitem"
+                  aria-selected={p.id === activeId}
+                  aria-label={pageTitle(p)}
+                  tabIndex={i === 0 ? 0 : -1}
+                  onKeyDown={(e) => treeKey(e, p, false, false, toggle, () => {})}
+                  className="rounded-md outline-none [&:focus-visible>[data-tree-row]]:ring-2 [&:focus-visible>[data-tree-row]]:ring-ring"
+                >
+                  <Row meta={p} depth={0} active={p.id === activeId} hasChildren={false} expanded={false} />
+                </div>
+              ))}
+            </div>
           </Section>
         )}
         <Section
@@ -231,6 +246,20 @@ export function Sidebar({ route }: { route: Route }) {
             drag={drag}
             setDrag={setDrag}
             onDrop={onDrop}
+            onKeyMove={async (id, dir) => {
+              // Bàn phím thay kéo thả: Alt + ↑/↓ đổi thứ tự, Alt + → lồng vào trang phía trên, Alt + ← đưa ra ngoài một cấp
+              const me = pages?.find((p) => p.id === id)
+              if (!me || !pages) return
+              const sibs = children.get(me.parentId ?? null) ?? []
+              const i = sibs.findIndex((p) => p.id === id)
+              if (dir === 'up' && i > 0) await movePage(id, sibs[i - 1].id, 'before')
+              else if (dir === 'down' && i < sibs.length - 1) await movePage(id, sibs[i + 1].id, 'after')
+              else if (dir === 'in' && i > 0) await movePage(id, sibs[i - 1].id, 'inside')
+              else if (dir === 'out' && me.parentId && pages.some((p) => p.id === me.parentId)) await movePage(id, me.parentId, 'after')
+              else return
+              setTimeout(() => document.querySelector<HTMLElement>(`[role="treeitem"][data-page-id="${id}"]`)?.focus(), 60)
+            }}
+            focusId={activeId && pages?.some((p) => p.id === activeId && !p.trashed) ? activeId : (children.get(null)?.[0]?.id ?? null)}
           />
         </Section>
       </div>
@@ -425,18 +454,84 @@ interface TreeProps {
   drag: { id: string; over?: string; zone?: DropZone } | null
   setDrag: (d: { id: string; over?: string; zone?: DropZone } | null) => void
   onDrop: (id: string, zone: DropZone) => void
+  onKeyMove: (id: string, dir: 'up' | 'down' | 'in' | 'out') => void
+  /** mục duy nhất nằm trong thứ tự Tab (roving tabindex) */
+  focusId: string | null
+}
+
+/** Phím trên cây trang theo mẫu WAI-ARIA Tree: ↑/↓ đi, → mở/vào con, ← đóng/ra cha, Home/End, Enter mở trang */
+function treeKey(e: React.KeyboardEvent<HTMLElement>, p: PageMeta, open: boolean, hasKids: boolean, toggle: (id: string, open?: boolean) => void, onKeyMove: TreeProps['onKeyMove']) {
+  if (e.target !== e.currentTarget) return
+  const item = e.currentTarget
+  const all = [...(item.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])]
+  const i = all.indexOf(item)
+  const go = (el?: HTMLElement | null) => el?.focus()
+  if (e.altKey) {
+    const dir = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowRight: 'in', ArrowLeft: 'out' } as const)[e.key as 'ArrowUp']
+    if (!dir) return
+    e.preventDefault()
+    onKeyMove(p.id, dir)
+    return
+  }
+  switch (e.key) {
+    case 'ArrowDown':
+      go(all[i + 1])
+      break
+    case 'ArrowUp':
+      go(all[i - 1])
+      break
+    case 'Home':
+      go(all[0])
+      break
+    case 'End':
+      go(all[all.length - 1])
+      break
+    case 'ArrowRight':
+      if (hasKids && !open) toggle(p.id, true)
+      else if (hasKids) go(item.querySelector<HTMLElement>('[role="treeitem"]'))
+      break
+    case 'ArrowLeft':
+      if (hasKids && open) toggle(p.id, false)
+      else go(item.parentElement?.closest<HTMLElement>('[role="treeitem"]'))
+      break
+    case 'Enter':
+    case ' ':
+      openPage(p.id)
+      break
+    default:
+      return
+  }
+  e.preventDefault()
 }
 
 function Tree(props: TreeProps) {
-  const { parentId, depth, byParent, expanded, toggle, activeId, drag, setDrag, onDrop } = props
+  const { parentId, depth, byParent, expanded, toggle, activeId, drag, setDrag, onDrop, onKeyMove, focusId } = props
   const list = byParent.get(parentId) ?? []
   return (
-    <div role={depth === 0 ? 'tree' : 'group'}>
-      {list.map((p) => {
+    <div role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? 'Trang của tôi' : undefined} aria-describedby={depth === 0 ? 'page-tree-hint' : undefined}>
+      {depth === 0 && (
+        <p id="page-tree-hint" className="sr-only">
+          Mũi tên để đi trong cây, Enter để mở trang. Alt cùng mũi tên lên xuống để đổi thứ tự, phải để lồng vào trang phía trên, trái để đưa ra ngoài một cấp.
+        </p>
+      )}
+      {list.map((p, idx) => {
         const kids = byParent.get(p.id)
         const open = !!expanded[p.id]
         return (
-          <div key={p.id} role="treeitem" aria-expanded={kids?.length ? open : undefined}>
+          <div
+            key={p.id}
+            role="treeitem"
+            data-page-id={p.id}
+            aria-expanded={kids?.length ? open : undefined}
+            aria-selected={p.id === activeId}
+            aria-level={depth + 1}
+            aria-setsize={list.length}
+            aria-posinset={idx + 1}
+            aria-label={pageTitle(p)}
+            tabIndex={p.id === focusId ? 0 : -1}
+            onKeyDown={(e) => treeKey(e, p, open, !!kids?.length, toggle, onKeyMove)}
+            className="rounded-md outline-none [&:focus-visible>[data-tree-row]]:ring-2 [&:focus-visible>[data-tree-row]]:ring-ring"
+          >
             <Row
               meta={p}
               depth={depth}
@@ -456,7 +551,7 @@ function Tree(props: TreeProps) {
             />
             {open && kids?.length ? <Tree {...props} parentId={p.id} depth={depth + 1} /> : null}
             {open && !kids?.length && (
-              <div className="py-1 text-xs text-muted-foreground/70" style={{ paddingLeft: 30 + (depth + 1) * 14 }}>
+              <div className="py-1 text-xs text-muted-foreground" style={{ paddingLeft: 30 + (depth + 1) * 14 }}>
                 Không có trang con
               </div>
             )}
@@ -501,6 +596,7 @@ const Row = memo(function Row({
   }
   return (
     <div
+      data-tree-row
       draggable={!!onDragStart}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = 'move'
@@ -547,7 +643,7 @@ const Row = memo(function Row({
       </button>
       <PageIcon meta={meta} size={15} open={expanded} />
       <span className="ml-1 min-w-0 flex-1 truncate">{pageTitle(meta)}</span>
-      <div className="flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
+      <div className="flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
         <RowMenu meta={meta} />
         {onAddChild && (
           <button

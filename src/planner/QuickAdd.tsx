@@ -96,7 +96,7 @@ export function QuickAdd({ defaults, lists, className, autoFocus, inputId }: { d
             }}
             enterKeyHint="done"
             placeholder="Thêm việc…"
-            className="h-8 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground/70"
+            className="h-8 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
             aria-label="Thêm việc mới"
           />
         </div>

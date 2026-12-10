@@ -32,14 +32,14 @@ export function notify(title: string, body: string, opts: { force?: boolean; tag
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
   if (!opts.force && document.visibilityState === 'visible') return
   try {
-    const n = new Notification(title, { body, icon: '/favicon.svg', tag: opts.tag, silent: false })
+    const n = new Notification(title, { body, icon: '/icons/icon-192.png', tag: opts.tag, silent: false })
     n.onclick = () => {
       window.focus()
       n.close()
     }
   } catch {
     // Android Chrome chỉ cho thông báo qua service worker
-    navigator.serviceWorker?.ready.then((r) => r.showNotification(title, { body, icon: '/favicon.svg', tag: opts.tag })).catch(() => {})
+    navigator.serviceWorker?.ready.then((r) => r.showNotification(title, { body, icon: '/icons/icon-192.png', tag: opts.tag })).catch(() => {})
   }
 }
 

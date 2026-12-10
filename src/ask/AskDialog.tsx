@@ -7,11 +7,15 @@ import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { ACTIONS, MAX_URL, PROVIDERS, buildPrompt, chatUrl, savedProvider, sendToChat, suggestAction, type AskAction, type Provider } from './prompts'
 import type { AskOpen } from './open'
+import { isTouch } from '@/pwa/env'
 
 const GROUPS: { id: 'learn' | 'english'; label: string }[] = [
   { id: 'learn', label: 'Học' },
   { id: 'english', label: 'Tiếng Anh' },
 ]
+
+/** Cách dán trên máy này: điện thoại/máy tính bảng không có phím tắt */
+const pasteHint = () => (isTouch() ? 'nhấn giữ ô chat → Dán' : `${navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+V`)
 
 export function AskDialog({ text, title, task: task0, action: action0, source, onClosed }: AskOpen & { onClosed: () => void }) {
   const [open, setOpen] = useState(true)
@@ -42,7 +46,7 @@ export function AskDialog({ text, title, task: task0, action: action0, source, o
     const r = sendToChat(provider, prompt)
     void r.copied.then((ok) => {
       const name = PROVIDERS[provider].name
-      if (r.viaClipboard) toast(ok ? `Lời nhắc dài nên Mực đã chép sẵn — dán vào ô chat của ${name} (${navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+V).` : `Lời nhắc quá dài để gửi qua đường dẫn. Hãy chép rồi dán vào ${name}.`)
+      if (r.viaClipboard) toast(ok ? `Lời nhắc dài nên Mực đã chép sẵn — dán vào ô chat của ${name} (${pasteHint()}).` : `Lời nhắc quá dài để gửi qua đường dẫn. Hãy chép rồi dán vào ${name}.`)
       else toast(ok ? `Đã mở ${name}. Lời nhắc cũng đã được chép, phòng khi ô chat trống.` : `Đã mở ${name}.`)
     })
     close(false)

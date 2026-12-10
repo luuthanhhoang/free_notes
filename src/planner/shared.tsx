@@ -366,10 +366,17 @@ export const TaskRow = memo(function TaskRow({
           <CheckCircle done={done} priority={t.priority} onToggle={() => toggleTask(t)} />
         </div>
         <div className="min-w-0 flex-1">
-          <div className={cn('text-[14.5px] leading-snug', done && 'text-muted-foreground line-through decoration-muted-foreground/50')}>
+          {/* Tên việc là nút thật: Tab tới được, Enter/Space mở chi tiết (nhấp vào dòng vẫn mở như cũ nhờ nổi bọt) */}
+          <button
+            type="button"
+            data-task-open
+            aria-describedby={drag ? 'task-drag-hint' : undefined}
+            className={cn('block w-full rounded-sm text-left text-[14.5px] leading-snug focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none', done && 'text-muted-foreground line-through decoration-muted-foreground/50')}
+          >
             {t.status === 'doing' && !done && <span className="mr-1.5 inline-block size-1.5 -translate-y-0.5 rounded-full bg-emerald-500" title="Đang làm" />}
             {t.title || <span className="text-muted-foreground">Chưa đặt tên</span>}
-          </div>
+            {done && <span className="sr-only">, đã xong</span>}
+          </button>
           {!compact && (
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden">
               <DueChip t={t} />
@@ -608,7 +615,7 @@ export function SubtaskList({ t, dense }: { t: Task; dense?: boolean }) {
           onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && add()}
           onBlur={add}
           placeholder="Thêm việc con…"
-          className={cn('min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/70', dense ? 'text-[13px]' : 'text-sm')}
+          className={cn('min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground', dense ? 'text-[13px]' : 'text-sm')}
         />
       </div>
     </div>

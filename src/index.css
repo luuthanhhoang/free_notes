@@ -73,7 +73,8 @@
   --accent-foreground: oklch(0.22 0.009 65);
   --destructive: oklch(0.56 0.2 27);
   --border: oklch(0.912 0.005 75);
-  --input: oklch(0.885 0.006 75);
+  /* viền ô nhập đạt 3:1 với nền (WCAG 1.4.11) — trước 0.885 (1.37:1) */
+  --input: oklch(0.66 0.006 75);
   --ring: oklch(0.58 0.13 285);
   --radius: 0.625rem;
   --sidebar: oklch(0.972 0.004 80);
@@ -98,8 +99,8 @@
   /* màu chữ & màu nền trong trang văn bản (đổi theo giao diện) */
   --tc-gray: oklch(0.55 0.01 286);
   --tc-brown: oklch(0.5 0.07 50);
-  --tc-orange: oklch(0.6 0.16 55);
-  --tc-yellow: oklch(0.62 0.13 85);
+  --tc-orange: oklch(0.56 0.15 55); /* đậm hơn cho đủ 4.5:1 — trước 0.6 0.16 */
+  --tc-yellow: oklch(0.53 0.11 85); /* vàng đất, đủ 4.5:1 — trước 0.62 0.13 (3.7:1) */
   --tc-green: oklch(0.52 0.12 150);
   --tc-blue: oklch(0.52 0.15 250);
   --tc-purple: oklch(0.5 0.18 300);
@@ -134,7 +135,7 @@
   --accent-foreground: oklch(0.95 0.005 80);
   --destructive: oklch(0.67 0.18 24);
   --border: oklch(1 0 0 / 8%);
-  --input: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 35%); /* 3.2:1 với nền — trước 12% (1.38:1) */
   --ring: oklch(0.7 0.11 285);
   --sidebar: oklch(0.158 0.004 60);
   --sidebar-foreground: oklch(0.84 0.005 75);
@@ -1081,4 +1082,44 @@
 @media (prefers-reduced-motion: reduce) {
   .town-svg * { animation: none !important; }
   .town-svg .town-scaffold, .town-svg .town-dust { display: none; }
+}
+
+/* ---------- Truy cập (a11y) ---------- */
+/* Đặt trong @layer base: lớp tiện ích Tailwind (outline-none, focus-visible:ring-…, absolute…) vẫn thắng khi phần tử tự lo. */
+@layer base {
+  /* Vòng focus bàn phím rõ ràng cho mọi phần tử tương tác không tự vẽ vòng riêng.
+   * Chỉ hiện khi dùng bàn phím (:focus-visible), không hiện khi nhấp chuột / chạm. */
+  :where(a, button, [role='button'], [role='tab'], [role='menuitem'], [role='option'], [role='switch'], [role='checkbox'], [tabindex]:not([tabindex='-1']), summary):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* Vùng chạm ≥ 44px trên màn cảm ứng (iPad/iPhone): nới vùng nhận chạm bằng giả phần tử vô hình,
+   * không đổi kích thước nhìn thấy hay bố cục. Phần tử có lớp absolute/fixed vẫn giữ định vị của nó (lớp tiện ích thắng). */
+  @media (pointer: coarse) {
+    :where([data-slot='button'], button[aria-label], [role='button'][aria-label]):not([class*='after:']) {
+      position: relative;
+    }
+    :where([data-slot='button'], button[aria-label], [role='button'][aria-label]):not([class*='after:'])::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
+/* Giảm chuyển động: không cuộn mượt, không nảy/nhấp nháy trang trí (bổ sung cho khối giảm chuyển động ở trên) */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  .animate-bounce,
+  .animate-ping,
+  .animate-pulse {
+    animation: none !important;
+  }
 }

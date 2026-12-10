@@ -514,7 +514,7 @@ export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: C
             </div>
           </div>
 
-          <footer className="shrink-0 border-t bg-background/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-6">
+          <footer data-focus-avoid className="shrink-0 border-t bg-background/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-6">
             <div className="mx-auto max-w-2xl">
               {!revealed ? (
                 <Button className="h-12 w-full rounded-xl text-[15px]" onClick={show}>

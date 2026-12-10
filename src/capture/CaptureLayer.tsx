@@ -211,6 +211,8 @@ export default function CaptureLayer() {
   }
 
   const showFab = mobile && !open && FAB_ROUTES.has(route.name) && rec.status === 'idle'
+  // Nhường chỗ: đồng hồ tập trung nổi ở góc dưới phải, Lịch học có sẵn nút "Thêm lịch học" (48px) ở cùng góc
+  const fabLift = (focus.s.phase !== 'idle' ? 64 : 0) + (route.name === 'calendar' ? 64 : 0)
   const preview = previewOf(line)
 
   return (
@@ -220,7 +222,7 @@ export default function CaptureLayer() {
           onClick={show}
           aria-label="Ghi nhanh"
           className="fixed right-4 z-[50] grid size-14 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-float transition-transform active:scale-95"
-          style={{ bottom: `calc(max(1rem, env(safe-area-inset-bottom)) + ${focus.s.phase !== 'idle' ? 64 : 0}px)` }}
+          style={{ bottom: `calc(max(1rem, env(safe-area-inset-bottom)) + ${fabLift}px)` }}
         >
           <Plus className="size-6" strokeWidth={2.2} />
         </button>
@@ -299,7 +301,7 @@ export default function CaptureLayer() {
             enterKeyHint="send"
             placeholder="Một ý, “mai 9h nộp bài”, một liên kết…"
             aria-label="Nội dung ghi nhanh"
-            className="field-sizing-content block max-h-40 min-h-11 w-full min-w-0 resize-none break-words bg-transparent px-3 py-2.5 text-base outline-none placeholder:text-muted-foreground/70 md:text-[15px]"
+            className="field-sizing-content block max-h-40 min-h-11 w-full min-w-0 resize-none break-words bg-transparent px-3 py-2.5 text-base outline-none placeholder:text-muted-foreground md:text-[15px]"
           />
           <div className="flex min-h-9 items-center gap-1 px-2 pb-1.5">
             {preview && (

@@ -100,7 +100,7 @@ export const flagCls = (n?: number) => FLAGS.find((f) => f.n === n)?.cls ?? ''
 /** Số mới · đang học · đến hạn (màu như Anki, dịu hơn) */
 export function Counts({ fresh, learning, review, className, active }: { fresh: number; learning: number; review: number; className?: string; active?: 'fresh' | 'learning' | 'review' }) {
   const cell = (n: number, cls: string, k: string) => (
-    <span className={cn('min-w-6 text-right tabular-nums', n ? cls : 'text-muted-foreground/40', active === k && 'underline decoration-2 underline-offset-4')}>{n}</span>
+    <span className={cn('min-w-6 text-right tabular-nums', n ? cls : 'text-muted-foreground', active === k && 'underline decoration-2 underline-offset-4')}>{n}</span>
   )
   return (
     <span className={cn('inline-flex items-center gap-3 text-sm font-medium', className)}>
