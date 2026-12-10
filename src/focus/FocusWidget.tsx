@@ -156,7 +156,7 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
         onPointerCancel={onPointerUp}
         style={{ right: pos.right, bottom: pos.bottom }}
         className={cn(
-          'fixed z-[60] touch-none select-none border [&.dragging]:cursor-grabbing [&.dragging]:shadow-float [&.dragging]:will-change-transform bg-popover/95 text-popover-foreground shadow-float backdrop-blur-md',
+          'fixed z-[60] touch-none select-none border [body:has([data-slot=dialog-content],[data-slot=alert-dialog-content])_&]:invisible [&.dragging]:cursor-grabbing [&.dragging]:shadow-float [&.dragging]:will-change-transform bg-popover/95 text-popover-foreground shadow-float backdrop-blur-md',
           'animate-in fade-in-0 zoom-in-95 duration-200',
           open ? 'w-72 cursor-grab rounded-2xl p-4 active:cursor-grabbing' : 'flex cursor-grab items-center gap-2 rounded-full py-1 pr-1.5 pl-1 active:cursor-grabbing',
         )}
