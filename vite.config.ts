@@ -1,14 +1,42 @@
 import path from 'node:path'
-import { defineConfig } from 'vite'
+import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+
+/** Gợi ý tải sớm cho lần mở đầu (docs/hieu-nang.md):
+ *  client Supabase là gói lười; ai còn phiên đăng nhập (hoặc vừa bấm liên kết đăng nhập) thì app phải chờ nó
+ *    trước khi vẽ → modulepreload song song với gói chính. Khách không tải sớm, để băng thông cho gói chính. */
+function startupHints(): Plugin {
+  return {
+    name: 'muc-startup-hints',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        const tags: HtmlTagDescriptor[] = []
+        let supabaseChunk = ''
+        for (const f of Object.values(ctx.bundle ?? {})) {
+          if (f.type === 'chunk' && f.facadeModuleId?.endsWith('/supabaseClient.ts')) supabaseChunk = f.fileName
+        }
+        if (supabaseChunk)
+          tags.push({
+            tag: 'script',
+            children: `try{var s=/[?&](code|error)=/.test(location.search)||/(access_token|error|type)=/.test(location.hash);for(var i=0;!s&&i<localStorage.length;i++)s=/^sb-.+-auth-token$/.test(localStorage.key(i)||'');if(s){var l=document.createElement('link');l.rel='modulepreload';l.crossOrigin='';l.href='/${supabaseChunk}';document.head.appendChild(l)}}catch(e){}`,
+            injectTo: 'head',
+          })
+        return tags
+      },
+    },
+  }
+}
 
 export default defineConfig({
   base: '/',
   plugins: [
     react(),
     tailwindcss(),
+    startupHints(),
     // Chạy ngoại tuyến: lưu sẵn vỏ ứng dụng + các gói lười tải (kể cả worker pdf.js)
     VitePWA({
       // prompt: có bản mới thì hỏi "Tải lại" (src/pwa/setup.ts) thay vì đổi ngầm lúc đang ghi

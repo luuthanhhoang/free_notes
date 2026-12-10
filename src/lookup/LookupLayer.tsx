@@ -25,8 +25,13 @@ import { addVocab, hasVocab, VOCAB_TYPES, type VocabType } from './vocab'
 type Req = { text: string; context?: string; rect?: DOMRect; id?: number }
 let reqSeq = 0
 const openers = new Set<(r: Req) => void>()
+/** yêu cầu đến khi lớp tra cứu chưa gắn (nó gắn sau lần vẽ đầu) → giao lúc gắn */
+let queued: Req | null = null
 /** Mở bảng tra cứu từ nơi khác (bảng lệnh, phím tắt) */
-export const openLookup = (text = '', context?: string) => openers.forEach((l) => l({ text, context }))
+export const openLookup = (text = '', context?: string) => {
+  if (!openers.size) queued = { text, context }
+  openers.forEach((l) => l({ text, context }))
+}
 
 /** đoạn dài hơn thì mở Google Dịch thay vì dịch trong bảng */
 const MAX_SELECTION = 5000
@@ -89,6 +94,10 @@ export function LookupLayer() {
       setReq({ ...r, id: ++reqSeq })
     }
     openers.add(open)
+    if (queued) {
+      open(queued)
+      queued = null
+    }
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault()

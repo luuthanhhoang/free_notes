@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import {
   ChevronDown,
   ChevronRight,
@@ -43,7 +44,7 @@ import { fmtClock } from '@/focus/FocusWidget'
 import { hhmm, occurrences, startOfDay, todayKey, useItems } from '@/lib/planner'
 import { useAuth } from '@/sync/auth'
 import { Avatar } from './Avatar'
-import { SyncBadge } from './Settings'
+import { SyncBadge } from './SyncBadge'
 import { cn } from '@/lib/utils'
 import {
   DropdownMenu,
@@ -304,10 +305,21 @@ function StudyNav({ route }: { route: Route }) {
   const { s } = useFocus()
   const running = s.phase !== 'idle'
   const now = useNow(true, running ? 1000 : 60_000)
-  const tasks = useItems('task')
   const events = useItems('event')
   const today = todayKey()
-  const dueToday = (tasks ?? []).filter((t) => t.status !== 'done' && t.due && t.due <= today).length
+  // Chỉ cần con số: đếm thẳng trong truy vấn → không dựng lại mảng mọi việc, số không đổi thì không vẽ lại
+  const dueToday =
+    useLiveQuery(async () => {
+      let n = 0
+      await db.items
+        .where('kind')
+        .equals('task')
+        .each((r) => {
+          const t = r.data as { status?: string; due?: string | null }
+          if (!r.deleted && t.status !== 'done' && t.due && t.due <= today) n++
+        })
+      return n
+    }, [today]) ?? 0
   const next = useMemo(() => {
     const to = startOfDay(now).getTime() + 86_400_000
     let best: number | null = null

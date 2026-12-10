@@ -26,3 +26,9 @@ jobs:
         run: npm test
       - name: Build
         run: npx vite build
+        env:
+          # giá trị giả: để client Supabase có trong bundle như bản thật (số đo kích thước đúng)
+          VITE_SUPABASE_URL: https://ci-placeholder.supabase.co
+          VITE_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+      - name: Kiểm tra kích thước gói
+        run: node scripts/check-bundle-size.mjs
