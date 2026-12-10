@@ -38,6 +38,7 @@ const FocusPage = lazy(() => import('@/focus/FocusPage'))
 const TasksPage = lazy(() => import('@/planner/TasksPage'))
 const CalendarPage = lazy(() => import('@/planner/CalendarPage'))
 const LibraryPage = lazy(() => import('@/library/LibraryPage'))
+const ReviewPage = lazy(() => import('@/review/ReviewPage'))
 
 function useIsMobile() {
   const q = '(max-width: 767px)'
@@ -154,6 +155,7 @@ function Workspace() {
   else if (route.name === 'tasks') view = <TasksPage list={route.list} />
   else if (route.name === 'calendar') view = <CalendarPage />
   else if (route.name === 'library') view = <LibraryPage />
+  else if (route.name === 'review') view = <ReviewPage route={route} />
   else if (route.name === 'page') {
     if (meta === undefined) view = null
     else if (!meta || meta.trashed || meta.deleted) view = <Missing />

@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useEffect, useMemo, useState, type DragEvent } from 'react'
+import { memo, useEffect, useMemo, useState, type DragEvent } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -30,9 +30,9 @@ import {
 } from 'lucide-react'
 import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageKind, type PageMeta } from '@/db'
 import { importPdf } from '@/ink/pdf'
-import { goCalendar, goFocus, goLibrary, goHome, goTasks, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
+import { goCalendar, goFocus, goLibrary, goReview, goHome, goTasks, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
 import { cloudEnabled } from '@/lib/supabase'
-import { collectCards, isDue, onCardsChanged } from '@/lib/flashcards'
+import { useDueCount } from '@/review/store'
 import { elapsed, remaining, useFocus, useNow } from '@/focus/store'
 import { fmtClock } from '@/focus/FocusWidget'
 import { hhmm, occurrences, startOfDay, todayKey, useItems } from '@/lib/planner'
@@ -180,7 +180,7 @@ export function Sidebar({ route }: { route: Route }) {
         <SideButton onClick={() => openTemplates()} icon={<LayoutTemplate className="size-4" />}>
           Mẫu ghi chú
         </SideButton>
-        <ReviewButton />
+        <ReviewButton active={route.name === 'review'} />
         <SideButton onClick={goLibrary} active={route.name === 'library'} icon={<Library className="size-4" />}>
           Thư viện
         </SideButton>
@@ -301,45 +301,20 @@ function StudyNav({ route }: { route: Route }) {
   )
 }
 
-const Review = lazy(() => import('./Review'))
-
-/** Ôn tập thẻ ghi nhớ, kèm số thẻ đến hạn */
-function ReviewButton() {
+/** Ôn tập thẻ ghi nhớ, kèm số lượt cần ôn hôm nay */
+function ReviewButton({ active }: { active: boolean }) {
+  const due = useDueCount()
   // Mở thẳng khi vào từ lối tắt "Ôn tập" trên icon app
-  const [open, setOpen] = useState(() => consumeLaunch('review'))
-  const [due, setDue] = useState(0)
   useEffect(() => {
-    let alive = true
-    const count = () =>
-      collectCards()
-        .then((cards) => alive && setDue(cards.filter((c) => isDue(c.card)).length))
-        .catch(() => {})
-    count()
-    const off = onCardsChanged(count)
-    const t = window.setInterval(count, 5 * 60_000)
-    const onVis = () => document.visibilityState === 'visible' && count()
-    document.addEventListener('visibilitychange', onVis)
-    return () => {
-      alive = false
-      off()
-      clearInterval(t)
-      document.removeEventListener('visibilitychange', onVis)
-    }
+    if (consumeLaunch('review')) goReview()
   }, [])
   return (
-    <>
-      <SideButton onClick={() => setOpen(true)} icon={<Layers className="size-4" />}>
-        Ôn tập
-        {due > 0 && (
-          <span className="ml-auto rounded-full bg-ink px-1.5 py-px text-[11px] leading-4 font-semibold text-ink-foreground tabular-nums">{due > 99 ? '99+' : due}</span>
-        )}
-      </SideButton>
-      {open && (
-        <Suspense fallback={null}>
-          <Review open={open} onOpenChange={setOpen} />
-        </Suspense>
+    <SideButton onClick={() => goReview()} active={active} icon={<Layers className="size-4" />}>
+      Ôn tập
+      {due > 0 && (
+        <span className="ml-auto rounded-full bg-ink px-1.5 py-px text-[11px] leading-4 font-semibold text-ink-foreground tabular-nums">{due > 99 ? '99+' : due}</span>
       )}
-    </>
+    </SideButton>
   )
 }
 
