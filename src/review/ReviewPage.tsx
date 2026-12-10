@@ -4,6 +4,7 @@ import type { PageMeta } from '@/db'
 import { goLibrary, navigate, openPage, pageTitle } from '@/lib/app'
 import { canGoBack, goBack, type Route } from '@/lib/router'
 import { cn } from '@/lib/utils'
+import { goSubject, useSubjects } from '@/subjects/store'
 import { SidebarToggle } from '@/components/Topbar'
 import { PageIcon } from '@/components/shell'
 import { Button } from '@/components/ui/button'
@@ -145,6 +146,9 @@ function useDeckTree(items: Item[] | null, pages: PageMeta[] | undefined, limits
 
 function Overview() {
   const { items, pages } = useReviewData()
+  // bộ thẻ là thư mục môn → chấm màu môn
+  const subjects = useSubjects()
+  const colors = useMemo(() => new Map((subjects ?? []).map((s) => [s.folderId, s.color])), [subjects])
   const settings = useSettings()
   const now = useMemo(() => Date.now(), [items]) // eslint-disable-line react-hooks/exhaustive-deps
   const limits = useMemo(() => limitsFor(settings, now), [settings, now])
@@ -204,7 +208,7 @@ function Overview() {
         </div>
         <div className="overflow-hidden rounded-2xl border bg-card shadow-card">
           {tree.roots.map((n, i) => (
-            <DeckRow key={n.id} node={n} depth={0} first={i === 0} onOptions={setOptions} onCram={setCramFor} />
+            <DeckRow key={n.id} node={n} depth={0} first={i === 0} onOptions={setOptions} onCram={setCramFor} colors={colors} />
           ))}
         </div>
       </section>
@@ -277,7 +281,8 @@ function Mini({ n, label }: { n: number; label: string }) {
   )
 }
 
-function DeckRow({ node, depth, first, onOptions, onCram }: { node: DeckNode; depth: number; first: boolean; onOptions: (id: string) => void; onCram: (id: string) => void }) {
+function DeckRow({ node, depth, first, onOptions, onCram, colors }: { node: DeckNode; depth: number; first: boolean; onOptions: (id: string) => void; onCram: (id: string) => void; colors?: Map<string, string> }) {
+  const color = colors?.get(node.id)
   const [open, setOpen] = useState(() => depth < 1)
   const has = node.children.length > 0
   return (
@@ -293,6 +298,7 @@ function DeckRow({ node, depth, first, onOptions, onCram }: { node: DeckNode; de
         <button onClick={() => studyDeck(node.id)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
           <PageIcon meta={node.meta} size={15} />
           <span className="truncate text-sm font-medium">{pageTitle(node.meta)}</span>
+          {color && <span className="size-2 shrink-0 rounded-full" style={{ background: color }} title="Môn học" />}
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{node.total}</span>
         </button>
         <Counts {...node.counts} className="shrink-0 max-sm:gap-2 max-sm:text-xs" />
@@ -316,11 +322,12 @@ function DeckRow({ node, depth, first, onOptions, onCram }: { node: DeckNode; de
               <Settings2 /> Giới hạn mỗi ngày
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            {color && <DropdownMenuItem onSelect={() => goSubject(node.id)}>Mở trang môn học</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => openPage(node.id)}>Mở trang</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {open && node.children.map((c) => <DeckRow key={c.id} node={c} depth={depth + 1} first={false} onOptions={onOptions} onCram={onCram} />)}
+      {open && node.children.map((c) => <DeckRow key={c.id} node={c} depth={depth + 1} first={false} onOptions={onOptions} onCram={onCram} colors={colors} />)}
     </>
   )
 }

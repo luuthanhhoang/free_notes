@@ -228,7 +228,7 @@ export function heatmap(sessions: FocusSession[], weeks: number, goal: number, n
 
 /* ---------- Phân bổ theo nhóm ---------- */
 
-export type GroupBy = 'label' | 'list' | 'tag' | 'page'
+export type GroupBy = 'label' | 'list' | 'tag' | 'page' | 'subject'
 
 export interface Slice {
   key: string
@@ -239,6 +239,8 @@ export interface Slice {
   pageId?: string
   /** việc (nhóm theo nội dung có gắn việc) */
   taskId?: string
+  /** thư mục môn (nhóm theo môn) */
+  subjectId?: string
 }
 
 export interface Lookup {
@@ -246,6 +248,8 @@ export interface Lookup {
   lists?: TaskList[]
   pages?: { id: string; title: string; kind: string }[]
   pageTitle?: (p: { title: string; kind: string }) => string
+  /** môn của một phiên (theo trang, việc hoặc buổi học) */
+  subjectOf?: (s: FocusSession) => { folderId: string; name: string; color: string } | null
 }
 
 const NONE = 'Không ghi nội dung'
@@ -277,6 +281,9 @@ export function breakdown(sessions: FocusSession[], by: GroupBy, from: number, t
       // một phiên nhiều thẻ → tính cho mỗi thẻ (giống Forest)
       if (tags) for (const g of tags) add({ key: g.toLowerCase(), name: '#' + g, min })
       else add({ key: '-', name: 'Không có thẻ', min })
+    } else if (by === 'subject') {
+      const sub = look.subjectOf?.(s)
+      add(sub ? { key: sub.folderId, name: sub.name, color: sub.color, min, subjectId: sub.folderId } : { key: '-', name: 'Không thuộc môn nào', min })
     } else {
       const pid = s.pageId ?? t?.pageId ?? null
       const p = pid ? page.get(pid) : undefined

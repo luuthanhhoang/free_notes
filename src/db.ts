@@ -158,8 +158,8 @@ export interface PageVersion {
   notebook?: NotebookData
 }
 
-/** Dữ liệu học tập (việc, danh sách việc, lịch, phiên tập trung, bản ghi âm, đề luyện nói) — đồng bộ qua bảng `items` */
-export type ItemKind = 'task' | 'tasklist' | 'event' | 'focus' | 'memo' | 'prompt'
+/** Dữ liệu học tập (việc, danh sách việc, lịch, phiên tập trung, bản ghi âm, đề luyện nói, môn học) — đồng bộ qua bảng `items` */
+export type ItemKind = 'task' | 'tasklist' | 'event' | 'focus' | 'memo' | 'prompt' | 'subject'
 export interface ItemRec extends SyncFields {
   id: string
   kind: ItemKind
