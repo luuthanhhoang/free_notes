@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ChevronDown, Coffee, Maximize2, Minus, Pause, Play, Plus, Square, X } from 'lucide-react'
-import { goFocus, openPage, readLocal, writeLocal } from '@/lib/app'
+import { goFocus, openPage, readLocal, useRoute, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -33,6 +33,25 @@ type Pos = { right: number; bottom: number }
 const POS_KEY = 'fn:focus-pos'
 const MARGIN = 12
 
+/** Vùng an toàn (tai thỏ, thanh home) tính bằng px: env() chỉ đọc được qua CSS nên đo bằng một phần tử tạm */
+function safeInsets() {
+  const el = document.createElement('div')
+  el.style.cssText =
+    'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'
+  document.body.appendChild(el)
+  const cs = getComputedStyle(el)
+  const r = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 }
+  el.remove()
+  return r
+}
+/** Kẹp vị trí (tính từ góc phải dưới) để ô hẹn giờ không chui dưới thanh home / tai thỏ */
+function clampTo(p: Pos, w: number, h: number, s = safeInsets()): Pos {
+  return {
+    right: Math.min(Math.max(MARGIN + s.r, p.right), window.innerWidth - w - MARGIN - s.l),
+    bottom: Math.min(Math.max(MARGIN + s.b, p.bottom), window.innerHeight - h - MARGIN - s.t),
+  }
+}
+
 export function FocusWidget({ hidden }: { hidden?: boolean }) {
   const { s } = useFocus()
   const active = s.phase !== 'idle'
@@ -42,7 +61,7 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
   const [confirm, setConfirm] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   // Lúc kéo chỉ dịch bằng transform (GPU), không render lại React; thả tay mới ghi vị trí
-  const drag = useRef<{ id: number; x: number; y: number; r: number; b: number; w: number; h: number; moved: boolean; next: Pos; raf: number } | null>(null)
+  const drag = useRef<{ id: number; x: number; y: number; r: number; b: number; w: number; h: number; safe: ReturnType<typeof safeInsets>; moved: boolean; next: Pos; raf: number } | null>(null)
 
   const setOpenSaved = (o: boolean) => {
     setOpen(o)
@@ -52,12 +71,7 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
   // Giữ ô hẹn giờ trong màn hình khi đổi kích thước cửa sổ / mở rộng
   const clampPos = useCallback((p: Pos): Pos => {
     const el = ref.current
-    const w = el?.offsetWidth ?? 200
-    const h = el?.offsetHeight ?? 56
-    return {
-      right: Math.min(Math.max(MARGIN, p.right), window.innerWidth - w - MARGIN),
-      bottom: Math.min(Math.max(MARGIN, p.bottom), window.innerHeight - h - MARGIN),
-    }
+    return clampTo(p, el?.offsetWidth ?? 200, el?.offsetHeight ?? 56)
   }, [])
   useLayoutEffect(() => {
     if (!active || hidden) return
@@ -69,7 +83,48 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
     return () => window.removeEventListener('resize', on)
   }, [clampPos])
 
+  // Né thanh đáy (hộp bút sổ viết tay, nút chấm điểm Ôn tập, thanh ghi âm…): phần tử đánh dấu [data-focus-avoid].
+  // Chỉ đo khi đổi trang / kích thước / vị trí hoặc khi có sự kiện 'focus-avoid', không theo dõi DOM liên tục (tránh tốn khi gõ).
+  const route = useRoute()
+  const [avoid, setAvoid] = useState(0)
+  useEffect(() => {
+    if (!active || hidden) return
+    const measure = () => {
+      const me = ref.current?.getBoundingClientRect()
+      if (!me) return
+      // vị trí ngang theo pos (bỏ qua transform lúc kéo)
+      const left = window.innerWidth - pos.right - me.width
+      const right = window.innerWidth - pos.right
+      let h = 0
+      document.querySelectorAll<HTMLElement>('[data-focus-avoid]').forEach((bar) => {
+        // thanh có thể rộng hết màn (lớp bọc trong suốt) → xét va chạm theo các phần tử con, đo chiều cao theo cả thanh
+        const hit = Array.from(bar.children).some((c) => {
+          const r = c.getBoundingClientRect()
+          return r.height && r.width && r.left < right && r.right > left
+        })
+        if (hit) h = Math.max(h, window.innerHeight - bar.getBoundingClientRect().top)
+      })
+      setAvoid(h)
+    }
+    // đo ngay và đo lại sau khi thanh chạy xong hiệu ứng / trang nạp lười xong
+    let timers: number[] = []
+    const schedule = () => {
+      timers.forEach(clearTimeout)
+      measure()
+      timers = [window.setTimeout(measure, 400), window.setTimeout(measure, 1500)]
+    }
+    schedule()
+    window.addEventListener('resize', measure)
+    window.addEventListener('focus-avoid', schedule)
+    return () => {
+      timers.forEach(clearTimeout)
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('focus-avoid', schedule)
+    }
+  }, [route, active, hidden, open, pos.right])
+
   if (!active || hidden) return null
+  const bottom = avoid ? Math.min(Math.max(pos.bottom, avoid + 8), window.innerHeight - (ref.current?.offsetHeight ?? 56) - MARGIN) : pos.bottom
 
   const isBreak = s.phase === 'break'
   const stopwatch = s.mode === 'stopwatch' && !isBreak
@@ -80,7 +135,7 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button, a, input')) return
     const el = e.currentTarget as HTMLElement
-    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, r: pos.right, b: pos.bottom, w: el.offsetWidth, h: el.offsetHeight, moved: false, next: pos, raf: 0 }
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, r: pos.right, b: bottom, w: el.offsetWidth, h: el.offsetHeight, safe: safeInsets(), moved: false, next: pos, raf: 0 }
     try {
       el.setPointerCapture(e.pointerId)
     } catch {
@@ -97,10 +152,7 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
       d.moved = true
       ref.current?.classList.add('dragging')
     }
-    d.next = {
-      right: Math.min(Math.max(MARGIN, d.r - dx), window.innerWidth - d.w - MARGIN),
-      bottom: Math.min(Math.max(MARGIN, d.b - dy), window.innerHeight - d.h - MARGIN),
-    }
+    d.next = clampTo({ right: d.r - dx, bottom: d.b - dy }, d.w, d.h, d.safe)
     if (d.raf) return
     d.raf = requestAnimationFrame(() => {
       d.raf = 0
@@ -143,9 +195,9 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        style={{ right: pos.right, bottom: pos.bottom }}
+        style={{ right: pos.right, bottom }}
         className={cn(
-          'fixed z-[60] touch-none select-none border [&.dragging]:cursor-grabbing [&.dragging]:shadow-float [&.dragging]:will-change-transform bg-popover/95 text-popover-foreground shadow-float backdrop-blur-md',
+          'fixed z-[60] touch-none select-none border [body:has([data-slot=dialog-content],[data-slot=alert-dialog-content])_&]:invisible [&.dragging]:cursor-grabbing [&.dragging]:shadow-float [&.dragging]:will-change-transform bg-popover/95 text-popover-foreground shadow-float backdrop-blur-md',
           'animate-in fade-in-0 zoom-in-95 duration-200',
           open ? 'w-72 cursor-grab rounded-2xl p-4 active:cursor-grabbing' : 'flex cursor-grab items-center gap-2 rounded-full py-1 pr-1.5 pl-1 active:cursor-grabbing',
         )}
