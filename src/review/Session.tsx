@@ -16,7 +16,8 @@ import {
   X,
 } from 'lucide-react'
 import { db } from '@/db'
-import { openPage, pageTitle, readLocal, toast, usePages, writeLocal } from '@/lib/app'
+import { openPage, pageTitle, readLocal, toast, usePages, useRoute, writeLocal } from '@/lib/app'
+import { useFocus } from '@/focus/store'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
@@ -95,6 +96,9 @@ const kindOf = (s: Sched): 'fresh' | 'learning' | 'review' => (!s.st ? 'fresh' :
 export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: CramOpts; onExit: () => void; onMore?: (what: 'new' | 'lapses') => void }) {
   const settings = useSettings()
   const params = useMemo(() => paramsOf(settings), [settings])
+  // Đồng hồ tập trung nổi ở góc dưới: chừa chỗ để không đè nút chấm điểm (màn hẹp, trang Ôn tập toàn màn hình)
+  const route = useRoute()
+  const timerFloats = useFocus().s.phase !== 'idle' && route.name === 'review'
   const pages = usePages()
   const deckName = useDeckName(pages)
   const [st, setSt] = useState<S | null>(null)
@@ -514,7 +518,12 @@ export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: C
             </div>
           </div>
 
-          <footer className="shrink-0 border-t bg-background/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-6">
+          <footer
+            className={cn(
+              'shrink-0 border-t bg-background/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-6',
+              timerFloats && 'max-lg:pb-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.5rem)]',
+            )}
+          >
             <div className="mx-auto max-w-2xl">
               {!revealed ? (
                 <Button className="h-12 w-full rounded-xl text-[15px]" onClick={show}>
