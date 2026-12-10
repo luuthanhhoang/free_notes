@@ -17,6 +17,7 @@ export type Route =
   | { name: 'review'; deck?: string; view?: 'browse' | 'stats' }
   | { name: 'recordings'; tab: 'memos' | 'practice' }
   | { name: 'subject'; id: string }
+  | { name: 'recap'; period: 'day' | 'week' }
 
 const safeDecode = (s: string) => {
   try {
@@ -32,6 +33,8 @@ function parse(path: string): Route {
   if ((m = p.match(/^\/p\/([\w-]+)$/))) return { name: 'page', id: m[1] }
   if ((m = p.match(/^\/s\/([\w-]+)$/))) return { name: 'share', id: m[1] }
   if ((m = p.match(/^\/subject\/([\w-]+)$/))) return { name: 'subject', id: m[1] }
+  if (p === '/recap') return { name: 'recap', period: 'day' }
+  if (p === '/recap/week') return { name: 'recap', period: 'week' }
   if (p === '/trash') return { name: 'trash' }
   if (p === '/focus') return { name: 'focus' }
   if (p === '/tasks') return { name: 'tasks' }
@@ -105,4 +108,6 @@ export const goCalendar = (day?: unknown, task?: string) =>
 /** Ôn tập: tổng quan, một bộ thẻ (vào thẳng phiên ôn), duyệt thẻ, thống kê */
 export const goReview = (deck?: string, query = '') => navigate(deck ? `/review/${encodeURIComponent(deck)}${query}` : '/review')
 export const goRecordings = () => navigate('/recordings')
+/** Tổng kết ngày / tuần */
+export const goRecap = (period: 'day' | 'week' = 'day', opts: { replace?: boolean } = {}) => navigate(period === 'week' ? '/recap/week' : '/recap', opts)
 export const shareUrl = (id: string) => `${location.origin}/s/${id}`

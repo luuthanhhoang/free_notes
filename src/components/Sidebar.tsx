@@ -29,10 +29,11 @@ import {
   Star,
   Trash2,
   GraduationCap,
+  ChartNoAxesColumn,
 } from 'lucide-react'
 import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageKind, type PageMeta } from '@/db'
 import { importPdf } from '@/ink/pdf'
-import { goCalendar, goFocus, goReview, goRecordings, goHome, goTasks, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
+import { goCalendar, goFocus, goRecap, goReview, goRecordings, goHome, goTasks, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
 import { cloudEnabled } from '@/lib/supabase'
 import { useDueCount } from '@/review/store'
 import { elapsed, remaining, useFocus, useNow } from '@/focus/store'
@@ -301,6 +302,9 @@ function StudyNav({ route }: { route: Route }) {
       <SideButton onClick={goCalendar} active={route.name === 'calendar'} icon={<CalendarDays className="size-4" />}>
         Lịch học
         {next !== null && <span className={badge}>{hhmm(next)}</span>}
+      </SideButton>
+      <SideButton onClick={() => goRecap()} active={route.name === 'recap'} icon={<ChartNoAxesColumn className="size-4" />}>
+        Tổng kết
       </SideButton>
     </div>
   )

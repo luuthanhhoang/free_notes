@@ -16,6 +16,7 @@ import Highlight from '@tiptap/extension-highlight'
 import Image from '@tiptap/extension-image'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details'
+import { CardMarks } from './cardMarks'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { BlockMath, InlineMath } from '@tiptap/extension-mathematics'
@@ -351,6 +352,8 @@ export function buildExtensions(editable = true, opts: { history?: boolean } = {
     DetailsMd.configure({ persist: true, HTMLAttributes: { class: 'details' } }),
     DetailsSummary,
     DetailsContent,
+    // chấm trạng thái chỉ cho người viết; trang công khai chỉ tô cú pháp chỗ trống
+    CardMarks.configure({ status: editable }),
     CodeBlockLowlight.extend({
       addNodeView() {
         return ReactNodeViewRenderer(CodeBlockView)
