@@ -15,6 +15,7 @@ export type Route =
   | { name: 'tasks'; list?: string }
   | { name: 'calendar' }
   | { name: 'library' }
+  | { name: 'recordings'; tab: 'memos' | 'practice' }
 
 function parse(path: string): Route {
   const p = path.replace(/\/+$/, '') || '/'
@@ -27,6 +28,8 @@ function parse(path: string): Route {
   if ((m = p.match(/^\/tasks\/([\w-]+)$/))) return { name: 'tasks', list: m[1] }
   if (p === '/calendar') return { name: 'calendar' }
   if (p === '/library') return { name: 'library' }
+  if (p === '/recordings') return { name: 'recordings', tab: 'memos' }
+  if (p === '/recordings/practice') return { name: 'recordings', tab: 'practice' }
   if (p === '/login') return { name: 'login' }
   if (p === '/signup') return { name: 'signup' }
   if (p === '/forgot') return { name: 'forgot' }
@@ -84,4 +87,5 @@ export const goFocus = () => navigate('/focus')
 export const goTasks = (list?: string) => navigate(list ? `/tasks/${list}` : '/tasks')
 export const goCalendar = () => navigate('/calendar')
 export const goLibrary = () => navigate('/library')
+export const goRecordings = () => navigate('/recordings')
 export const shareUrl = (id: string) => `${location.origin}/s/${id}`

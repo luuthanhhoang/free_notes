@@ -300,6 +300,28 @@ describe('dữ liệu học tập (items)', () => {
   })
 })
 
+describe('bản ghi âm (items kind memo/prompt)', () => {
+  it('máy chủ chưa nới ràng buộc kind → việc vẫn lên, bản ghi chờ trên máy tới khi chạy migration', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const a = new Device()
+    await use(a)
+    const task = await putItem('task', { title: 'Ôn', status: 'todo', priority: 0, order: 1, createdAt: 1 })
+    await dbm.db.items.put({ id: 'memo-1', kind: 'memo', data: { title: 'Speaking', fileId: 'f1', createdAt: 1, duration: 1000 }, deleted: 0 })
+    server.failNext('items', 'upsert', { code: '23514', message: 'new row for relation "items" violates check constraint "items_kind_check"' })
+    await engine.syncNow()
+    expect(engine.getSyncState().status).toBe('idle')
+    expect(server.get('items', task)).toBeDefined()
+    expect(server.get('items', 'memo-1')).toBeUndefined()
+    expect(await engine.countPending()).toBe(1)
+    expect(warn).toHaveBeenCalled()
+
+    // Đã chạy migration → lượt sau đẩy nốt
+    await engine.syncNow()
+    expect(server.get('items', 'memo-1')).toMatchObject({ kind: 'memo', data: { title: 'Speaking' } })
+    expect(await engine.countPending()).toBe(0)
+  })
+})
+
 describe('chuyển tài khoản giữa lúc đồng bộ', () => {
   it('lượt đang chạy không ghi dữ liệu của tài khoản cũ sang kho mới', async () => {
     const a = new Device()

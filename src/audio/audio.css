@@ -1,0 +1,34 @@
+/* Mốc thời gian ghi âm nằm giữa dòng chữ (src/audio/nodes.tsx) */
+.doc-prose .audio-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  margin: 0 0.1em;
+  padding: 0.05em 0.45em;
+  border-radius: 999px;
+  font-size: 0.78em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  vertical-align: 0.08em;
+  color: var(--ink);
+  background: var(--ink-soft);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s, color 0.12s;
+}
+.doc-prose .audio-stamp:hover,
+.doc-prose .audio-stamp.is-playing {
+  background: var(--ink);
+  color: var(--ink-foreground);
+}
+.doc-prose .audio-stamp.is-pending {
+  color: var(--muted-foreground);
+  background: var(--muted);
+  cursor: default;
+}
+.doc-prose .ProseMirror-selectednode.audio-stamp,
+.doc-prose .ProseMirror-selectednode > .audio-stamp {
+  outline: 2px solid color-mix(in oklch, var(--ink) 45%, transparent);
+  outline-offset: 1px;
+}

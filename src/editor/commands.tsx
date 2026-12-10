@@ -22,12 +22,17 @@ import {
   Sigma,
   SquareFunction,
   Table2,
+  Mic,
   type LucideIcon,
 } from 'lucide-react'
-import { createPage } from '@/db'
+import { createPage, db } from '@/db'
 import { newCard, notifyCardsChanged } from '@/lib/flashcards'
 import { importPdf } from '@/ink/pdf'
-import { normalize, pickFile, toast } from '@/lib/app'
+import { normalize, pageTitle, pickFile, toast } from '@/lib/app'
+import { insertAudioBlock } from '@/audio/nodes'
+import { recState, startMemo } from '@/audio/store'
+import { newMemoId } from '@/audio/memos'
+import { defaultTitle } from '@/audio/logic'
 
 export interface SlashItem {
   id: string
@@ -124,6 +129,17 @@ export const SLASH_ITEMS: SlashItem[] = [
 
   { id: 'ink', title: 'Khung vẽ tay', hint: 'Viết, vẽ sơ đồ ngay trong trang', group: 'Viết tay & tệp', keywords: 've tay draw ink but sketch hinh ve', Icon: PenLine,
     run: (e, r) => e.chain().focus().deleteRange(r).insertContent([{ type: 'inkBlock' }, { type: 'paragraph' }]).run() },
+  { id: 'audio', title: 'Ghi âm', hint: 'Vừa ghi âm vừa ghi chú, chèn mốc thời gian', group: 'Viết tay & tệp', keywords: 'ghi am record audio voice micro thu am speaking luyen noi', Icon: Mic,
+    run: async (e, r, { pageId }) => {
+      e.chain().focus().deleteRange(r).run()
+      const cur = recState()
+      // Đang ghi (bắt đầu từ chỗ khác) → chèn bản đang ghi vào trang này
+      if (cur.status !== 'idle' && cur.memoId) return insertAudioBlock(e, cur.memoId)
+      const memoId = newMemoId()
+      insertAudioBlock(e, memoId)
+      const meta = await db.pages.get(pageId)
+      startMemo({ memoId, pageId, title: defaultTitle(Date.now(), meta?.title ? pageTitle(meta) : undefined) })
+    } },
   { id: 'image', title: 'Hình ảnh', hint: 'Tải ảnh từ máy', group: 'Viết tay & tệp', keywords: 'image anh hinh photo', Icon: ImagePlus,
     run: async (e, r) => {
       e.chain().focus().deleteRange(r).run()

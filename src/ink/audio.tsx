@@ -4,7 +4,8 @@ import { Flag, Loader2, Mic, Pause, Play, RotateCcw, Square, Trash2, X } from 'l
 import { db, type Recording } from '@/db'
 import { fetchRemoteFile } from '@/sync/engine'
 import { toast } from '@/lib/app'
-import { audioExt, baseMime, isWebKit, pickRecordingMime, sniffAudioType } from './media'
+import { fmtTime } from '@/audio/logic'
+import { MIC_MESSAGES, acquireMic, playableBlob, setAudioSession, startCapture, type Capture } from '@/audio/capture'
 import { peaks } from './gestures'
 import './model'
 import { cn } from '@/lib/utils'
@@ -22,41 +23,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 /* Ghi âm kèm sổ viết tay (giống Notability): mỗi nét lưu thời điểm vẽ,
  * nghe lại thì nét hiện dần theo lời giảng, chạm vào nét để tua tới lúc đó. */
 
-export const fmtTime = (ms: number) => {
-  const s = Math.max(0, Math.round(ms / 1000))
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const ss = String(s % 60).padStart(2, '0')
-  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
-}
+export { fmtTime }
 
-/** Safari 17+: báo hệ thống đang ghi/phát → âm thanh ra loa ngoài, không lí nhí ở loa thoại,
- *  và vẫn phát khi gạt nút im lặng */
-function setAudioSession(type: 'play-and-record' | 'playback' | 'auto') {
-  const s = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
-  if (s) {
-    try {
-      s.type = type
-    } catch {
-      /* trình duyệt không cho đổi: bỏ qua */
-    }
-  }
-}
-
-/** Blob phát được trên Safari: đúng kiểu MIME (đoán từ nội dung nếu mất), nằm trong bộ nhớ
- *  chứ không trỏ vào IndexedDB (WebKit hay lỗi khi phát media thẳng từ Blob của IndexedDB) */
-async function playableBlob(blob: Blob): Promise<Blob> {
-  const buf = await blob.arrayBuffer()
-  const type = sniffAudioType(new Uint8Array(buf.slice(0, 16))) ?? baseMime(blob.type || '', 'audio/mp4')
-  return new Blob([buf], { type })
-}
-
-/** Ghi âm bằng micro; dừng → lưu tệp vào kho và trả về bản ghi */
+/** Ghi âm bằng micro; dừng → lưu tệp vào kho và trả về bản ghi (lõi dùng chung: src/audio/capture.ts) */
 export function useRecorder(onSaved: (r: Recording) => void) {
   const [state, setState] = useState<{ startedAt: number } | null>(null)
   const [elapsed, setElapsed] = useState(0)
-  const rec = useRef<MediaRecorder | null>(null)
-  const marks = useRef<number[]>([])
+  const cap = useRef<Capture | null>(null)
   const [markCount, setMarkCount] = useState(0)
   const savedRef = useRef(onSaved)
   savedRef.current = onSaved
@@ -68,93 +41,36 @@ export function useRecorder(onSaved: (r: Recording) => void) {
   }, [state])
 
   const start = useCallback(async () => {
-    if (rec.current) return
-    if (!window.isSecureContext) {
-      toast('Ghi âm chỉ chạy trên trang https:// (hoặc localhost).')
+    if (cap.current) return
+    const stream = await acquireMic()
+    if (typeof stream === 'string') {
+      toast(MIC_MESSAGES[stream])
       return
     }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      toast('Trình duyệt này chưa hỗ trợ ghi âm. Trên iPad hãy dùng Safari iPadOS 14.5 trở lên.')
-      return
-    }
-    let stream: MediaStream
-    try {
-      setAudioSession('play-and-record')
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-    } catch (err) {
-      setAudioSession('auto')
-      const name = (err as DOMException)?.name
-      toast(
-        name === 'NotAllowedError'
-          ? 'Mực chưa được dùng micro. Trên iPad: Cài đặt › Safari › Micrô (hoặc chạm “aA” trên thanh địa chỉ › Cài đặt trang web) rồi chọn Cho phép.'
-          : name === 'NotFoundError'
-            ? 'Không tìm thấy micro trên thiết bị này.'
-            : 'Không mở được micro (có thể ứng dụng khác đang dùng). Thử lại nhé.',
-      )
-      return
-    }
-    const webkit = isWebKit()
-    const mime = pickRecordingMime((t) => MediaRecorder.isTypeSupported(t), webkit)
-    let mr: MediaRecorder
-    try {
-      mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64_000 } : undefined)
-    } catch {
-      mr = new MediaRecorder(stream)
-    }
-    const chunks: Blob[] = []
-    const startedAt = Date.now()
-    marks.current = []
     setMarkCount(0)
-    mr.ondataavailable = (e) => {
-      if (e.data && e.data.size) chunks.push(e.data)
-    }
-    mr.onerror = () => toast('Ghi âm bị gián đoạn. Phần đã ghi vẫn được lưu.')
-    mr.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop())
-      setAudioSession('auto')
-      rec.current = null
-      setState(null)
-      setElapsed(0)
-      const duration = Date.now() - startedAt
-      if (duration < 1000 || !chunks.length) {
-        if (duration >= 1000) toast('Không thu được âm thanh nào. Kiểm tra micro rồi thử lại.')
-        return
-      }
-      const raw = new Blob(chunks, { type: chunks[0].type || mr.mimeType || mime })
-      const head = new Uint8Array(await raw.slice(0, 16).arrayBuffer())
-      const type = sniffAudioType(head) ?? baseMime(mr.mimeType || chunks[0].type || mime || '', webkit ? 'audio/mp4' : 'audio/webm')
-      const blob = new Blob(chunks, { type })
-      const fileId = nanoid(12)
-      try {
-        await db.files.add({ id: fileId, name: `ghi-am-${new Date(startedAt).toISOString().slice(0, 16)}.${audioExt(type)}`, type, size: blob.size, blob, createdAt: Date.now() })
-      } catch (err) {
-        console.error(err)
-        toast('Không lưu được bản ghi (bộ nhớ trình duyệt đầy?).')
-        return
-      }
-      const m = marks.current.filter((x) => x < duration)
-      savedRef.current({ id: nanoid(10), fileId, startedAt, duration, ...(m.length ? { marks: m } : null) })
-    }
-    // Safari ghi MP4: cắt lát theo giây có thể sinh tệp không phát được → để trình duyệt tự gom một lần
-    if (webkit) mr.start()
-    else mr.start(1000)
-    rec.current = mr
-    setState({ startedAt })
+    const c = startCapture(stream, {
+      onDone: (r) => {
+        cap.current = null
+        setState(null)
+        setElapsed(0)
+        if (r) savedRef.current({ id: nanoid(10), fileId: r.fileId, startedAt: r.startedAt, duration: r.duration, ...(r.marks.length ? { marks: r.marks } : null) })
+      },
+    })
+    cap.current = c
+    setState({ startedAt: c.startedAt })
   }, [])
 
-  const stop = useCallback(() => {
-    if (rec.current?.state === 'recording') rec.current.stop()
-  }, [])
+  const stop = useCallback(() => cap.current?.stop(), [])
 
   // Rời sổ khi đang ghi → vẫn lưu phần đã ghi
   useEffect(() => stop, [stop])
 
   /** Đánh dấu mốc quan trọng trong lúc ghi (nghe lại thì nhảy thẳng tới) */
   const mark = useCallback(() => {
-    if (!state) return
-    marks.current.push(Date.now() - state.startedAt)
-    setMarkCount(marks.current.length)
-  }, [state])
+    if (!cap.current) return
+    cap.current.mark()
+    setMarkCount(cap.current.marks().length)
+  }, [])
 
   return { recording: !!state, startedAt: state?.startedAt ?? 0, elapsed, start, stop, mark, markCount }
 }
