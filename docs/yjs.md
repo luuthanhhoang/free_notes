@@ -138,7 +138,15 @@ riêng (trang giấy, ảnh, PDF, ghi âm) và trình vẽ có ngăn hoàn tác 
   Khoá chính `(user_id, id)` → người khác không chiếm trước được id `<page>:seed` của mình.
 - Không có chính sách cho `anon`: trang công khai đọc JSON trong `page_contents` như cũ.
 
-## 13. Migration cần chạy trên Supabase cloud
+## 13. Gói JS và độ bền
+
+- `src/sync/yflags.ts` (nhẹ, trong gói chính): công tắc `yjsEnabled`, trạng thái máy chủ, sự kiện, lưới an toàn ghi JSON.
+  `src/sync/ydoc.ts` (Y.Doc, `yjs`, `@tiptap/y-tiptap`) và `src/sync/yengine.ts` (đẩy/kéo `page_updates`) chỉ nạp lười
+  khi kho có trang văn bản. Gói chính tăng ~4 kB so với trước Yjs; `yjs` nằm trong chunk `ydoc-*.js`.
+- Không bao giờ dựng JSON từ Y.Doc còn thiếu phần phụ thuộc (`pendingStructs`) hoặc rỗng. Trang như vậy được kéo lại toàn bộ
+  nhật ký từ máy chủ (vd: kho Yjs trên máy bị xoá mà con trỏ kéo vẫn giữ).
+
+## 14. Migration cần chạy trên Supabase cloud
 
 `supabase/migrations/20261216000000_page_updates.sql` (sau `20261215000000_subjects.sql`). Chỉ thêm bảng `page_updates`,
 cột `page_contents.y_rev`, chính sách RLS, đưa bảng vào `supabase_realtime`, cập nhật `my_usage()`. Chạy lại nhiều lần
@@ -147,7 +155,7 @@ vẫn an toàn. Chưa chạy thì app vẫn chạy (cảnh báo trong console, �
 Lưu ý khi so sánh JSON: `jsonb` của Postgres sắp lại thứ tự khoá, nên mọi phép so nội dung dùng `sameJSON` (so sâu),
 không so chuỗi — so chuỗi làm mỗi lượt kéo về tưởng là "khác" và ghi đẩy thừa.
 
-## 14. Quay lui khi có sự cố
+## 15. Quay lui khi có sự cố
 
 1. **Tắt nhanh phía máy khách**: `localStorage['fn:yjs-off'] = '1'` (hoặc biến môi trường `VITE_YJS_OFF=1` khi build)
    → trình soạn quay về lưu JSON như cũ, đồng bộ last-write-wins. Bản JSON luôn được giữ mới nên không mất gì.

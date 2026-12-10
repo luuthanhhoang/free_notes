@@ -1,32 +1,19 @@
 import Dexie, { liveQuery, type Subscription } from 'dexie'
-import * as Y from 'yjs'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import type { JSONContent } from '@tiptap/core'
 import { supabase } from '@/lib/supabase'
-import { snapshot, snapshotBeforeRemote } from '@/lib/versions'
-import { db, remoteTx, type ItemKind, type MucDB, type PageContent, type PageKind, type PageMeta, type YUpdateRec } from '@/db'
-import {
-  EMPTY_UPDATE,
-  applyStored,
-  compactLocal,
-  diffToJSON,
-  docSchema,
-  docToJSON,
-  flushAll,
-  fromBase64,
-  hashBytes,
-  materialize,
-  migrateAll,
-  onLocalYUpdate,
-  readJSON,
-  readState,
-  sameJSON,
-  reconcileAllLocal,
-  replaceState,
-  toBase64,
-  updateDocJSON,
-  yjsEnabled,
-} from './ydoc'
+import { snapshotBeforeRemote } from '@/lib/versions'
+import { db, remoteTx, type ItemKind, type MucDB, type PageContent, type PageKind, type PageMeta } from '@/db'
+import { onLocalYUpdate, yServer, ySyncOn, yjsEnabled } from './yflags'
+
+/** Phần Yjs của bộ máy đồng bộ — nạp lười (kéo theo yjs + ProseMirror), chỉ khi có trang văn bản cần đồng bộ */
+const loadY = () => import('./yengine')
+/** Kho này có gì cho tầng Yjs làm không (trang văn bản, Y.Doc, update chờ đẩy) */
+async function needY(store: MucDB) {
+  if (!yjsEnabled()) return false
+  if ((await store.ydocs.count()) > 0) return true
+  return (await store.pages.filter((p) => p.kind === 'doc' && !p.deleted).count()) > 0
+}
 
 /* Bộ máy đồng bộ
  * - Đẩy: bản ghi có dirty=1 → upsert lên Supabase (máy chủ tự bỏ bản cũ hơn theo `rev`).
@@ -89,9 +76,7 @@ export function startSync(uid: string) {
   stopSync()
   userId = uid
   itemsMissing = false // thử lại: có thể vừa chạy migration
-  yMissing = false
-  yRevMissing = false
-  yProbed = false
+  yServer.reset()
   firstSync = new Promise((r) => (firstSyncResolve = r))
   setState({ status: navigator.onLine ? 'idle' : 'offline', error: '', lastSyncedAt: Number(localStorage.getItem(`fn:synced:${uid}`)) || 0 })
 
@@ -293,12 +278,12 @@ async function push(uid: string, store: MucDB) {
   }
 
   // 3. Update Yjs của trang văn bản — trước JSON dựng lại từ chúng
-  if (yjsEnabled() && store === db) {
-    await reconcileAllLocal(store)
-    await flushAll()
+  if (await needY(store)) {
+    const Y = await loadY()
+    if (store === db) await Y.beforePush(store)
+    await Y.probeY()
+    await Y.pushY(uid, store)
   }
-  await probeY()
-  await pushY(uid, store)
 
   // 4. Nội dung — gom theo dung lượng (~1.5 MB mỗi lượt)
   const contents = await store.contents.where('dirty').equals(1).toArray()
@@ -310,13 +295,13 @@ async function push(uid: string, store: MucDB) {
       const rev = Math.round(c.rev ?? Date.now())
       const row: Record<string, unknown> = { id: c.id, user_id: uid, doc: c.doc ?? null, notebook: c.notebook ?? null, rev }
       // y_rev = rev: JSON này là bản dựng lại từ Y.Doc (máy khác không cần đưa nó vào Y.Doc nữa)
-      if (!yRevMissing) row.y_rev = c.doc && c.yjs === 1 && ySyncOn() ? rev : null
+      if (!yServer.revMissing) row.y_rev = c.doc && c.yjs === 1 && ySyncOn() ? rev : null
       return row
     })
     let { error } = await sb.from('page_contents').upsert(rows, { onConflict: 'id' })
-    if (error && !yRevMissing && /y_rev/.test(error.message ?? '')) {
-      warnMissingY()
-      yRevMissing = true
+    if (error && !yServer.revMissing && /y_rev/.test(error.message ?? '')) {
+      ;(await loadY()).warnMissingY()
+      yServer.revMissing = true
       for (const r of rows) delete r.y_rev
       ;({ error } = await sb.from('page_contents').upsert(rows, { onConflict: 'id' }))
     }
@@ -389,14 +374,6 @@ interface ContentRow {
   y_rev?: number | null
   server_updated_at: string
 }
-interface UpdateRow {
-  id: string
-  page_id: string
-  kind: NonNullable<YUpdateRec['kind']>
-  data: string
-  hash: string
-  server_updated_at: string
-}
 
 const rowToPage = (r: PageRow): PageMeta => ({
   id: r.id,
@@ -440,7 +417,7 @@ function newer(local: { dirty?: 0 | 1; rev?: number } | undefined, remoteRev: nu
   return remoteRev !== lr
 }
 
-async function pullTable<R extends { server_updated_at: string }>(
+export async function pullTable<R extends { server_updated_at: string }>(
   uid: string,
   table: 'pages' | 'page_contents' | 'items' | 'page_updates',
   pageSize: number,
@@ -487,12 +464,12 @@ async function pull(uid: string, store: MucDB): Promise<boolean> {
 
   // Update Yjs trước nội dung JSON: khi xét JSON đã biết trang nào có Y.Doc
   const touched = new Set<string>()
-  await pullY(uid, store, touched)
+  const useY = await needY(store)
+  if (useY) await (await loadY()).pullY(uid, store, touched)
 
   const changed = new Set<string>()
   const overwritten: PageContent[] = []
   const jsonRows: { id: string; doc: JSONContent; rev: number }[] = []
-  const useY = yjsEnabled()
   await pullTable<ContentRow>(uid, 'page_contents', 40, async (rows) => {
     await remoteTx(async () => {
       for (const r of rows) {
@@ -538,278 +515,9 @@ async function pull(uid: string, store: MucDB): Promise<boolean> {
   for (const c of overwritten) await snapshotBeforeRemote(c).catch(() => {})
 
   let produced = false
-  if (useY) {
-    for (const j of jsonRows) if (await reconcileRemoteJSON(uid, j.id, j.doc, j.rev, store, touched)) produced = true
-    for (const id of touched) {
-      if (await materialize(id, store)) {
-        produced = true
-        changed.add(id)
-      }
-    }
-    if ((await migrateAll(store)) > 0) produced = true
-    await compactServer(uid, store)
-  }
+  if (useY) produced = await (await loadY()).afterPull(uid, store, jsonRows, touched, changed)
   if (changed.size) remoteListeners.forEach((l) => l(changed))
   return produced
-}
-
-/* ---------- Yjs: nội dung trang văn bản (docs/yjs.md) ---------- */
-
-/* Máy chủ chưa chạy migration page_updates → mỗi máy giữ Y.Doc riêng, trao đổi JSON như cũ */
-let yMissing = false
-let yRevMissing = false
-let yProbed = false
-
-/** Một lần mỗi phiên: máy chủ đã có bảng page_updates chưa (trước khi ghi y_rev) */
-async function probeY() {
-  if (yProbed || !yjsEnabled()) return
-  const { error } = await supabase!.from('page_updates').select('id').limit(1)
-  if (isMissingY(error)) {
-    yMissing = true
-    warnMissingY()
-  } else if (error) throw error
-  yProbed = true
-}
-const ySyncOn = () => yjsEnabled() && !yMissing
-let yWarned = false
-function warnMissingY() {
-  if (!yWarned) console.warn('Supabase chưa có bảng page_updates — hãy chạy supabase/migrations/20261216000000_page_updates.sql để gộp chỉnh sửa giữa các thiết bị. Tạm thời đồng bộ như cũ (bản sửa sau thắng).')
-  yWarned = true
-}
-const isMissingY = (e: { code?: string; message?: string } | null) =>
-  !!e && (e.code === 'PGRST205' || e.code === '42P01' || (/page_updates/.test(e.message ?? '') && /not find|does not exist/.test(e.message ?? '')))
-
-/** Ngưỡng gộp phía máy chủ (số hàng đã áp của một trang) — test có thể hạ xuống */
-export const yTuning = { serverCompact: 100 }
-
-interface OutRow {
-  user_id: string
-  id: string
-  page_id: string
-  kind: NonNullable<YUpdateRec['kind']>
-  data: string
-  hash: string
-}
-
-/** Thêm hàng vào page_updates; id trùng thì bỏ qua (đẩy lại vô hại). false nếu máy chủ chưa có bảng. */
-async function insertUpdates(rows: OutRow[]): Promise<boolean> {
-  let chunk: OutRow[] = []
-  let size = 0
-  const send = async () => {
-    if (!chunk.length) return true
-    const { error } = await supabase!.from('page_updates').upsert(chunk, { onConflict: 'user_id,id', ignoreDuplicates: true })
-    chunk = []
-    size = 0
-    if (isMissingY(error)) {
-      yMissing = true
-      warnMissingY()
-      return false
-    }
-    if (error) throw error
-    return true
-  }
-  for (const r of rows) {
-    if (chunk.length && size + r.data.length > 1_500_000) if (!(await send())) return false
-    chunk.push(r)
-    size += r.data.length
-  }
-  return send()
-}
-
-async function serverHashes(uid: string, ids: string[]) {
-  const out = new Map<string, string>()
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data, error } = await supabase!.from('page_updates').select('id, hash').eq('user_id', uid).in('id', ids.slice(i, i + 100))
-    if (error) throw error
-    for (const r of (data ?? []) as { id: string; hash: string }[]) out.set(r.id, r.hash)
-  }
-  return out
-}
-
-async function pushY(uid: string, store: MucDB) {
-  if (!ySyncOn()) return
-  const pend = await store.yupdates.where('pending').equals(1).toArray()
-  if (!pend.length) return
-  const byPage = new Map<string, YUpdateRec[]>()
-  for (const r of pend) {
-    const list = byPage.get(r.pageId) ?? []
-    list.push(r)
-    byPage.set(r.pageId, list)
-  }
-
-  const seeds: { pageId: string; rec: YUpdateRec; row: OutRow }[] = []
-  const updates: { recs: YUpdateRec[]; row: OutRow }[] = []
-  for (const [pageId, rows] of byPage) {
-    const meta = await store.pages.get(pageId)
-    if (!meta || meta.deleted) {
-      await store.yupdates.bulkDelete(rows.map((r) => r.seq!))
-      continue
-    }
-    const seed = rows.find((r) => r.kind === 'seed' && r.data)
-    if (seed) seeds.push({ pageId, rec: seed, row: { user_id: uid, id: seed.rid!, page_id: pageId, kind: 'seed', data: toBase64(seed.data!), hash: hashBytes(seed.data!) } })
-    const rest = rows.filter((r) => r !== seed && r.data)
-    if (!rest.length) continue
-    const data = rest.length === 1 ? rest[0].data! : Y.mergeUpdates(rest.map((r) => r.data!))
-    const hash = hashBytes(data)
-    const kind = rest.length === 1 && rest[0].kind ? rest[0].kind : 'update'
-    updates.push({ recs: rest, row: { user_id: uid, id: rest.length === 1 && rest[0].rid ? rest[0].rid : `${pageId}:u:${hash}`, page_id: pageId, kind, data: toBase64(data), hash } })
-  }
-
-  // Seed: hàng `<trang>:seed` là trọng tài — chỉ một bản chuyển từ JSON được giữ
-  const conflicted = new Set<string>()
-  if (seeds.length) {
-    if (!(await insertUpdates(seeds.map((s) => s.row)))) return
-    const hashes = await serverHashes(uid, seeds.map((s) => s.row.id))
-    for (const s of seeds) {
-      const h = hashes.get(s.row.id)
-      if (h === undefined) continue // chưa thấy (hiếm) → thử lại lượt sau
-      if (h === s.row.hash) await store.yupdates.update(s.rec.seq!, { pending: 0 })
-      else conflicted.add(s.pageId)
-    }
-  }
-  for (const pageId of conflicted) await resolveSeedConflict(uid, pageId, store)
-
-  const ok = updates.filter((u) => !conflicted.has(u.row.page_id))
-  if (!ok.length) return
-  if (!(await insertUpdates(ok.map((u) => u.row)))) return
-  await store.transaction('rw', store.yupdates, async () => {
-    for (const u of ok) {
-      for (const [i, r] of u.recs.entries()) await store.yupdates.update(r.seq!, i === 0 ? { pending: 0, rid: u.row.id } : { pending: 0, rid: undefined })
-    }
-  })
-}
-
-/** Máy chủ đã có bản chuyển khác (máy khác chuyển từ JSON khác) → dùng Y.Doc của máy chủ; nếu máy này đã sửa thì áp bản của mình lên trên */
-async function resolveSeedConflict(uid: string, pageId: string, store: MucDB) {
-  const { data, error } = await supabase!.from('page_updates').select('id, kind, data, hash').eq('user_id', uid).eq('page_id', pageId)
-  if (error) throw error
-  const rows = (data ?? []) as Omit<UpdateRow, 'page_id' | 'server_updated_at'>[]
-  const schema = await docSchema()
-  const serverDoc = new Y.Doc()
-  Y.applyUpdate(serverDoc, Y.mergeUpdates(rows.map((r) => fromBase64(r.data))))
-  const serverJSON = docToJSON(serverDoc, schema)
-  const state = Y.encodeStateAsUpdate(serverDoc)
-  serverDoc.destroy()
-
-  const rec = await store.ydocs.get(pageId)
-  const seedRec = (await store.yupdates.where('pageId').equals(pageId).toArray()).find((r) => r.kind === 'seed' && r.pending)
-  const ours = await readJSON(pageId, store)
-  let seedJSON: JSONContent | null = null
-  if (seedRec?.data) {
-    const d = new Y.Doc()
-    Y.applyUpdate(d, seedRec.data)
-    seedJSON = docToJSON(d, schema)
-    d.destroy()
-  }
-  const hadEdits = rec?.seedDirty === 1 || !seedJSON || !sameJSON(ours, seedJSON)
-  if (store === db) await snapshot(pageId, 'remote', { doc: ours }).catch(() => {})
-
-  const serverSeed = rows.find((r) => r.kind === 'seed')
-  await replaceState(
-    pageId,
-    state,
-    rows.map((r) => ({ pageId, data: null, pending: 0 as const, rid: r.id, kind: r.kind })),
-    serverSeed?.hash ?? '',
-    store,
-  )
-  if (hadEdits && !sameJSON(ours, serverJSON)) {
-    // Bản trên máy chủ (có thể gồm chữ máy khác sửa sau khi chuyển) vào lịch sử trước khi áp bản của mình lên
-    if (store === db) await snapshot(pageId, 'remote', { doc: serverJSON }).catch(() => {})
-    await updateDocJSON(pageId, () => ours, store)
-  }
-  else await materialize(pageId, store)
-}
-
-async function pullY(uid: string, store: MucDB, touched: Set<string>) {
-  if (!ySyncOn()) return
-  try {
-    await pullTable<UpdateRow>(uid, 'page_updates', 200, async (rows) => {
-      const known = new Set((await store.yupdates.where('rid').anyOf(rows.map((r) => r.id)).toArray()).map((r) => r.rid))
-      const byPage = new Map<string, UpdateRow[]>()
-      for (const r of rows) {
-        if (known.has(r.id)) continue
-        const list = byPage.get(r.page_id) ?? []
-        list.push(r)
-        byPage.set(r.page_id, list)
-      }
-      if (!byPage.size) return
-      const applied: [string, Uint8Array[]][] = []
-      await store.transaction('rw', store.pages, store.ydocs, store.yupdates, async () => {
-        for (const [pageId, rs] of byPage) {
-          const meta = await store.pages.get(pageId)
-          if (meta?.deleted) continue
-          const datas = rs.map((r) => fromBase64(r.data))
-          if (!(await store.ydocs.get(pageId))) await store.ydocs.put({ id: pageId, state: EMPTY_UPDATE, seedHash: rs.find((r) => r.kind === 'seed')?.hash })
-          await store.yupdates.bulkAdd(rs.map((r, i) => ({ pageId, data: datas[i], pending: 0 as const, rid: r.id, kind: r.kind })))
-          applied.push([pageId, datas])
-          touched.add(pageId)
-        }
-      })
-      for (const [pageId, datas] of applied) applyStored(pageId, datas, store)
-    })
-  } catch (err) {
-    if (isMissingY(err as { code?: string })) {
-      yMissing = true
-      warnMissingY()
-    } else throw err
-  }
-}
-
-/** JSON trên máy chủ mới hơn Y.Doc (bản app cũ ghi) → đưa vào Y.Doc đúng một lần: máy nào thêm được hàng `<trang>:j:<rev>` mới áp */
-async function reconcileRemoteJSON(uid: string, pageId: string, json: JSONContent, rev: number, store: MucDB, touched: Set<string>) {
-  const upd = await diffToJSON(pageId, json, store)
-  if (!upd) return false
-  const before = await readJSON(pageId, store)
-  if (!ySyncOn()) {
-    // Máy chủ chưa có Yjs: JSON kéo về thắng như cũ, bản trên máy vào lịch sử
-    await snapshot(pageId, 'remote', { doc: before }).catch(() => {})
-    await updateDocJSON(pageId, () => json, store)
-    return true
-  }
-  const id = `${pageId}:j:${rev}`
-  const hash = hashBytes(upd)
-  if (!(await insertUpdates([{ user_id: uid, id, page_id: pageId, kind: 'json', data: toBase64(upd), hash }]))) return false
-  const won = (await serverHashes(uid, [id])).get(id) === hash
-  if (!won) {
-    scheduleSync(500) // máy khác đã đưa vào → kéo bản của nó
-    return false
-  }
-  await snapshot(pageId, 'remote', { doc: before }).catch(() => {})
-  await store.yupdates.add({ pageId, data: upd, pending: 0, rid: id, kind: 'json' })
-  applyStored(pageId, [upd], store)
-  touched.add(pageId)
-  return true
-}
-
-/** Gộp phía máy chủ: trang có quá nhiều hàng → thêm một snapshot rồi xoá đúng các hàng máy này đã áp (trừ seed) */
-async function compactServer(uid: string, store: MucDB) {
-  if (!ySyncOn()) return
-  const applied = await store.yupdates.where('pending').equals(0).toArray()
-  const byPage = new Map<string, YUpdateRec[]>()
-  for (const r of applied) {
-    if (!r.rid || r.kind === 'seed') continue
-    const list = byPage.get(r.pageId) ?? []
-    list.push(r)
-    byPage.set(r.pageId, list)
-  }
-  for (const [pageId, rows] of byPage) {
-    if (rows.length <= yTuning.serverCompact) continue
-    if ((await store.yupdates.where('[pending+pageId]').equals([1, pageId]).count()) > 0) continue
-    await compactLocal(pageId, store)
-    const state = await readState(pageId, store)
-    const hash = hashBytes(state)
-    const id = `${pageId}:s:${hash}`
-    if (!(await insertUpdates([{ user_id: uid, id, page_id: pageId, kind: 'snapshot', data: toBase64(state), hash }]))) return
-    const doomed = rows.map((r) => r.rid!).filter((rid) => rid !== id)
-    for (let i = 0; i < doomed.length; i += 100) {
-      const { error } = await supabase!.from('page_updates').delete().eq('user_id', uid).in('id', doomed.slice(i, i + 100))
-      if (error) throw error
-    }
-    await store.transaction('rw', store.yupdates, async () => {
-      await store.yupdates.bulkDelete(rows.map((r) => r.seq!))
-      if (!(await store.yupdates.where('rid').equals(id).count())) await store.yupdates.add({ pageId, data: null, pending: 0, rid: id, kind: 'snapshot' })
-    })
-  }
 }
 
 /* ---------- Dọn tệp không dùng (Cài đặt → Dọn tệp) ---------- */

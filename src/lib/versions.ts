@@ -1,4 +1,5 @@
 import { db, type PageContent, type PageVersion } from '@/db'
+import { loadYdoc, yjsEnabled } from '@/sync/yflags'
 
 /* Lịch sử phiên bản: ảnh chụp nội dung trang, lưu cục bộ trên máy này.
  * - Đang sửa: tối đa mỗi 10 phút một bản (chụp trạng thái TRƯỚC lần ghi mới).
@@ -97,9 +98,8 @@ export const notifyReplaced = (id: string) => replaced.forEach((l) => l(id))
 /** Khôi phục: chụp bản hiện tại trước (để có thể quay lại), rồi ghi bản cũ */
 export async function restoreVersion(v: PageVersion) {
   await snapshot(v.pageId, 'restore')
-  const y = await import('@/sync/ydoc')
   // Trang văn bản: khôi phục là một lần sửa Yjs bình thường (đồng bộ sang máy khác, không đè chỗ máy khác sửa sau)
-  if (v.doc && y.yjsEnabled()) await y.updateDocJSON(v.pageId, () => v.doc)
+  if (v.doc && yjsEnabled()) await (await loadYdoc()).updateDocJSON(v.pageId, () => v.doc)
   else await db.contents.update(v.pageId, v.doc ? { doc: v.doc } : { notebook: v.notebook })
   await db.pages.update(v.pageId, { updatedAt: Date.now() })
   lastAuto.set(v.pageId, Date.now())
