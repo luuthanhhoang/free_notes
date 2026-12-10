@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Plant } from './Plant'
 import { ClockEdit } from './ClockEdit'
+import { FocusAnnouncer } from './FocusAnnouncer'
 import { addMinutes, elapsed, giveUp, pauseFocus, progress, remaining, resumeFocus, setRemainingMinutes, skipBreak, stopStopwatch, useFocus, useNow, STOPWATCH_MIN } from './store'
 
 /* Hẹn giờ nổi: đi theo bạn qua mọi trang, kéo đặt ở đâu cũng được (nhớ vị trí),
@@ -53,6 +54,15 @@ function clampTo(p: Pos, w: number, h: number, s = safeInsets()): Pos {
 }
 
 export function FocusWidget({ hidden }: { hidden?: boolean }) {
+  return (
+    <>
+      <FocusAnnouncer />
+      <FloatingTimer hidden={hidden} />
+    </>
+  )
+}
+
+function FloatingTimer({ hidden }: { hidden?: boolean }) {
   const { s } = useFocus()
   const active = s.phase !== 'idle'
   const now = useNow(active && !hidden)

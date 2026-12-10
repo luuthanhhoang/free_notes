@@ -249,7 +249,7 @@ function LookupPanel({ req, onClose }: { req: Req; onClose: () => void }) {
           value={long ? '' : query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={long ? 'Tra từ khác…' : 'Tra từ, cụm từ hoặc dán một đoạn…'}
-          className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
+          className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
         <button type="button" onClick={onClose} className="grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-accent" aria-label="Đóng">
           <X className="size-4" />
@@ -388,7 +388,7 @@ function LookupPanel({ req, onClose }: { req: Req; onClose: () => void }) {
 
           {english && isPhrase && <SaveCard key={term} term={term} mean={firstMean} ipa={ipa} pos={online && online !== 'error' ? online.meanings[0]?.pos : undefined} ex={term === req.text ? req.context : undefined} />}
 
-          <p className="mt-4 text-[10.5px] leading-snug text-muted-foreground/70">
+          <p className="mt-4 text-[10.5px] leading-snug text-muted-foreground">
             Dịch: {done ? VIA_LABEL[done.via] : 'Google Dịch'}
             {online && online !== 'error' && online.meanings.length > 0 ? ' · Định nghĩa: Wiktionary (CC BY-SA) qua dictionaryapi.dev' : ''}
           </p>

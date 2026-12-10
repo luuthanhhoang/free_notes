@@ -192,10 +192,35 @@ export function TimeGrid({ days, h0, occ, tasks, highlight, studied, pages, now,
 
   useEffect(() => registerExternal?.(begin), [registerExternal, begin])
 
+  /* Bàn phím thay cho kéo thả: Alt + ↑/↓ dời 15 phút, Alt + ←/→ dời một ngày,
+   * Alt + Shift + ↑/↓ rút/kéo dài 15 phút. Mỗi lần bấm là một lần lưu (giống thả chuột). */
+  const keyMove = (e: React.KeyboardEvent, init: DragInit, start: number) => {
+    if (!e.altKey || !e.key.startsWith('Arrow')) return
+    e.preventDefault()
+    e.stopPropagation()
+    const id = init.occ?.e.id ?? init.task?.id
+    if (id) refocus(`[data-kb-block="${id}"]`)
+    const up = e.key === 'ArrowUp'
+    const down = e.key === 'ArrowDown'
+    if (e.shiftKey) {
+      if (!up && !down) return
+      const minutes = Math.max(15, init.minutes + (down ? 15 : -15))
+      if (minutes !== init.minutes) commitRef.current({ init: { ...init, kind: 'resize' }, start, minutes })
+      return
+    }
+    const d = new Date(start)
+    if (up || down) d.setMinutes(d.getMinutes() + (down ? 15 : -15))
+    else d.setDate(d.getDate() + (e.key === 'ArrowRight' ? 1 : -1))
+    commitRef.current({ init, start: d.getTime(), minutes: init.minutes })
+  }
+
   const today = todayKey()
   const totalH = 24 - h0
   return (
     <div className="relative flex" style={{ height: totalH * HOUR }}>
+      <p id={MOVE_HINT_ID} className="sr-only">
+        Alt cùng mũi tên lên xuống để dời 15 phút, trái phải để dời một ngày, thêm Shift để đổi độ dài.
+      </p>
       <div className="w-12 shrink-0 sm:w-14">
         {Array.from({ length: totalH }, (_, i) => (
           <div key={i} className="relative" style={{ height: HOUR }}>
@@ -232,6 +257,7 @@ export function TimeGrid({ days, h0, occ, tasks, highlight, studied, pages, now,
               }}
               className={cn('no-callout relative min-w-0 flex-1 cursor-cell border-l', isToday && 'bg-ink/[0.025]')}
               style={{ backgroundImage: `repeating-linear-gradient(to bottom, var(--border) 0 1px, transparent 1px ${HOUR}px)`, backgroundSize: `100% ${HOUR}px` }}
+              role="group"
               aria-label={`${WEEKDAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`}
             >
               {studied
@@ -260,6 +286,9 @@ export function TimeGrid({ days, h0, occ, tasks, highlight, studied, pages, now,
                       key={o.e.id + o.at}
                       onClick={() => onOpenEvent(o)}
                       onPointerDown={(e) => begin(e, { kind: 'move', occ: o, minutes: o.e.minutes, label: o.e.title, color: o.e.color })}
+                      onKeyDown={(e) => keyMove(e, { kind: 'move', occ: o, minutes: o.e.minutes, label: o.e.title, color: o.e.color }, o.at)}
+                      aria-describedby={MOVE_HINT_ID}
+                      data-kb-block={o.e.id}
                       className={cn(
                         'group/block absolute touch-manipulation overflow-hidden rounded-lg px-1.5 py-1 text-left text-[11.5px] leading-tight shadow-card transition-[box-shadow,opacity] hover:z-10 hover:shadow-pop',
                         study ? 'border border-dashed' : 'border-l-[3px]',
@@ -300,10 +329,7 @@ export function TimeGrid({ days, h0, occ, tasks, highlight, studied, pages, now,
                 return (
                   <div
                     key={t.id}
-                    role="button"
-                    tabIndex={0}
                     onClick={() => onOpenTask(t)}
-                    onKeyDown={(e) => e.key === 'Enter' && onOpenTask(t)}
                     onPointerDown={(e) => begin(e, { kind: 'move', task: t, minutes: taskMinutes(t), label: t.title })}
                     className={cn(
                       'group/block absolute flex cursor-pointer touch-manipulation gap-1.5 overflow-hidden rounded-lg border border-dashed border-ink/45 bg-ink-soft/60 px-1.5 py-1 text-[11.5px] leading-tight shadow-card transition-[box-shadow,opacity] hover:z-10 hover:shadow-pop',
@@ -320,7 +346,17 @@ export function TimeGrid({ days, h0, occ, tasks, highlight, studied, pages, now,
                       <div className="flex min-w-0 items-baseline gap-1">
                         {/* Khối ngắn (≤ 30 phút) không đủ chỗ cho dòng giờ riêng → giờ đứng trước tên để vẫn đọc ra là khối có giờ */}
                         {h <= 32 && <span className="shrink-0 text-muted-foreground tabular-nums">{t.dueTime}</span>}
-                        <span className={cn('truncate font-medium', done && 'line-through')}>{t.title}</span>
+                        {/* Tên việc là nút thật cho bàn phím: Enter mở, Alt + mũi tên dời (không lồng checkbox vào trong nút) */}
+                        <button
+                          type="button"
+                          data-kb-block={t.id}
+                          aria-describedby={MOVE_HINT_ID}
+                          onKeyDown={(e) => keyMove(e, { kind: 'move', task: t, minutes: taskMinutes(t), label: t.title }, taskStart(t)!)}
+                          className={cn('truncate rounded-sm text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring', done && 'line-through')}
+                        >
+                          {t.title}
+                          {done && <span className="sr-only">, đã xong</span>}
+                        </button>
                       </div>
                       {h > 32 && (
                         <div className="truncate text-muted-foreground tabular-nums">
@@ -368,6 +404,21 @@ function ResizeHandle({ onPointerDown }: { onPointerDown: (e: React.PointerEvent
       <span className="mt-0.5 h-0.5 w-6 rounded-full bg-foreground/30" />
     </span>
   )
+}
+
+const MOVE_HINT_ID = 'timegrid-move-hint'
+
+/** Khối dời bằng phím sẽ dựng lại ở chỗ mới (khoá React đổi) → trả focus về khối đó khi nó xuất hiện. */
+export function refocus(selector: string, tries = 10) {
+  const tick = (n: number) => {
+    const cur = document.activeElement
+    // focus vẫn còn trên khối cũ (khối không dựng lại) → thôi
+    if (cur && cur !== document.body && cur.isConnected && cur.matches(selector)) return
+    const el = document.querySelector<HTMLElement>(selector)
+    if (el && (!cur || cur === document.body || !cur.isConnected)) return el.focus()
+    if (n < tries) setTimeout(() => tick(n + 1), 50)
+  }
+  setTimeout(() => tick(0), 50)
 }
 
 const minOfDay = (t: number) => {

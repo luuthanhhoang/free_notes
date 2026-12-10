@@ -23,6 +23,7 @@ createRoot(document.getElementById('root')!).render(
         </AuthProvider>
         <Toaster
           position="bottom-center"
+          containerAriaLabel="Thông báo"
           offset={96}
           mobileOffset={{ bottom: 'max(16px, env(safe-area-inset-bottom))', left: 'max(16px, env(safe-area-inset-left))', right: 'max(16px, env(safe-area-inset-right))' }}
         />

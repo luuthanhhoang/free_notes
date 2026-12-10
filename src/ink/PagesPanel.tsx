@@ -117,6 +117,9 @@ export function PagesPanel({
           <X />
         </Button>
       </div>
+      <p id="pages-move-hint" className="sr-only">
+        Alt cùng mũi tên lên xuống để đổi chỗ trang.
+      </p>
       <div ref={listRef} className="thin-scroll flex-1 overflow-y-auto px-2 pb-6" role="list">
         {nb.sheets.map((s, i) => (
           <ContextMenu key={s.id}>
@@ -155,8 +158,18 @@ export function PagesPanel({
                 {over === i + 1 && drag !== null && i === nb.sheets.length - 1 && <DropLine />}
                 <button
                   onClick={() => onJump(i)}
+                  // Bàn phím thay kéo thả: Alt + ↑/↓ đổi chỗ trang
+                  onKeyDown={(e) => {
+                    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+                    e.preventDefault()
+                    const to = i + (e.key === 'ArrowUp' ? -1 : 1)
+                    if (to < 0 || to >= nb.sheets.length) return
+                    onMove(i, to)
+                    setTimeout(() => listRef.current?.querySelector<HTMLElement>(`[data-index="${to}"] button`)?.focus(), 60)
+                  }}
                   aria-current={current === i ? 'page' : undefined}
                   aria-label={`Tới trang ${i + 1}`}
+                  aria-describedby="pages-move-hint"
                   className={cn(
                     'group/thumb flex w-full flex-col items-center gap-1.5 rounded-lg p-1.5 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
                     drag === i && 'opacity-40',
