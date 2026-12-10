@@ -129,6 +129,13 @@ export interface FileRec extends SyncFields {
 
 /* ---------- Đánh dấu thay đổi tự động ---------- */
 
+/** rev tăng nghiêm ngặt: không trùng khi sửa hai lần trong cùng 1 ms, và luôn vượt rev cũ của bản ghi */
+let lastRev = 0
+export function nextRev(prev = 0) {
+  lastRev = Math.max(Date.now(), lastRev + 1, Math.round(prev) + 1)
+  return lastRev
+}
+
 const REMOTE = '__mucRemote'
 type Tx = Transaction & { [REMOTE]?: boolean; parent?: Tx }
 const isRemote = (tx?: Transaction) => {
@@ -203,7 +210,7 @@ export interface DictEntry {
   ex?: string
 }
 
-class MucDB extends Dexie {
+export class MucDB extends Dexie {
   pages!: Table<PageMeta, string>
   contents!: Table<PageContent, string>
   files!: Table<FileRec, string>
@@ -234,12 +241,13 @@ class MucDB extends Dexie {
       table.hook('creating', (_k, obj, tx) => {
         if (isRemote(tx)) return
         obj.dirty = 1
-        obj.rev = Date.now()
+        obj.rev = nextRev()
       })
-      table.hook('updating', (mods, _k, _obj, tx) => {
+      table.hook('updating', (mods, _k, obj, tx) => {
         if (isRemote(tx)) return undefined
         if ('dirty' in mods && Object.keys(mods).length === 1) return undefined
-        return { dirty: 1, rev: Date.now() }
+        // Luôn lớn hơn rev đang có: đồng hồ máy này chậm hơn máy đã sửa trước vẫn không bị máy chủ bỏ qua
+        return { dirty: 1, rev: nextRev(obj.rev) }
       })
     }
   }
@@ -271,8 +279,8 @@ export function openStandalone(name: string) {
 }
 
 /** Ghi dữ liệu đến từ máy chủ: không bị đánh dấu "chờ đồng bộ" */
-export function remoteTx<T>(fn: () => Promise<T>): Promise<T> {
-  return db.transaction('rw', [db.pages, db.contents, db.files, db.items], async (tx) => {
+export function remoteTx<T>(fn: () => Promise<T>, store: MucDB = db): Promise<T> {
+  return store.transaction('rw', [store.pages, store.contents, store.files, store.items], async (tx) => {
     ;(tx as Tx)[REMOTE] = true
     return fn()
   })
