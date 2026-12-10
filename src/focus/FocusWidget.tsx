@@ -83,8 +83,8 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
     return () => window.removeEventListener('resize', on)
   }, [clampPos])
 
-  // Né thanh đáy của trang (hộp bút sổ viết tay, nút chấm điểm Ôn tập…): phần tử đánh dấu [data-focus-avoid].
-  // Chỉ đo khi đổi trang / kích thước / vị trí, không theo dõi DOM liên tục (tránh tốn khi gõ).
+  // Né thanh đáy (hộp bút sổ viết tay, nút chấm điểm Ôn tập, thanh ghi âm…): phần tử đánh dấu [data-focus-avoid].
+  // Chỉ đo khi đổi trang / kích thước / vị trí hoặc khi có sự kiện 'focus-avoid', không theo dõi DOM liên tục (tránh tốn khi gõ).
   const route = useRoute()
   const [avoid, setAvoid] = useState(0)
   useEffect(() => {
@@ -106,14 +106,20 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
       })
       setAvoid(h)
     }
-    measure()
-    const t1 = setTimeout(measure, 400)
-    const t2 = setTimeout(measure, 1500)
+    // đo ngay và đo lại sau khi thanh chạy xong hiệu ứng / trang nạp lười xong
+    let timers: number[] = []
+    const schedule = () => {
+      timers.forEach(clearTimeout)
+      measure()
+      timers = [window.setTimeout(measure, 400), window.setTimeout(measure, 1500)]
+    }
+    schedule()
     window.addEventListener('resize', measure)
+    window.addEventListener('focus-avoid', schedule)
     return () => {
-      clearTimeout(t1)
-      clearTimeout(t2)
+      timers.forEach(clearTimeout)
       window.removeEventListener('resize', measure)
+      window.removeEventListener('focus-avoid', schedule)
     }
   }, [route, active, hidden, open, pos.right])
 

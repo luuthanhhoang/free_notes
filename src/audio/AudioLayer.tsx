@@ -28,14 +28,20 @@ export default function AudioLayer({ onRecordingsPage }: { onRecordingsPage: boo
   const rec = useRec()
   const player = usePlayer()
   const showPlayer = !!player.memoId && !onRecordingsPage
+  const recording = rec.status !== 'idle'
+  // Báo đồng hồ tập trung nổi đo lại chỗ né (thanh này hiện/ẩn mà không đổi trang)
+  useEffect(() => {
+    window.dispatchEvent(new Event('focus-avoid'))
+  }, [showPlayer, recording])
   return (
     <>
       <div
+        data-focus-avoid
         className="pointer-events-none fixed inset-x-0 bottom-0 z-[55] flex flex-col items-center gap-2 px-3"
         style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
       >
         {showPlayer && <MiniPlayer />}
-        {rec.status !== 'idle' && <RecorderDock />}
+        {recording && <RecorderDock />}
       </div>
       <MicDialog />
     </>
