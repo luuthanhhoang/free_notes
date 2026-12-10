@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type DragEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   ChevronDown,
@@ -330,7 +330,7 @@ function StudyNav({ route }: { route: Route }) {
   return (
     <div className="pt-2">
       <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">Học tập</div>
-      <SideButton onClick={goFocus} active={route.name === 'focus'} icon={<Sprout className={cn('size-4', running && s.phase === 'focus' && 'text-emerald-600 dark:text-emerald-400')} />}>
+      <SideButton onClick={goFocus} active={route.name === 'focus'} icon={<Sprout className={cn('size-4', running && s.phase === 'focus' && 'text-emerald-700 dark:text-emerald-400')} />}>
         Tập trung
         {running && (
           <span className={cn(badge, 'font-mono font-medium text-foreground')}>
@@ -466,6 +466,14 @@ function treeKey(e: React.KeyboardEvent<HTMLElement>, p: PageMeta, open: boolean
   const all = [...(item.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])]
   const i = all.indexOf(item)
   const go = (el?: HTMLElement | null) => el?.focus()
+  // Shift+F10 / phím Menu: mở menu thao tác của dòng (các nút trong dòng không nằm trong thứ tự Tab)
+  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+    e.preventDefault()
+    const trigger = item.querySelector<HTMLElement>('[data-row-menu]')
+    trigger?.focus()
+    trigger?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    return
+  }
   if (e.altKey) {
     const dir = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowRight: 'in', ArrowLeft: 'out' } as const)[e.key as 'ArrowUp']
     if (!dir) return
@@ -508,12 +516,13 @@ function Tree(props: TreeProps) {
   const { parentId, depth, byParent, expanded, toggle, activeId, drag, setDrag, onDrop, onKeyMove, focusId } = props
   const list = byParent.get(parentId) ?? []
   return (
+    <>
+    {depth === 0 && (
+      <p id="page-tree-hint" className="sr-only">
+        Mũi tên để đi trong cây, Enter để mở trang, Shift F10 để mở menu thao tác. Alt cùng mũi tên lên xuống để đổi thứ tự, phải để lồng vào trang phía trên, trái để đưa ra ngoài một cấp.
+      </p>
+    )}
     <div role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? 'Trang của tôi' : undefined} aria-describedby={depth === 0 ? 'page-tree-hint' : undefined}>
-      {depth === 0 && (
-        <p id="page-tree-hint" className="sr-only">
-          Mũi tên để đi trong cây, Enter để mở trang. Alt cùng mũi tên lên xuống để đổi thứ tự, phải để lồng vào trang phía trên, trái để đưa ra ngoài một cấp.
-        </p>
-      )}
       {list.map((p, idx) => {
         const kids = byParent.get(p.id)
         const open = !!expanded[p.id]
@@ -559,6 +568,7 @@ function Tree(props: TreeProps) {
         )
       })}
     </div>
+    </>
   )
 }
 
@@ -651,6 +661,7 @@ const Row = memo(function Row({
               e.stopPropagation()
               onAddChild()
             }}
+            tabIndex={-1}
             className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
             aria-label="Thêm trang con"
             title="Thêm trang con"
@@ -665,18 +676,35 @@ const Row = memo(function Row({
 
 function RowMenu({ meta }: { meta: PageMeta }) {
   const { openTemplates } = useShell()
+  const triggerRef = useRef<HTMLButtonElement>(null)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           onClick={(e) => e.stopPropagation()}
+          data-row-menu
+          ref={triggerRef}
+          // nằm trong dòng cây: không chiếm một điểm dừng Tab cho mỗi trang; mở bằng Shift+F10 từ dòng
+          tabIndex={-1}
           className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
           aria-label="Thao tác với trang"
         >
           <MoreHorizontal className="size-3.5" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-52" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuContent
+        align="start"
+        className="w-52"
+        onClick={(e) => e.stopPropagation()}
+        // đóng menu → trả focus về dòng cây (nút “…” không nằm trong thứ tự Tab)
+        onCloseAutoFocus={(e) => {
+          const item = triggerRef.current?.closest<HTMLElement>('[role="treeitem"]')
+          if (item) {
+            e.preventDefault()
+            item.focus()
+          }
+        }}
+      >
         <DropdownMenuItem onSelect={() => db.pages.update(meta.id, { favorite: meta.favorite ? 0 : 1 })}>
           <Star /> {meta.favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
         </DropdownMenuItem>

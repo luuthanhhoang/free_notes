@@ -303,7 +303,7 @@ export function TimeGrid({ days, h0, occ, tasks, highlight, studied, pages, now,
                         ['--tw-ring-color' as string]: `color-mix(in oklab, ${o.e.color} 45%, transparent)`,
                       }}
                     >
-                      <div className="flex items-center gap-1 truncate font-semibold" style={{ color: `color-mix(in oklab, ${o.e.color} 70%, var(--foreground))` }}>
+                      <div className="flex items-center gap-1 truncate font-semibold" style={{ color: `color-mix(in oklab, ${o.e.color} 55%, var(--foreground))` }}>
                         {exam && <GraduationCap className="size-3 shrink-0" />}
                         {h <= 32 && <span className="shrink-0 font-normal text-muted-foreground tabular-nums">{hhmm(o.at)}</span>}
                         <span className="truncate">{o.e.title || 'Buổi học'}</span>

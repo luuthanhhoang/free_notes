@@ -54,9 +54,9 @@ export interface CramOpts {
 
 export const GRADES: { g: Grade; label: string; tone: string; ring: string }[] = [
   { g: 1, label: 'Học lại', tone: 'text-red-600 dark:text-red-400', ring: 'hover:border-red-300 dark:hover:border-red-900' },
-  { g: 2, label: 'Khó', tone: 'text-amber-600 dark:text-amber-400', ring: 'hover:border-amber-300 dark:hover:border-amber-900' },
-  { g: 3, label: 'Được', tone: 'text-emerald-600 dark:text-emerald-400', ring: 'hover:border-emerald-300 dark:hover:border-emerald-900' },
-  { g: 4, label: 'Dễ', tone: 'text-sky-600 dark:text-sky-400', ring: 'hover:border-sky-300 dark:hover:border-sky-900' },
+  { g: 2, label: 'Khó', tone: 'text-amber-700 dark:text-amber-400', ring: 'hover:border-amber-300 dark:hover:border-amber-900' },
+  { g: 3, label: 'Được', tone: 'text-emerald-700 dark:text-emerald-400', ring: 'hover:border-emerald-300 dark:hover:border-emerald-900' },
+  { g: 4, label: 'Dễ', tone: 'text-sky-700 dark:text-sky-400', ring: 'hover:border-sky-300 dark:hover:border-sky-900' },
 ]
 
 const LEARN_AHEAD = 20 * MIN
@@ -182,6 +182,16 @@ export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: C
     spentMs.current += Math.min(Date.now() - shownAt.current, 60_000)
     setRevealed(true)
   }, [cur, revealed])
+
+  // Nút vừa bấm biến mất khi lật / chấm thẻ → đưa focus sang nút tương ứng thay vì rơi về <body>
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const a = document.activeElement
+      if (a && a !== document.body && a.isConnected) return
+      document.querySelector<HTMLElement>(revealed ? '[data-grade="3"]' : '[data-reveal]')?.focus()
+    }, 30)
+    return () => clearTimeout(t)
+  }, [revealed, cur])
 
   const advance = useCallback(
     (s: S, main: Item[], learning: Item[], snap: Snap, done: number, again: number) => {
@@ -346,6 +356,7 @@ export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: C
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
+      <h1 className="sr-only">Phiên ôn tập</h1>
       <header className="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-5">
         <Button variant="ghost" size="icon" onClick={onExit} aria-label="Thoát phiên ôn" title="Thoát (Esc)">
           <X />
@@ -460,7 +471,7 @@ export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: C
                   <div
                     className={cn(
                       'pointer-events-none absolute top-4 rounded-md border-2 px-2 py-0.5 text-sm font-semibold',
-                      dx > 0 ? 'left-4 border-emerald-500 text-emerald-600' : 'right-4 border-red-500 text-red-600',
+                      dx > 0 ? 'left-4 border-emerald-500 text-emerald-700' : 'right-4 border-red-500 text-red-600',
                     )}
                     style={{ opacity: Math.min(1, Math.abs(dx) / 90) }}
                   >
@@ -491,7 +502,7 @@ export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: C
                 <Face content={f!.q} className="text-[1.2rem] font-medium sm:text-[1.35rem] [&_.doc-prose]:text-[length:inherit] [&_.doc-prose]:leading-snug" />
 
                 {typing && !revealed && (
-                  <input
+                  <input aria-label="Gõ đáp án"
                     autoFocus
                     value={typed}
                     onChange={(e) => setTyped(e.target.value)}
@@ -505,7 +516,8 @@ export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: C
                 {result && <TypedResult ok={result.ok} parts={result.parts} typed={typed} />}
 
                 {revealed && f!.a && (
-                  <div className="mt-6 animate-in border-t border-dashed pt-6 duration-200 fade-in-0">
+                  // vùng live: VoiceOver đọc đáp án khi vừa lật thẻ (focus đã chuyển xuống nút chấm)
+                  <div className="mt-6 animate-in border-t border-dashed pt-6 duration-200 fade-in-0" role="region" aria-label="Đáp án" aria-live="polite">
                     <Face content={f!.a} />
                   </div>
                 )}
@@ -517,14 +529,16 @@ export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: C
           <footer data-focus-avoid className="shrink-0 border-t bg-background/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-6">
             <div className="mx-auto max-w-2xl">
               {!revealed ? (
-                <Button className="h-12 w-full rounded-xl text-[15px]" onClick={show}>
+                <Button data-reveal className="h-12 w-full rounded-xl text-[15px]" onClick={show}>
                   Hiện đáp án <Kbd className="ml-1 bg-white/15 text-inherit max-sm:hidden">Space</Kbd>
                 </Button>
               ) : (
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-4 gap-2" role="group" aria-label="Mức nhớ">
                   {GRADES.map(({ g, label, tone, ring }, i) => (
                     <button
                       key={g}
+                      data-grade={g}
+                      aria-keyshortcuts={String(g)}
                       onClick={() => grade(g)}
                       className={cn(
                         'flex h-14 flex-col items-center justify-center gap-0.5 rounded-xl border bg-card transition-[background-color,border-color,transform] hover:bg-accent active:scale-[0.97]',
@@ -581,7 +595,7 @@ function TypedResult({ ok, parts, typed }: { ok: boolean; parts: DiffPart[]; typ
       <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         {ok ? (
           <>
-            <Check className="size-3.5 text-emerald-600" /> Chính xác
+            <Check className="size-3.5 text-emerald-700" /> Chính xác
           </>
         ) : typed.trim() ? (
           'So với đáp án'

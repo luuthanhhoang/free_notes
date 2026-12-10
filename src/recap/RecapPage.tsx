@@ -491,7 +491,7 @@ function TaskCol({ title, items, empty }: { title: string; items: { id: string; 
         <ul className="space-y-1 text-sm">
           {items.slice(0, 6).map((t) => (
             <li key={t.id} className="flex items-center gap-2">
-              {t.done ? <Check className="size-3.5 shrink-0 text-emerald-600" /> : <Circle className="size-3.5 shrink-0 text-muted-foreground" />}
+              {t.done ? <Check className="size-3.5 shrink-0 text-emerald-700" /> : <Circle className="size-3.5 shrink-0 text-muted-foreground" />}
               <span className={cn('min-w-0 flex-1 truncate', t.done && 'text-muted-foreground line-through decoration-foreground/20')}>{t.title}</span>
               {t.hint && <span className="shrink-0 text-[11px] text-destructive">{t.hint}</span>}
             </li>

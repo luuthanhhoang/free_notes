@@ -14,7 +14,7 @@ Mục tiêu: mở app nhanh trên điện thoại tầm trung, thao tác mượt
 
 | | Trước | Sau |
 |---|---|---|
-| `index-*.js` chưa nén | 1.044.829 B (1.045 kB) | 706.440 B (706 kB, −32%) |
+| `index-*.js` chưa nén | 1.044.829 B (1.045 kB) | 706.922 B (707 kB, −32%) |
 | `index-*.js` gzip | 323 kB | 227 kB |
 | JS tải trước lần vẽ đầu (gzip) | ~323 kB | 224 kB |
 | Client Supabase | trong gói chính | gói riêng `supabaseClient-*.js` 219 kB (57 kB gzip), nạp lười |

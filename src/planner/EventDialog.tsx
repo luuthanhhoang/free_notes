@@ -169,7 +169,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
                 </div>
               </PopoverContent>
             </Popover>
-            <input
+            <input aria-label="Tên buổi học"
               autoFocus={isNew}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -262,7 +262,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
 
           <div className="grid gap-6 sm:grid-cols-2">
             <Section label={type === 'exam' ? 'Phòng thi' : 'Địa điểm'} icon={<MapPin />}>
-              <input
+              <input aria-label={type === 'exam' ? 'Phòng thi' : 'Địa điểm'}
                 value={place}
                 onChange={(e) => setPlace(e.target.value)}
                 placeholder={type === 'exam' ? 'Phòng, số báo danh…' : 'Phòng học, toà nhà, link…'}
@@ -282,7 +282,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
           </div>
 
           <Section label="Ghi chú" icon={<NotebookPen />}>
-            <textarea
+            <textarea aria-label="Ghi chú"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={type === 'exam' ? 'Phạm vi thi, cần mang gì…' : 'Cần chuẩn bị gì, ghi chú thêm…'}

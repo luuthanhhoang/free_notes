@@ -102,7 +102,7 @@ export function SidebarSubjects({ route, pages }: { route: Route; pages: PageMet
               </span>
               <span className="min-w-0 flex-1 truncate">{pageTitle(folder)}</span>
               {exam ? (
-                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums" style={{ color: `color-mix(in oklab, ${s.color} 70%, var(--foreground))` }} title={`Thi: ${exam.e.title} — ${exam.label}`}>
+                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums" style={{ color: `color-mix(in oklab, ${s.color} 55%, var(--foreground))` }} title={`Thi: ${exam.e.title} — ${exam.label}`}>
                   <GraduationCap className="size-3" />
                   {exam.days === 0 ? 'hôm nay' : `${exam.days} ngày`}
                 </span>

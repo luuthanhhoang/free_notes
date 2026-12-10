@@ -720,7 +720,7 @@ function BubbleToolbar({ editor, pageId }: { editor: Editor; pageId: string }) {
             applyLink()
           }}
         >
-          <input
+          <input aria-label="Địa chỉ liên kết"
             autoFocus
             value={url}
             onChange={(e) => setUrl(e.target.value)}

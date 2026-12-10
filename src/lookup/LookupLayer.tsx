@@ -462,7 +462,7 @@ function SaveCard({ term, mean: initial, ipa, pos, ex }: { term: string; mean: s
           </button>
         ))}
       </div>
-      <textarea
+      <textarea aria-label="Nghĩa"
         value={mean}
         onChange={(e) => {
           touched.current = true

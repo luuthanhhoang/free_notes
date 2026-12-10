@@ -182,8 +182,8 @@ function Overview() {
           <h2 className="mt-2 font-heading text-3xl leading-tight font-semibold sm:text-4xl">{due ? `${due} thẻ đang chờ bạn` : today.length ? 'Đã ôn xong hôm nay' : 'Chưa có thẻ cần ôn'}</h2>
           <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
             <Legend n={tree.all.fresh} label="mới" cls="text-ink" />
-            <Legend n={tree.all.learning} label="đang học" cls="text-amber-600 dark:text-amber-400" />
-            <Legend n={tree.all.review} label="đến hạn" cls="text-emerald-600 dark:text-emerald-400" />
+            <Legend n={tree.all.learning} label="đang học" cls="text-amber-700 dark:text-amber-400" />
+            <Legend n={tree.all.review} label="đến hạn" cls="text-emerald-700 dark:text-emerald-400" />
           </p>
           <div className="mt-6 flex flex-wrap gap-2">
             <Button size="lg" className="h-11 rounded-xl px-5" onClick={() => studyDeck(ALL)} disabled={!due}>
@@ -430,7 +430,7 @@ function DeckOptions({ deck, onClose }: { deck: string; onClose: () => void }) {
               <span className="text-sm font-medium">Tỷ lệ nhớ mong muốn</span>
               <span className="text-sm font-semibold text-ink tabular-nums">{Math.round(retention * 100)}%</span>
             </div>
-            <input type="range" min={0.8} max={0.97} step={0.01} value={retention} onChange={(e) => setRetention(Number(e.target.value))} className="w-full accent-[var(--ink)]" />
+            <input aria-label="Tỷ lệ nhớ mong muốn" type="range" min={0.8} max={0.97} step={0.01} value={retention} onChange={(e) => setRetention(Number(e.target.value))} className="w-full accent-[var(--ink)]" />
             <p className="text-xs text-muted-foreground">Áp dụng cho mọi bộ. Cao hơn → nhớ chắc hơn nhưng ôn nhiều hơn. Anki khuyên 85–95%.</p>
           </div>
           <div>

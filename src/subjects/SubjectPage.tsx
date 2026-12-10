@@ -158,7 +158,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
             {folder.icon || <GraduationCap className="size-7" style={{ color: subject.color }} strokeWidth={1.6} />}
           </button>
           <div className="min-w-0 flex-1 pt-0.5">
-            <div className="flex items-center gap-2 text-xs font-medium tracking-wide" style={{ color: `color-mix(in oklab, ${subject.color} 75%, var(--foreground))` }}>
+            <div className="flex items-center gap-2 text-xs font-medium tracking-wide" style={{ color: `color-mix(in oklab, ${subject.color} 55%, var(--foreground))` }}>
               <span className="size-2 rounded-full" style={{ background: subject.color }} />
               {subject.code ? subject.code.toUpperCase() : 'Môn học'}
             </div>
@@ -223,7 +223,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium">{next.e.title}</div>
                       <div className="text-xs text-muted-foreground tabular-nums">
-                        <span className={cn(next.at <= now ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground/80')}>{whenLabel(next.at, now)}</span>
+                        <span className={cn(next.at <= now ? 'text-emerald-700 dark:text-emerald-400' : 'text-foreground/80')}>{whenLabel(next.at, now)}</span>
                         {' · '}
                         {hhmm(next.at)}–{hhmm(next.at + next.e.minutes * 60_000)}
                         {next.e.place && ` · ${next.e.place}`}

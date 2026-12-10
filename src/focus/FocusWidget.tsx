@@ -188,7 +188,7 @@ function FloatingTimer({ hidden }: { hidden?: boolean }) {
   const ring = (
     <ProgressRing p={p} size={open ? 132 : 40} stroke={open ? 5 : 3} tone={isBreak ? 'break' : paused ? 'paused' : 'focus'}>
       {isBreak ? (
-        <Coffee className={cn('text-amber-600 dark:text-amber-400', open ? 'size-10' : 'size-4')} />
+        <Coffee className={cn('text-amber-700 dark:text-amber-400', open ? 'size-10' : 'size-4')} />
       ) : (
         <Plant kind={s.plant} p={p} ground={open} tight={!open} className={open ? 'size-[108px]' : 'size-7'} />
       )}

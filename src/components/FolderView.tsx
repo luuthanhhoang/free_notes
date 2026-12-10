@@ -6,6 +6,7 @@ import {
   FilePlus2,
   FileUp,
   FolderClosed,
+  FolderInput,
   FolderPlus,
   GraduationCap,
   LayoutTemplate,
@@ -30,6 +31,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { EmojiPicker } from './EmojiPicker'
@@ -73,6 +77,8 @@ export default function FolderView({ meta }: { meta: PageMeta }) {
   }
 
   // Thả một thẻ vào thẻ thư mục khác → chuyển vào thư mục đó
+  // thư mục con cùng cấp: đích cho “Chuyển vào thư mục” trong menu thẻ (thay kéo thả bằng bàn phím)
+  const folders = useMemo(() => kids.filter((p) => p.kind === 'folder'), [kids])
   const moveInto = async (id: string, folderId: string) => {
     if (id === folderId) return
     await db.pages.update(id, { parentId: folderId, order: Date.now() })
@@ -136,6 +142,8 @@ export default function FolderView({ meta }: { meta: PageMeta }) {
                   key={p.id}
                   meta={p}
                   childCount={counts.get(p.id) ?? 0}
+                  folders={folders}
+                  onMoveInto={moveInto}
                   dropTarget={dropOn === p.id}
                   onDragStart={() => (dragId.current = p.id)}
                   onDragEnd={() => {
@@ -230,6 +238,8 @@ function FolderHeader({ meta, count }: { meta: PageMeta; count: number }) {
 const Card = memo(function Card({
   meta,
   childCount,
+  folders,
+  onMoveInto,
   dropTarget,
   onDragStart,
   onDragEnd,
@@ -239,6 +249,8 @@ const Card = memo(function Card({
 }: {
   meta: PageMeta
   childCount: number
+  folders: PageMeta[]
+  onMoveInto: (id: string, folderId: string) => void
   dropTarget: boolean
   onDragStart: () => void
   onDragEnd: () => void
@@ -293,19 +305,19 @@ const Card = memo(function Card({
             {meta.kind === 'folder' ? kindLabel : `Sửa ${relativeTime(meta.updatedAt)}`}
           </div>
         </div>
-        <CardMenu meta={meta} />
+        <CardMenu meta={meta} folders={folders.filter((f) => f.id !== meta.id)} onMoveInto={onMoveInto} />
       </div>
       {meta.favorite ? <Star className="absolute top-2 right-2 size-4 fill-amber-400 text-amber-400 drop-shadow" /> : null}
     </div>
   )
 })
 
-function CardMenu({ meta }: { meta: PageMeta }) {
+function CardMenu({ meta, folders, onMoveInto }: { meta: PageMeta; folders: PageMeta[]; onMoveInto: (id: string, folderId: string) => void }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
-          className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/card:opacity-100 hover:bg-accent hover:text-foreground data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+          className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 hover:bg-accent hover:text-foreground data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
           aria-label={`Thao tác với ${pageTitle(meta)}`}
         >
           <MoreHorizontal className="size-4" />
@@ -323,6 +335,20 @@ function CardMenu({ meta }: { meta: PageMeta }) {
         >
           <Copy /> Nhân bản
         </DropdownMenuItem>
+        {folders.length > 0 && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <FolderInput /> Chuyển vào thư mục
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-52">
+              {folders.map((f) => (
+                <DropdownMenuItem key={f.id} onSelect={() => onMoveInto(meta.id, f.id)}>
+                  <PageIcon meta={f} size={15} /> <span className="truncate">{pageTitle(f)}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"

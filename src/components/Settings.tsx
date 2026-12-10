@@ -164,7 +164,7 @@ function AccountTab({ onClose }: { onClose: () => void }) {
             })
           }}
         >
-          <Input value={name} onChange={(e) => setName(e.target.value)} className="max-w-xs" maxLength={80} />
+          <Input aria-label="Tên hiển thị" value={name} onChange={(e) => setName(e.target.value)} className="max-w-xs" maxLength={80} />
           <Button type="submit" variant="outline" disabled={busy === 'name' || name.trim() === (profile?.display_name ?? '')}>
             {busy === 'name' && <Loader2 className="animate-spin" />} Lưu
           </Button>
@@ -182,7 +182,7 @@ function AccountTab({ onClose }: { onClose: () => void }) {
             })
           }}
         >
-          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="max-w-xs" />
+          <Input aria-label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="max-w-xs" />
           <Button type="submit" variant="outline" disabled={busy === 'email' || email.trim() === user.email}>
             {busy === 'email' && <Loader2 className="animate-spin" />} Đổi email
           </Button>
@@ -246,7 +246,7 @@ function AccountTab({ onClose }: { onClose: () => void }) {
               Mọi ghi chú, sổ viết tay và tệp PDF của {user.email} sẽ bị xoá khỏi máy chủ. Gõ <b>XOÁ</b> để xác nhận.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <Input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="XOÁ" autoFocus />
+          <Input aria-label="Gõ XOÁ để xác nhận" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="XOÁ" autoFocus />
           <AlertDialogFooter>
             <AlertDialogCancel>Giữ tài khoản</AlertDialogCancel>
             <AlertDialogAction
