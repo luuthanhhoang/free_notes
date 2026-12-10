@@ -811,6 +811,45 @@
     letter-spacing: 0.02em;
     line-height: 1.3;
   }
+  /* Trạng thái thẻ (src/editor/cardMarks.ts): chấm màu ngay trong nhãn */
+  .doc-prose .details[data-card][data-st]::after {
+    padding-left: 1.25em;
+    background: radial-gradient(circle at 0.62em 50%, var(--st-dot) 0.24em, transparent 0.27em), var(--background);
+  }
+  .doc-prose .details[data-card][data-st='new'] { --st-dot: color-mix(in oklch, var(--foreground) 28%, transparent); }
+  .doc-prose .details[data-card][data-st='new']::after { content: 'Thẻ mới'; }
+  .doc-prose .details[data-card][data-st='learning'] { --st-dot: oklch(0.769 0.188 70.08); }
+  .doc-prose .details[data-card][data-st='learning']::after { content: 'Đang học'; }
+  .doc-prose .details[data-card][data-st='due'] { --st-dot: var(--ink); }
+  .doc-prose .details[data-card][data-st='due']::after { content: 'Đến hạn ôn'; }
+  .doc-prose .details[data-card][data-st='young'] { --st-dot: oklch(0.685 0.169 237.3 / 0.8); }
+  .doc-prose .details[data-card][data-st='young']::after { content: 'Đang nhớ'; color: var(--muted-foreground); }
+  .doc-prose .details[data-card][data-st='mature'] { --st-dot: oklch(0.596 0.145 163.2); }
+  .doc-prose .details[data-card][data-st='mature']::after { content: 'Đã thuộc'; color: var(--muted-foreground); }
+  .doc-prose .details[data-card][data-st='suspended'] { --st-dot: color-mix(in oklch, var(--foreground) 12%, transparent); }
+  .doc-prose .details[data-card][data-st='suspended']::after { content: 'Tạm ngưng'; color: var(--muted-foreground); }
+
+  /* Cú pháp chỗ trống {{c1::…}} trong mặt trước */
+  .doc-prose .cloze-tok {
+    color: color-mix(in oklch, var(--foreground) 32%, transparent);
+    font-size: 0.82em;
+    font-weight: 400;
+  }
+  .doc-prose .cloze-ans {
+    border-radius: 0.25em;
+    background: var(--ink-soft);
+    color: var(--ink);
+    box-shadow: 0 0 0 0.12em var(--ink-soft);
+  }
+
+  /* Dòng ghi chú ứng với đoạn ghi âm đang phát */
+  .doc-prose .audio-line-now {
+    border-radius: 0.35em;
+    background: color-mix(in oklch, var(--ink) 7%, transparent);
+    box-shadow: 0 0 0 0.25em color-mix(in oklch, var(--ink) 7%, transparent);
+    transition: background 0.2s;
+  }
+
   .doc-prose .details[data-card] [data-type='detailsContent'] {
     margin-top: 0.35em;
     padding-top: 0.35em;

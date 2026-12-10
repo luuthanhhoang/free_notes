@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, type ReactNode } from 'react'
-import { Search } from 'lucide-react'
-import { modKey, usePages } from '@/lib/app'
+import { ArrowRight, ChartNoAxesColumn, Search } from 'lucide-react'
+import { goRecap, modKey, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Kbd } from '@/components/ui/kbd'
 import { useShell } from './shell'
@@ -64,6 +64,22 @@ export function Home() {
           <Suspense fallback={<div className="mt-12 h-64" />}>
             <TodayPanel />
           </Suspense>
+
+          {/* Tổng kết ngày: nổi hơn vào buổi tối */}
+          <button
+            onClick={() => goRecap()}
+            className={cn(
+              'group mt-3 flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm shadow-card transition-colors hover:border-foreground/20',
+              new Date().getHours() >= 17 ? 'bg-card' : 'bg-transparent shadow-none',
+            )}
+          >
+            <ChartNoAxesColumn className="size-4 shrink-0 text-ink" />
+            <span className="min-w-0 flex-1">
+              <span className="font-medium">Tổng kết ngày</span>
+              <span className="text-muted-foreground max-sm:hidden"> · hôm nay học được gì, ngày mai làm gì</span>
+            </span>
+            <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </button>
 
           {/* Mặt bàn với đồ dùng thật: mỗi thứ là một cách bắt đầu */}
           <section aria-labelledby="start" className="mt-12">

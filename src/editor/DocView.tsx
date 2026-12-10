@@ -3,13 +3,13 @@ import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
 import Collaboration, { isChangeOrigin } from '@tiptap/extension-collaboration'
 import type * as Y from 'yjs'
-import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Languages, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
+import { Brackets, Bold, Code, FileDown, FileUp, Highlighter, Italic, Languages, Layers, Link2, SmilePlus, Strikethrough, Underline, WandSparkles, X } from 'lucide-react'
 import { createPage, db, type PageMeta } from '@/db'
 import { firstSync, onRemoteContent } from '@/sync/engine'
 import { Y_FIELD, acquire, ensureY, onYReset, release, yjsEnabled, type LiveDoc } from '@/sync/ydoc'
 import { onContentReplaced, saveWithHistory } from '@/lib/versions'
 import { notifyCardsChanged } from '@/lib/flashcards'
-import { pageTitle, pickFile, toast, usePages } from '@/lib/app'
+import { pageTitle, pickFile, readLocal, toast, usePages, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { MATH_EVENT, buildExtensions, type MathEditDetail } from './extensions'
 import {
@@ -26,7 +26,11 @@ import {
 import { filterSlash, imageToDataUrl, type SlashItem } from './commands'
 import { BlockHandle } from './BlockHandle'
 import { Backlinks } from './Backlinks'
+import { PageMetaRow, makeCardFromSelection, useEditorCards } from './cards'
+import { usePageAudio } from '@/audio/pageAudio'
 const PageTasks = lazy(() => import('@/planner/PageTasks'))
+const BulkCardsDialog = lazy(() => import('@/review/BulkCards'))
+const PageTimeline = lazy(() => import('@/audio/PageTimeline'))
 import { Topbar } from '@/components/Topbar'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { EmojiPicker } from '@/components/EmojiPicker'
@@ -75,6 +79,8 @@ function useDocSource(pageId: string) {
 
 export function DocView({ meta }: { meta: PageMeta }) {
   const { src, resetKey } = useDocSource(meta.id)
+  // Khung bên phải (ghi âm của trang) — trình soạn đưa nội dung vào đây bằng portal
+  const [aside, setAside] = useState<HTMLElement | null>(null)
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -82,6 +88,9 @@ export function DocView({ meta }: { meta: PageMeta }) {
         meta={meta}
         menuItems={
           <>
+            <DropdownMenuItem onSelect={() => window.dispatchEvent(new CustomEvent(BULK_EVENT))}>
+              <WandSparkles /> Tạo thẻ ôn từ trang…
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => import('./markdown').then((m) => m.exportMarkdown(meta))}>
               <FileDown /> Xuất Markdown (.md)
             </DropdownMenuItem>
@@ -97,18 +106,21 @@ export function DocView({ meta }: { meta: PageMeta }) {
           </>
         }
       />
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto" id="doc-scroll">
-        <article className="mx-auto w-full max-w-[46rem] px-6 pt-10 pb-6 sm:px-12 lg:pt-20">
-          <DocHeader meta={meta} />
-          {src ? (
-            <DocEditor key={`${meta.id}:${resetKey}`} pageId={meta.id} initial={src.content} ydoc={src.live?.doc ?? null} />
-          ) : (
-            <div className="space-y-3 pt-2" aria-hidden>
-              <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
-              <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
-            </div>
-          )}
-        </article>
+      <div className="flex min-h-0 flex-1">
+        <div className="thin-scroll group/doc min-h-0 min-w-0 flex-1 overflow-y-auto" id="doc-scroll">
+          <article className="mx-auto w-full max-w-[46rem] px-6 pt-10 pb-6 sm:px-12 lg:pt-20">
+            <DocHeader meta={meta} />
+            {src ? (
+              <DocEditor key={`${meta.id}:${resetKey}`} pageId={meta.id} initial={src.content} ydoc={src.live?.doc ?? null} aside={aside} />
+            ) : (
+              <div className="space-y-3 pt-2" aria-hidden>
+                <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
+                <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
+              </div>
+            )}
+          </article>
+        </div>
+        <aside ref={setAside} aria-label="Ghi âm của trang" className="w-80 shrink-0 border-l bg-background empty:hidden max-lg:hidden" />
       </div>
     </div>
   )
@@ -198,7 +210,23 @@ export function ReadOnlyDoc({ content }: { content: JSONContent }) {
 
 type SlashState = { query: string; from: number; to: number; x: number; y: number; index: number }
 
-function DocEditor({ pageId, initial, ydoc }: { pageId: string; initial: JSONContent; ydoc: Y.Doc | null }) {
+const BULK_EVENT = 'muc:cards-from-page'
+const AUDIO_PANE = 'fn:doc-audio-pane'
+
+/** Màn rộng (≥ 1024px): khung ghi âm nằm cạnh trang; hẹp hơn thì là tấm trượt từ dưới lên */
+function useWide() {
+  const q = '(min-width: 1024px)'
+  const [w, setW] = useState(() => window.matchMedia(q).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(q)
+    const on = () => setW(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return w
+}
+
+function DocEditor({ pageId, initial, ydoc, aside }: { pageId: string; initial: JSONContent; ydoc: Y.Doc | null; aside: HTMLElement | null }) {
   const [slash, setSlash] = useState<SlashState | null>(null)
   const slashRef = useRef<SlashState | null>(null)
   slashRef.current = slash
@@ -390,6 +418,24 @@ function DocEditor({ pageId, initial, ydoc }: { pageId: string; initial: JSONCon
   })
   editorRef.current = editor
 
+  /* Thẻ ôn của trang, ghi âm gắn với trang */
+  const cards = useEditorCards(editor)
+  const audio = usePageAudio(editor, pageId)
+  const [bulk, setBulk] = useState(false)
+  const wide = useWide()
+  const [audioOpen, setAudioOpen] = useState(() => readLocal(AUDIO_PANE, { open: false }).open)
+  const toggleAudio = () => {
+    const open = !audioOpen
+    setAudioOpen(open)
+    writeLocal(AUDIO_PANE, { open })
+  }
+  useEffect(() => {
+    const on = () => setBulk(true)
+    window.addEventListener(BULK_EVENT, on)
+    return () => window.removeEventListener(BULK_EVENT, on)
+  }, [])
+  const showAudio = audioOpen && audio.memos.length > 0 && !!editor
+
   // Thiết bị khác vừa sửa trang này → cập nhật nội dung, giữ vị trí con trỏ
   useEffect(() => {
     if (!editor || ydoc) return // Yjs: thay đổi từ ngoài tự vào qua Y.Doc
@@ -452,6 +498,16 @@ function DocEditor({ pageId, initial, ydoc }: { pageId: string; initial: JSONCon
 
   return (
     <>
+      {editor && (
+        <PageMetaRow
+          pageId={pageId}
+          cards={cards}
+          memoCount={audio.memos.length}
+          audioOpen={showAudio}
+          onToggleAudio={toggleAudio}
+          onBulk={() => setBulk(true)}
+        />
+      )}
       <div ref={editorBox} className="relative">
         <EditorContent editor={editor} />
         {editor && <BlockHandle editor={editor} container={editorBox} />}
@@ -476,6 +532,28 @@ function DocEditor({ pageId, initial, ydoc }: { pageId: string; initial: JSONCon
         <MentionMenu state={mention} options={mentionOpts} onPick={pickMention} onHover={(index) => setMention({ ...mention, index })} />
       )}
       {math && <MathEditor key={`${math.pos}-${math.isNew}`} draft={math} onSave={saveMath} onRemove={() => removeMath()} onClose={() => setMath(null)} />}
+      {bulk && editor && (
+        <Suspense fallback={null}>
+          <BulkCardsDialog editor={editor} onClose={() => setBulk(false)} />
+        </Suspense>
+      )}
+      {showAudio &&
+        (wide
+          ? aside &&
+            createPortal(
+              <Suspense fallback={null}>
+                <PageTimeline editor={editor!} memos={audio.memos} stamps={audio.stamps} onClose={toggleAudio} />
+              </Suspense>,
+              aside,
+            )
+          : createPortal(
+              <div className="fixed inset-x-0 bottom-0 z-40 rounded-t-2xl border-t bg-popover pb-[env(safe-area-inset-bottom)] shadow-pop animate-in slide-in-from-bottom-4 duration-200">
+                <Suspense fallback={<div className="h-40" />}>
+                  <PageTimeline editor={editor!} memos={audio.memos} stamps={audio.stamps} onClose={toggleAudio} sheet />
+                </Suspense>
+              </div>,
+              document.body,
+            ))}
     </>
   )
 }
@@ -553,11 +631,18 @@ function SlashMenu({ state, onPick, onHover }: { state: SlashState; onPick: (i: 
 
 /* ---------- Thanh định dạng khi bôi đen ---------- */
 
+
 function BubbleToolbar({ editor }: { editor: Editor }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const [, tick] = useState(0)
   const [linkMode, setLinkMode] = useState(false)
   const [url, setUrl] = useState('')
+  // bề ngang thật của thanh (màn hẹp ẩn bớt nút) — để thanh không tràn mép
+  const [width, setWidth] = useState(0)
+  const measure = useCallback((el: HTMLDivElement | null) => {
+    if (el) setWidth(el.offsetWidth)
+  }, [])
+  const half = (width || 340) / 2 + 8
 
   useEffect(() => {
     const update = () => {
@@ -588,7 +673,7 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
 
   if (!pos) return null
 
-  const btn = (active: boolean, label: string, onClick: () => void, Icon: typeof Bold) => (
+  const btn = (active: boolean, label: string, onClick: () => void, Icon: typeof Bold, className?: string) => (
     <button
       key={label}
       aria-label={label}
@@ -596,7 +681,7 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
       aria-pressed={active}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={cn('grid size-8 place-items-center rounded-md transition-colors hover:bg-accent', active ? 'text-ink' : 'text-foreground/80')}
+      className={cn('grid size-8 place-items-center rounded-md transition-colors hover:bg-accent', active ? 'text-ink' : 'text-foreground/80', className)}
     >
       <Icon className="size-4" strokeWidth={2} />
     </button>
@@ -611,8 +696,9 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
 
   return createPortal(
     <div
+      ref={measure}
       className="fixed z-50 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-lg border bg-popover p-1 text-popover-foreground shadow-pop animate-in fade-in zoom-in-95 duration-100"
-      style={{ left: Math.max(150, Math.min(pos.x, window.innerWidth - 150)), top: Math.max(8, pos.y - 8) }}
+      style={{ left: Math.max(half, Math.min(pos.x, window.innerWidth - half)), top: Math.max(8, pos.y - 8) }}
     >
       {linkMode ? (
         <form
@@ -642,11 +728,11 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
           {btn(editor.isActive('bold'), 'Đậm (⌘B)', () => editor.chain().focus().toggleBold().run(), Bold)}
           {btn(editor.isActive('italic'), 'Nghiêng (⌘I)', () => editor.chain().focus().toggleItalic().run(), Italic)}
           {btn(editor.isActive('underline'), 'Gạch chân (⌘U)', () => editor.chain().focus().toggleUnderline().run(), Underline)}
-          {btn(editor.isActive('strike'), 'Gạch ngang', () => editor.chain().focus().toggleStrike().run(), Strikethrough)}
+          {btn(editor.isActive('strike'), 'Gạch ngang', () => editor.chain().focus().toggleStrike().run(), Strikethrough, 'max-sm:hidden')}
           <span className="mx-0.5 h-5 w-px bg-border" />
           {btn(editor.isActive('highlight'), 'Tô sáng', () => editor.chain().focus().toggleHighlight().run(), Highlighter)}
           <ColorButton editor={editor} />
-          {btn(editor.isActive('code'), 'Mã', () => editor.chain().focus().toggleCode().run(), Code)}
+          {btn(editor.isActive('code'), 'Mã', () => editor.chain().focus().toggleCode().run(), Code, 'max-sm:hidden')}
           {btn(editor.isActive('link'), 'Gắn liên kết', () => {
             setUrl(editor.getAttributes('link').href ?? '')
             setLinkMode(true)
@@ -656,6 +742,9 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
             const { from, to } = editor.state.selection
             void translateRangeBelow(editor, from, to)
           }, Languages)}
+          <span className="mx-0.5 h-5 w-px bg-border" />
+          {btn(false, 'Tạo thẻ ôn từ đoạn đã chọn', () => makeCardFromSelection(editor, false), Layers)}
+          {btn(false, 'Tạo thẻ điền chỗ trống (đoạn đã chọn thành chỗ trống)', () => makeCardFromSelection(editor, true), Brackets)}
         </>
       )}
     </div>,
