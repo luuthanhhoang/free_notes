@@ -49,6 +49,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Kbd } from '@/components/ui/kbd'
 import { PageIcon, useShell } from './shell'
+import { consumeLaunch } from '@/pwa/launch'
 
 type DropZone = 'before' | 'inside' | 'after'
 
@@ -304,7 +305,8 @@ const Review = lazy(() => import('./Review'))
 
 /** Ôn tập thẻ ghi nhớ, kèm số thẻ đến hạn */
 function ReviewButton() {
-  const [open, setOpen] = useState(false)
+  // Mở thẳng khi vào từ lối tắt "Ôn tập" trên icon app
+  const [open, setOpen] = useState(() => consumeLaunch('review'))
   const [due, setDue] = useState(0)
   useEffect(() => {
     let alive = true

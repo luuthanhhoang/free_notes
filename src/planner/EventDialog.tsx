@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { startFocus } from '@/focus/store'
-import { askNotifications, notificationsAllowed } from '@/focus/alerts'
+import { notificationsAllowed } from '@/focus/alerts'
+import { ensureNotifications } from '@/pwa/notify'
 import { dayKey, LIST_COLORS, pad, patchItem, putItem, removeItem, restoreItem, WEEKDAYS, type Repeat, type StudyEvent } from '@/lib/planner'
 import { Chip, PageChip, PagePicker } from './shared'
 
@@ -65,9 +66,10 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
 
   const save = async () => {
     const data = build()
+    // Xin quyền ngay trong cú bấm (iOS từ chối nếu gọi sau khi đã chờ ghi dữ liệu)
+    if (remind !== null && !notificationsAllowed()) void ensureNotifications()
     if (isNew) await putItem('event', data)
     else await patchItem('event', draft.id!, data)
-    if (remind !== null && !notificationsAllowed()) askNotifications()
     toast(isNew ? 'Đã thêm lịch học.' : 'Đã lưu thay đổi.')
     onClose()
   }

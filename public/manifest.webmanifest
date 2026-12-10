@@ -1,12 +1,58 @@
 {
+  "id": "/",
   "name": "Mực — sổ ghi chú",
   "short_name": "Mực",
   "description": "Viết tay, chú thích PDF và soạn văn bản theo khối trong cùng một nơi.",
   "lang": "vi",
-  "start_url": "/",
+  "dir": "ltr",
+  "start_url": "/?source=homescreen",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#fcfcfd",
-  "theme_color": "#5b3fc4",
-  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#fcfbf9",
+  "theme_color": "#fcfbf9",
+  "categories": ["education", "productivity"],
+  "prefer_related_applications": false,
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Trang mới",
+      "short_name": "Trang mới",
+      "description": "Mở một trang văn bản trống",
+      "url": "/?new=doc&source=shortcut",
+      "icons": [{ "src": "/icons/shortcut-page.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Sổ viết tay mới",
+      "short_name": "Sổ mới",
+      "description": "Mở một sổ viết tay trống",
+      "url": "/?new=notebook&source=shortcut",
+      "icons": [{ "src": "/icons/shortcut-notebook.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Tập trung",
+      "short_name": "Tập trung",
+      "description": "Hẹn giờ tập trung, trồng cây",
+      "url": "/focus?source=shortcut",
+      "icons": [{ "src": "/icons/shortcut-focus.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Ôn tập",
+      "short_name": "Ôn tập",
+      "description": "Ôn các thẻ ghi nhớ đến hạn",
+      "url": "/?open=review&source=shortcut",
+      "icons": [{ "src": "/icons/shortcut-review.png", "sizes": "96x96", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    { "src": "/screenshots/home-narrow.webp", "sizes": "1170x2532", "type": "image/webp", "form_factor": "narrow", "label": "Trang chủ Mực trên điện thoại" },
+    { "src": "/screenshots/home-wide.webp", "sizes": "2560x1600", "type": "image/webp", "form_factor": "wide", "label": "Mực trên máy tính bảng và máy tính" }
+  ]
 }

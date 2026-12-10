@@ -25,6 +25,7 @@ import { seedIfFirstRun } from '@/seed'
 import { FocusWidget } from '@/focus/FocusWidget'
 import { LookupLayer } from '@/lookup/LookupLayer'
 import { Reminders } from '@/planner/Reminders'
+import { PwaLayer } from '@/pwa/PwaLayer'
 
 // Tách gói: chỉ tải khi cần
 const DocView = lazy(() => import('@/editor/DocView').then((m) => ({ default: m.DocView })))
@@ -186,7 +187,7 @@ function Workspace() {
         isMobile,
       }}
     >
-      <div className="flex h-dvh overflow-hidden">
+      <div className="flex h-full overflow-hidden">
         {isMobile ? (
           <>
             <div
@@ -196,7 +197,7 @@ function Workspace() {
             />
             <div
               className={cn(
-                'fixed inset-y-0 left-0 z-50 w-[min(18rem,85vw)] shadow-2xl transition-transform duration-250 ease-out',
+                'safe-drawer fixed inset-y-0 left-0 z-50 w-[min(18rem,85vw)] shadow-2xl transition-transform duration-250 ease-out',
                 mobileOpen ? 'translate-x-0' : '-translate-x-full',
               )}
             >
@@ -224,6 +225,7 @@ function Workspace() {
       <FocusWidget hidden={route.name === 'focus'} />
       <LookupLayer />
       <Reminders />
+      <PwaLayer />
       {templates.loaded && (
         <Suspense fallback={null}>
           <TemplateGallery

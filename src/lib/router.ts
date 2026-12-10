@@ -41,17 +41,30 @@ if (typeof location !== 'undefined' && location.hash.startsWith('#/')) {
 
 let current = parse(location.pathname)
 const listeners = new Set<() => void>()
+// Vị trí trong lịch sử của riêng Mực: app mở từ màn hình chính không có nút Back của trình duyệt
+let depth = typeof history.state?.d === 'number' ? (history.state.d as number) : 0
 const emit = () => {
   current = parse(location.pathname)
   listeners.forEach((l) => l())
 }
-window.addEventListener('popstate', emit)
+window.addEventListener('popstate', (e) => {
+  depth = typeof e.state?.d === 'number' ? e.state.d : 0
+  emit()
+})
 
 export function navigate(path: string, opts: { replace?: boolean } = {}) {
   if (path === location.pathname + location.search) return
-  if (opts.replace) history.replaceState(null, '', path)
-  else history.pushState(null, '', path)
+  if (opts.replace) history.replaceState({ d: depth }, '', path)
+  else history.pushState({ d: ++depth }, '', path)
   emit()
+}
+
+/** Có trang trước trong Mực để quay lại không */
+export const canGoBack = () => depth > 0
+/** Quay lại trang trước; mở thẳng vào một trang con (lối tắt, liên kết) thì về trang chủ */
+export function goBack() {
+  if (depth > 0) history.back()
+  else navigate('/', { replace: true })
 }
 
 export function useRoute(): Route {

@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "pwa:assets": "node scripts/pwa-assets.mjs",
+    "pwa:screenshots": "node scripts/pwa-screenshots.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -54,6 +56,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "sharp": "^0.35.6",
     "supabase": "^3.5.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",

@@ -1,7 +1,9 @@
 import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
-import { ChevronRight, Copy, History, MoreHorizontal, Sprout, PanelLeft, Star, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, History, MoreHorizontal, Sprout, PanelLeft, Star, Trash2 } from 'lucide-react'
 import { db, duplicatePage, trashPage, type PageMeta } from '@/db'
-import { goFocus, goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages } from '@/lib/app'
+import { goFocus, goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages, useRoute } from '@/lib/app'
+import { canGoBack, goBack } from '@/lib/router'
+import { isStandalone, isTouch } from '@/pwa/env'
 import { startFocus, useFocus } from '@/focus/store'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -42,13 +44,28 @@ function FocusHere({ meta }: { meta: PageMeta }) {
   )
 }
 
+/** Khi mở từ màn hình chính không có nút Back của trình duyệt → tự có nút quay lại */
+function BackButton() {
+  const route = useRoute()
+  if (route.name === 'home' || !isStandalone() || !isTouch()) return null
+  return (
+    <Button variant="ghost" size="icon-sm" onClick={goBack} aria-label={canGoBack() ? 'Quay lại' : 'Về trang chủ'}>
+      <ChevronLeft />
+    </Button>
+  )
+}
+
 export function SidebarToggle() {
   const { sidebarOpen, toggleSidebar, isMobile } = useShell()
-  if (sidebarOpen && !isMobile) return null
   return (
-    <Button variant="ghost" size="icon-sm" onClick={toggleSidebar} aria-label="Mở thanh bên">
-      <PanelLeft />
-    </Button>
+    <>
+      <BackButton />
+      {(!sidebarOpen || isMobile) && (
+        <Button variant="ghost" size="icon-sm" onClick={toggleSidebar} aria-label="Mở thanh bên">
+          <PanelLeft />
+        </Button>
+      )}
+    </>
   )
 }
 
@@ -102,7 +119,8 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
         ))}
       </nav>
 
-      <div className="flex shrink-0 items-center gap-1">
+      {/* Màn hẹp (điện thoại dọc): nhiều nút hơn chỗ → cuộn ngang thay vì tràn khỏi màn hình */}
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto py-1">
         {right}
         <span className="hidden px-2 text-xs text-muted-foreground lg:inline">Sửa {relativeTime(meta.updatedAt)}</span>
         {meta.kind !== 'folder' && <FocusHere meta={meta} />}
