@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { dayKey, occurrences, parseQuick, startOfWeek, type StudyEvent } from './planner'
+import { dayKey, occurrences, parseQuick, to24, startOfWeek, type StudyEvent } from './planner'
 
 // Thứ Tư 9/12/2026, 10:00 giờ máy (Asia/Ho_Chi_Minh, đặt trong setup)
 const NOW = new Date(2026, 11, 9, 10, 0)
@@ -192,5 +192,52 @@ describe('parseQuick — lặp lại & thời lượng', () => {
   it('“mai” trong “mỗi ngày” không bị hiểu nhầm, không có từ khoá thì không có repeat', () => {
     expect(parseQuick('Uống nước mỗi ngày')).toMatchObject({ due: '2026-12-09' })
     expect(parseQuick('Đọc sách')).not.toHaveProperty('repeat')
+  })
+})
+
+describe('parseQuick — giờ theo buổi', () => {
+  it.each([
+    ['Day Writing 1h chiều', '13:00'],
+    ['Họp nhóm 3h30 chiều', '15:30'],
+    ['Họp nhóm 3 giờ 30 chiều', '15:30'],
+    ['Chạy bộ 9h sáng', '09:00'],
+    ['Xem phim 7h tối', '19:00'],
+    ['Ăn với Lan 12h trưa', '12:00'],
+    ['Ăn với Lan 11h30 trưa', '11:30'],
+    ['Gọi mẹ 8pm', '20:00'],
+    ['Gọi mẹ 8 pm', '20:00'],
+    ['Gọi mẹ 8:30am', '08:30'],
+    ['Gọi mẹ 8:30 PM', '20:30'],
+    ['Gọi mẹ 12am', '00:00'],
+    ['Ngủ 11h đêm', '23:00'],
+    ['Ôn bài lúc 2h chiều', '14:00'],
+    ['Nộp bài 9g30', '09:30'],
+  ])('%s → %s và bỏ khỏi tiêu đề', (input, time) => {
+    const r = parseQuick(input)
+    expect(r.dueTime).toBe(time)
+    expect(r.title).not.toMatch(/\d|sáng|trưa|chiều|tối|đêm|am|pm|lúc/i)
+  })
+
+  it('giờ trần 1–6 hiểu là chiều, 7–12 giữ nguyên', () => {
+    expect(parseQuick('Day Writing 1h').dueTime).toBe('13:00')
+    expect(parseQuick('Viết 6h').dueTime).toBe('18:00')
+    expect(parseQuick('Tập 7h').dueTime).toBe('07:00')
+    expect(parseQuick('Học 12h').dueTime).toBe('12:00')
+    expect(parseQuick('Thức 0h').dueTime).toBe('00:00')
+  })
+
+  it('kết hợp ngày, buổi, nhãn', () => {
+    expect(parseQuick('Ôn thi mai 3h chiều #Toán')).toMatchObject({ title: 'Ôn thi', due: '2026-12-10', dueTime: '15:00', tags: ['Toán'] })
+  })
+
+  it('chữ buổi đứng riêng không có giờ thì giữ trong tiêu đề', () => {
+    expect(parseQuick('Đi dạo buổi chiều')).toMatchObject({ title: 'Đi dạo buổi chiều', dueTime: undefined })
+  })
+})
+
+describe('to24', () => {
+  it('giờ không hợp lệ', () => {
+    expect(to24(25)).toBeNull()
+    expect(to24(15, 'sáng')).toBeNull()
   })
 })

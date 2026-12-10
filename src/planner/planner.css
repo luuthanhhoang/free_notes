@@ -39,3 +39,10 @@ body.is-dragging * {
     animation: none;
   }
 }
+
+@keyframes planner-flash {
+  0%, 60% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--ink) 22%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.planner-flash { animation: planner-flash 1.2s ease-out 2; }
+@media (prefers-reduced-motion: reduce) { .planner-flash { animation: none; } }

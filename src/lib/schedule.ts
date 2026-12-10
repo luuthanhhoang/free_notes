@@ -41,6 +41,11 @@ export function layoutColumns<T extends Span>(list: T[]): { item: T; col: number
 export const snap = (minutes: number, step = 15) => Math.round(minutes / step) * step
 
 /** Thời điểm bắt đầu của việc có giờ (ms), null nếu không có giờ */
+/** Thời lượng việc trên lịch: phút đã đặt, hoặc số phiên ước tính × 25, mặc định 30 */
+export function taskMinutes(t: Pick<Task, 'minutes' | 'estimate'>): number {
+  return t.minutes || (t.estimate ? t.estimate * 25 : 30)
+}
+
 export function taskStart(t: Pick<Task, 'due' | 'dueTime'>): number | null {
   if (!t.due || !t.dueTime) return null
   const [h, m] = t.dueTime.split(':').map(Number)

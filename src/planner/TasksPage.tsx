@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownUp,
-  CalendarDays,
   CalendarRange,
   CheckCheck,
   ChevronRight,
   Columns3,
   Hash,
-  Hourglass,
   Inbox,
   Keyboard,
   List as ListIcon,
   MoreHorizontal,
   Pencil,
   Plus,
-  Repeat as RepeatIcon,
   Search,
   Star,
   Sun,
@@ -34,7 +31,6 @@ import {
   dayLabel,
   dayPhrase,
   LIST_COLORS,
-  parseQuick,
   patchItem,
   putItem,
   removeItem,
@@ -45,9 +41,12 @@ import {
   type TaskList,
   type TaskStatus,
 } from '@/lib/planner'
-import { byDue, byOrder, byOrderInDay, dueGroups, matchTask, orderForDrop, repeatLabel, tagCounts, upcomingGroups, type Group } from '@/lib/tasks'
-import { createTaskFrom, deleteTask, focusOnTask, fmtMinutes, TaskDialog, TaskRow, toggleTask } from './shared'
+import { byDue, byOrder, byOrderInDay, dueGroups, matchTask, orderForDrop, tagCounts, upcomingGroups, type Group } from '@/lib/tasks'
+import { deleteTask, focusOnTask, TaskDialog, TaskRow, toggleTask } from './shared'
 import { useSortable, type DropAt } from './dnd'
+import { QuickAdd } from './QuickAdd'
+
+export { QuickAdd }
 
 type View = 'today' | 'upcoming' | 'all' | 'important' | 'done' | 'inbox'
 const VIEWS: { id: View; label: string; Icon: typeof Sun }[] = [
@@ -669,78 +668,6 @@ function ListRailItem({ l, active, count }: { l: TaskList; active: boolean; coun
 }
 
 /* ---------- Gõ nhanh: “Ôn chương 3 mai 9h #toan !1” ---------- */
-
-export function QuickAdd({ defaults, lists, className, autoFocus, inputId }: { defaults: Partial<Task>; lists: TaskList[]; className?: string; autoFocus?: boolean; inputId?: string }) {
-  const [v, setV] = useState('')
-  const parsed = useMemo(() => parseQuick(v), [v])
-  const submit = () => {
-    if (!parsed.title) return
-    // Xoá ô ngay để gõ tiếp việc sau không bị mất chữ
-    setV('')
-    createTaskFrom(parsed, defaults, lists).catch(() => {
-      setV(v)
-      toast('Chưa thêm được việc, thử lại nhé.')
-    })
-  }
-  const hasMeta = parsed.due || parsed.dueTime || parsed.priority !== undefined || parsed.tags.length || parsed.listName || parsed.repeat || parsed.minutes
-  return (
-    <div className={cn('mt-4 mb-3', className)}>
-      <div className="flex items-center gap-3 rounded-xl border bg-card px-3 py-2 shadow-card transition-shadow focus-within:shadow-pop focus-within:ring-2 focus-within:ring-ring/40">
-        <Plus className="size-[18px] shrink-0 text-ink" />
-        <input
-          id={inputId}
-          autoFocus={autoFocus}
-          value={v}
-          onChange={(e) => setV(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit()
-            if (e.key === 'Escape') {
-              if (v) setV('')
-              else (e.target as HTMLInputElement).blur()
-            }
-          }}
-          enterKeyHint="done"
-          placeholder="Thêm việc… vd: Ôn chương 3 mai 9h #toan !1"
-          className="h-7 min-w-0 flex-1 bg-transparent text-[14.5px] outline-none placeholder:text-muted-foreground/70"
-          aria-label="Thêm việc mới"
-        />
-        {v && (
-          <Button size="xs" onClick={submit}>
-            Thêm
-          </Button>
-        )}
-      </div>
-      {v && hasMeta && (
-        <div className="planner-in mt-1.5 flex flex-wrap gap-1.5 px-1 text-[11.5px] text-muted-foreground">
-          {parsed.due && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-ink-soft px-1.5 py-0.5 text-ink">
-              <CalendarDays className="size-3" />
-              {dayLabel(parsed.due)}
-              {parsed.dueTime && ` ${parsed.dueTime}`}
-            </span>
-          )}
-          {parsed.repeat && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-ink-soft px-1.5 py-0.5 text-ink">
-              <RepeatIcon className="size-3" /> {repeatLabel(parsed.repeat)}
-            </span>
-          )}
-          {parsed.minutes && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5">
-              <Hourglass className="size-3" /> {fmtMinutes(parsed.minutes)}
-            </span>
-          )}
-          {parsed.priority !== undefined && <span className="rounded-md bg-muted px-1.5 py-0.5">Ưu tiên {['không', 'thấp', 'vừa', 'cao'][parsed.priority]}</span>}
-          {parsed.tags.map((t) => (
-            <span key={t} className="rounded-md bg-muted px-1.5 py-0.5">
-              #{t}
-            </span>
-          ))}
-          {parsed.listName && <span className="rounded-md bg-muted px-1.5 py-0.5">Danh sách: {parsed.listName}</span>}
-        </div>
-      )}
-    </div>
-  )
-}
 
 /* ---------- Bảng: kéo thẻ giữa các cột (chuột + cảm ứng) ---------- */
 

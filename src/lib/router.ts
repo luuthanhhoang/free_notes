@@ -97,7 +97,9 @@ export const goHome = () => navigate('/')
 export const goTrash = () => navigate('/trash')
 export const goFocus = () => navigate('/focus')
 export const goTasks = (list?: string) => navigate(list ? `/tasks/${list}` : '/tasks')
-export const goCalendar = () => navigate('/calendar')
+/** Lịch; có ngày (YYYY-MM-DD) thì mở đúng ngày đó, có việc thì làm nổi khối của việc */
+export const goCalendar = (day?: unknown, task?: string) =>
+  navigate(typeof day === 'string' ? `/calendar?d=${day}${task ? `&t=${encodeURIComponent(task)}` : ''}` : '/calendar')
 export const goLibrary = () => navigate('/library')
 /** Ôn tập: tổng quan, một bộ thẻ (vào thẳng phiên ôn), duyệt thẻ, thống kê */
 export const goReview = (deck?: string, query = '') => navigate(deck ? `/review/${encodeURIComponent(deck)}${query}` : '/review')

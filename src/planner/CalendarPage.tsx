@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Download, GraduationCap, Hourglass, MoreHorizontal, Plus, Upload } from 'lucide-react'
 import { SidebarToggle } from '@/components/Topbar'
-import { openPage, pickFile, toast, usePages } from '@/lib/app'
+import { navigate, openPage, pickFile, toast, usePages, useRoute } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -16,6 +16,7 @@ import {
   hhmm,
   LIST_COLORS,
   occurrences,
+  parseDay,
   patchItem,
   putItem,
   removeItem,
@@ -27,7 +28,7 @@ import {
   WEEKDAYS,
   type Task,
 } from '@/lib/planner'
-import { calendarIcs, daysUntil, detachOccurrence, idFromUid, parseIcs, shiftSeries } from '@/lib/schedule'
+import { calendarIcs, daysUntil, detachOccurrence, idFromUid, parseIcs, shiftSeries, taskMinutes } from '@/lib/schedule'
 import { EventDialog, type EventDraft } from './EventDialog'
 import { CheckCircle, fmtMinutes, TaskDialog, toggleTask } from './shared'
 import { HOUR, TimeGrid, type DragCommit, type DragInit, type Occ } from './TimeGrid'
@@ -69,6 +70,19 @@ export default function CalendarPage() {
     setViewState(v)
     localStorage.setItem(VIEW_KEY, v)
   }
+
+  // Mở từ một việc: /calendar?d=YYYY-MM-DD&t=<id> → nhảy tới ngày đó, làm nổi khối của việc
+  const route = useRoute()
+  const [flash, setFlash] = useState<string | null>(null)
+  useEffect(() => {
+    const q = new URLSearchParams(location.search)
+    const d = q.get('d')
+    if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return
+    setAnchor(startOfDay(parseDay(d).getTime()))
+    setViewState((v) => (v === 'month' || v === 'agenda' ? (window.innerWidth < 768 ? 'day' : 'week') : v))
+    setFlash(q.get('t'))
+    navigate('/calendar', { replace: true })
+  }, [route])
 
   useEffect(() => {
     const on = () => {
@@ -134,6 +148,15 @@ export default function CalendarPage() {
     scroller.current?.scrollTo({ top: Math.max(0, (h - h0 - 1.5) * HOUR) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeView])
+
+  // Việc vừa mở từ trang Việc cần làm: cuộn tới khối của nó rồi tắt nổi bật
+  useEffect(() => {
+    if (!flash) return
+    const t = timedTasks.find((x) => x.id === flash)
+    if (t) scroller.current?.scrollTo({ top: Math.max(0, (Number(t.dueTime!.slice(0, 2)) - h0 - 1) * HOUR), behavior: 'smooth' })
+    const id = setTimeout(() => setFlash(null), 2600)
+    return () => clearTimeout(id)
+  }, [flash, timedTasks, h0])
 
   // Khung bên: lịch thi sắp tới & việc chưa xếp giờ
   const exams = useMemo(() => {
@@ -400,6 +423,7 @@ export default function CalendarPage() {
                 h0={h0}
                 occ={occ}
                 tasks={timedTasks}
+                highlight={flash}
                 studied={studied}
                 pages={pageById}
                 now={now}
@@ -493,7 +517,7 @@ export default function CalendarPage() {
                     {unscheduled.map((t) => (
                       <li
                         key={t.id}
-                        onPointerDown={(e) => external.current?.(e, { kind: 'move', task: t, external: true, minutes: t.minutes || 30, label: t.title })}
+                        onPointerDown={(e) => external.current?.(e, { kind: 'move', task: t, external: true, minutes: taskMinutes(t), label: t.title })}
                         className="no-callout flex cursor-grab touch-none items-center gap-2 rounded-lg border bg-card px-2 py-1.5 text-sm shadow-card transition-shadow hover:shadow-pop active:cursor-grabbing"
                       >
                         <CheckCircle size={15} done={false} priority={t.priority} onToggle={() => toggleTask(t)} />
