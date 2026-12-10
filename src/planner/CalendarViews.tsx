@@ -235,7 +235,7 @@ export function DayList({
                     {o.e.title}
                   </button>
                   {exam && left > 0 && <span className="shrink-0 rounded-full bg-ink-soft px-1.5 text-[10.5px] font-medium text-ink">còn {left} ngày</span>}
-                  {live && <span className="shrink-0 text-[11px] font-normal text-emerald-600 dark:text-emerald-400">đang diễn ra</span>}
+                  {live && <span className="shrink-0 text-[11px] font-normal text-emerald-700 dark:text-emerald-400">đang diễn ra</span>}
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span className="tabular-nums">

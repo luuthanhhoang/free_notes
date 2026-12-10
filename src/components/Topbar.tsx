@@ -32,7 +32,7 @@ function FocusHere({ meta }: { meta: PageMeta }) {
         <Button
           variant="ghost"
           size="icon-sm"
-          className={cn(here && 'text-emerald-600 dark:text-emerald-400')}
+          className={cn(here && 'text-emerald-700 dark:text-emerald-400')}
           aria-label="Tập trung với trang này"
           onClick={() => (here ? goFocus() : startFocus({ label: pageTitle(meta), pageId: meta.id }))}
         >

@@ -355,7 +355,7 @@ function Setup({
             </button>
           </span>
         ) : (
-          <input
+          <input aria-label="Đang tập trung vào việc gì"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && onStart()}
@@ -506,9 +506,9 @@ function FocusSettings() {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 space-y-3">
-        <div className={row}>Mục tiêu mỗi ngày (phút) {num(prefs.goal, (n) => setPrefs({ goal: n }), 10, 720)}</div>
-        <div className={row}>Nghỉ ngắn (phút) {num(prefs.breakMinutes, (n) => setPrefs({ breakMinutes: n }), 1, 30)}</div>
-        <div className={row}>Nghỉ dài sau 4 phiên {num(prefs.longBreakMinutes, (n) => setPrefs({ longBreakMinutes: n }), 5, 60)}</div>
+        <label className={row}>Mục tiêu mỗi ngày (phút) {num(prefs.goal, (n) => setPrefs({ goal: n }), 10, 720)}</label>
+        <label className={row}>Nghỉ ngắn (phút) {num(prefs.breakMinutes, (n) => setPrefs({ breakMinutes: n }), 1, 30)}</label>
+        <label className={row}>Nghỉ dài sau 4 phiên {num(prefs.longBreakMinutes, (n) => setPrefs({ longBreakMinutes: n }), 5, 60)}</label>
         <label className={row}>
           Tự chuyển sang giờ nghỉ
           <Switch checked={prefs.autoBreak} onCheckedChange={(v) => setPrefs({ autoBreak: v })} />
@@ -563,7 +563,7 @@ function FocusStats({ sessions, goal, live, now }: { sessions?: FocusSession[]; 
               {goalP >= 1 ? 'Đạt mục tiêu rồi!' : todayMin === 0 ? (streak.current ? 'Giữ chuỗi ngày nào' : 'Gieo hạt đầu tiên nào') : `Còn ${hm(goal - todayMin)} nữa`}
             </div>
             <div className="mt-2.5 flex flex-wrap gap-1.5 text-xs">
-              <Pill icon={<Trees className="size-3.5 text-emerald-600" />}>{todayTrees} cây</Pill>
+              <Pill icon={<Trees className="size-3.5 text-emerald-700" />}>{todayTrees} cây</Pill>
               <Pill icon={<Flame className={cn('size-3.5', streak.current ? 'text-orange-500' : 'text-muted-foreground')} />}>
                 <span title={`Chuỗi dài nhất: ${streak.best} ngày`}>{streak.current} ngày liền</span>
               </Pill>

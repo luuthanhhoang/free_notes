@@ -198,7 +198,7 @@ export default function TodayPanel() {
                         <div className="truncate text-sm font-medium">{e.title}</div>
                         <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
                           {hhmm(at)} – {hhmm(at + e.minutes * 60_000)}
-                          {i === 0 && <span className={cn(live ? 'text-emerald-600 dark:text-emerald-400' : 'text-ink')}>{live ? 'đang diễn ra' : `còn ${countdown(at - now)}`}</span>}
+                          {i === 0 && <span className={cn(live ? 'text-emerald-700 dark:text-emerald-400' : 'text-ink')}>{live ? 'đang diễn ra' : `còn ${countdown(at - now)}`}</span>}
                           {!!byEvent.get(e.id) && <span title="Đã tập trung cho buổi này hôm nay">· đã học {byEvent.get(e.id)}′</span>}
                         </div>
                       </div>
