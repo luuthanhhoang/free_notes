@@ -151,7 +151,7 @@ function Tile({ n, label, sub }: { n: string; label: string; sub?: string }) {
 function Card({ title, sub, children, className }: { title: string; sub?: string; children: React.ReactNode; className?: string }) {
   return (
     <section className={cn('rounded-2xl border bg-card p-5 shadow-card', className)}>
-      <h3 className="text-sm font-medium">{title}</h3>
+      <h2 className="text-sm font-medium">{title}</h2>
       {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
       <div className="mt-4">{children}</div>
     </section>

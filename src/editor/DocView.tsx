@@ -189,6 +189,8 @@ function DocHeader({ meta }: { meta: PageMeta }) {
         </Popover>
       </div>
       {meta.icon && <div className="h-6" />}
+      {/* h1 bọc ô tiêu đề: trình đọc màn hình nhận ra đây là tiêu đề cấp 1 của trang */}
+      <h1 className="m-0">
       <textarea
         ref={ref}
         rows={1}
@@ -204,6 +206,7 @@ function DocHeader({ meta }: { meta: PageMeta }) {
         aria-label="Tiêu đề trang"
         className="w-full resize-none overflow-hidden bg-transparent font-heading text-[2.5rem] leading-[1.15] font-semibold tracking-[-0.01em] text-balance outline-none placeholder:text-foreground/20"
       />
+      </h1>
     </header>
   )
 }
@@ -214,7 +217,7 @@ export { buildExtensions }
 
 /** Bản chỉ xem — dùng cho trang chia sẻ công khai */
 export function ReadOnlyDoc({ content }: { content: JSONContent }) {
-  const editor = useEditor({ extensions: buildExtensions(false), content, editable: false, editorProps: { attributes: { class: 'doc-prose outline-none' } } })
+  const editor = useEditor({ extensions: buildExtensions(false), content, editable: false, editorProps: { attributes: { class: 'doc-prose outline-none', 'aria-label': 'Nội dung phiên bản' } } })
   return <EditorContent editor={editor} />
 }
 
@@ -338,7 +341,7 @@ function DocEditor({ pageId, initial, ydoc, aside }: { pageId: string; initial: 
     extensions: ydoc ? [...buildExtensions(true, { history: false }), Collaboration.configure({ document: ydoc, field: Y_FIELD })] : buildExtensions(),
     content: ydoc ? undefined : initial,
     editorProps: {
-      attributes: { class: 'doc-prose outline-none', spellcheck: 'false' },
+      attributes: { class: 'doc-prose outline-none', spellcheck: 'false', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Nội dung trang' },
       handleKeyDown: (_view, event) => {
         const m = mentionRef.current
         if (m) {

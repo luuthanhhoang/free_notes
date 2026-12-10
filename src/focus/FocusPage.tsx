@@ -209,7 +209,7 @@ export default function FocusPage() {
                 {isBreak ? 'Nghỉ ngơi' : stopwatch ? 'Bấm giờ' : active ? 'Còn lại' : 'Thời lượng'}
               </div>
               <div className="mt-1">{clock()}</div>
-              {!stopwatch && <p className="mt-2 text-xs text-muted-foreground/80">Bấm vào số để gõ thời gian bất kỳ — vd. 40, 1h30, 90:00</p>}
+              {!stopwatch && <p className="mt-2 text-xs text-muted-foreground">Bấm vào số để gõ thời gian bất kỳ — vd. 40, 1h30, 90:00</p>}
               {active && stopwatch && elapsed(s, now) < STOPWATCH_MIN && <p className="mt-2 text-xs text-muted-foreground">Cần ít nhất 10 phút để cây lớn</p>}
 
               {active && <div className="mt-6 flex flex-wrap items-center justify-center gap-2">{runControls}</div>}
@@ -360,7 +360,7 @@ function Setup({
             onChange={(e) => setLabel(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && onStart()}
             placeholder="Phiên này bạn sẽ tập trung vào…"
-            className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
+            className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
         )}
         {openTasks.length > 0 && (

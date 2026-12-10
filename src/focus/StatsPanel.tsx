@@ -222,7 +222,7 @@ function PeriodStats({ sessions, tasks, lists, goal, onTask }: { sessions: Focus
                       <span className="size-2 shrink-0 rounded-full" style={{ background: s.color ?? 'var(--ink)', opacity: s.color ? 1 : Math.max(0.3, 1 - i * 0.14) }} />
                       <span className="min-w-0 flex-1 truncate">{s.name}</span>
                       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{hm(s.min)}</span>
-                      <span className="w-8 shrink-0 text-right text-[11px] text-muted-foreground/70 tabular-nums">{Math.round((s.min / total) * 100)}%</span>
+                      <span className="w-8 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">{Math.round((s.min / total) * 100)}%</span>
                     </button>
                   </li>
                 )
@@ -261,7 +261,7 @@ function Heatmap({ sessions, goal }: { sessions: FocusSession[]; goal: number })
         <span className="text-xs text-muted-foreground">{active} ngày tập trung</span>
       </div>
       {/* dir=rtl: khung cuộn mặc định nằm ở tuần gần nhất (bên phải) */}
-      <div dir="rtl" className="thin-scroll mt-3 overflow-x-auto pb-1">
+      <div dir="rtl" tabIndex={0} role="region" aria-label="Bản đồ nhiệt, cuộn ngang" className="thin-scroll mt-3 overflow-x-auto pb-1 focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none">
         <div dir="ltr" className="flex w-max gap-[3px]" role="img" aria-label="Bản đồ nhiệt số phút tập trung mỗi ngày">
           {weeks.map((w, i) => (
             <div key={i} className="flex flex-col gap-[3px]">

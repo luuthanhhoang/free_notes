@@ -97,6 +97,8 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
   return (
     <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-transparent bg-background/80 px-3 backdrop-blur-md">
       <SidebarToggle />
+      {/* Trang văn bản có h1 riêng (ô tiêu đề); sổ viết tay và thư mục thì đặt h1 ẩn cho trình đọc màn hình */}
+      {meta.kind !== 'doc' && <h1 className="sr-only">{pageTitle(meta)}</h1>}
       <nav aria-label="Vị trí trang" className="flex min-w-0 flex-1 items-center gap-0.5 text-sm">
         {shown.map((c, i) => (
           <Fragment key={c ? c.id : 'ellipsis'}>
@@ -104,6 +106,7 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
             {c ? (
               <button
                 onClick={() => openPage(c.id)}
+                aria-current={c.id === meta.id ? 'page' : undefined}
                 className={cn(
                   'flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-accent',
                   c.id === meta.id ? 'text-foreground' : 'hidden text-muted-foreground sm:flex',

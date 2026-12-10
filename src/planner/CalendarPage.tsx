@@ -457,7 +457,12 @@ export default function CalendarPage() {
             </div>
           )}
 
-          <div ref={scroller} style={{ scrollbarGutter: 'stable' }} onTouchStart={narrow ? onTouchStart : undefined} onTouchEnd={narrow ? onTouchEnd : undefined} className="thin-scroll relative min-h-0 flex-1 overflow-y-auto">
+          <div ref={scroller} style={{ scrollbarGutter: 'stable' }} onTouchStart={narrow ? onTouchStart : undefined} onTouchEnd={narrow ? onTouchEnd : undefined} className="thin-scroll relative min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
+            // vùng cuộn phải focus được để cuộn bằng phím (lưới có thể chưa có khối nào)
+            tabIndex={0}
+            role="region"
+            aria-label="Lưới lịch"
+          >
             {timeView ? (
               <TimeGrid
                 key={view + days.length}

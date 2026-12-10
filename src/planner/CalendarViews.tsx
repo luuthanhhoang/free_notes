@@ -64,15 +64,20 @@ export function MonthView({
               )}
             >
               <div className="flex justify-center sm:justify-start">
-                <span
+                {/* Số ngày là nút thật: Tab tới, Enter chọn ngày (nhấp ô vẫn như cũ) */}
+                <button
+                  type="button"
+                  aria-label={d.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }) + (items.length ? `, ${items.length} mục` : '')}
+                  aria-current={k === today ? 'date' : undefined}
+                  aria-pressed={narrow ? k === sel : undefined}
                   className={cn(
-                    'grid size-6 place-items-center rounded-full text-xs tabular-nums',
-                    out && 'text-muted-foreground/60',
+                    'grid size-6 place-items-center rounded-full text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    out && 'text-muted-foreground',
                     k === today && 'bg-ink font-semibold text-ink-foreground',
                   )}
                 >
                   {d.getDate()}
-                </span>
+                </button>
               </div>
               {narrow ? (
                 <div className="mt-1 flex flex-wrap justify-center gap-0.5">
@@ -217,18 +222,18 @@ export function DayList({
         const live = o.at <= now && now < o.at + o.e.minutes * 60_000
         return (
           <li key={o.e.id + o.at}>
+            {/* Cả dòng nhấp được; phần tên là nút thật cho bàn phím (không lồng nút “Học ngay” vào trong một nút) */}
             <div
-              role="button"
-              tabIndex={0}
               onClick={() => onOpenEvent(o)}
-              onKeyDown={(e) => e.key === 'Enter' && onOpenEvent(o)}
               className="group/ag flex cursor-pointer items-center gap-3 rounded-xl px-2 py-2 hover:bg-accent/60"
             >
               <span className={cn('h-9 w-1 shrink-0 rounded-full', o.e.type === 'study' && 'opacity-50')} style={{ background: o.e.color }} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 text-sm font-medium">
                   {exam && <GraduationCap className="size-3.5 shrink-0" style={{ color: o.e.color }} />}
-                  <span className="truncate">{o.e.title}</span>
+                  <button type="button" className="truncate rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+                    {o.e.title}
+                  </button>
                   {exam && left > 0 && <span className="shrink-0 rounded-full bg-ink-soft px-1.5 text-[10.5px] font-medium text-ink">còn {left} ngày</span>}
                   {live && <span className="shrink-0 text-[11px] font-normal text-emerald-600 dark:text-emerald-400">đang diễn ra</span>}
                 </div>
@@ -266,11 +271,14 @@ export function DayList({
       })}
       {tasks.map((t) => (
         <li key={t.id}>
-          <div role="button" tabIndex={0} onClick={() => onOpenTask(t)} onKeyDown={(e) => e.key === 'Enter' && onOpenTask(t)} className="flex cursor-pointer items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-accent/60">
+          <div onClick={() => onOpenTask(t)} className="flex cursor-pointer items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-accent/60">
             <span className="grid w-1 place-items-center">
               <CheckCircle size={15} done={t.status === 'done'} priority={t.priority} onToggle={() => toggleTask(t)} />
             </span>
-            <span className={cn('ml-1.5 min-w-0 flex-1 truncate text-sm', t.status === 'done' && 'text-muted-foreground line-through')}>{t.title}</span>
+            <button type="button" className={cn('ml-1.5 min-w-0 flex-1 truncate text-sm rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background', t.status === 'done' && 'text-muted-foreground line-through')}>
+              {t.title}
+              {t.status === 'done' && <span className="sr-only">, đã xong</span>}
+            </button>
             {t.dueTime && <span className="text-xs text-muted-foreground tabular-nums">{t.dueTime}</span>}
           </div>
         </li>
@@ -310,9 +318,12 @@ export function MiniMonth({ anchor, marks, onPick, onShift }: { anchor: Date; ma
             <button
               key={k}
               onClick={() => onPick(d)}
+              aria-label={d.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }) + (marks.has(k) ? ', có lịch' : '')}
+              aria-current={k === today ? 'date' : undefined}
+              aria-pressed={k === sel}
               className={cn(
                 'relative mx-auto grid size-7 place-items-center rounded-full text-xs tabular-nums transition-colors hover:bg-accent',
-                d.getMonth() !== anchor.getMonth() && 'text-muted-foreground/50',
+                d.getMonth() !== anchor.getMonth() && 'text-muted-foreground',
                 k === sel && 'bg-ink-soft font-semibold text-ink',
                 k === today && 'bg-ink font-semibold text-ink-foreground hover:bg-ink',
               )}

@@ -299,7 +299,7 @@ export default function CaptureLayer() {
             enterKeyHint="send"
             placeholder="Một ý, “mai 9h nộp bài”, một liên kết…"
             aria-label="Nội dung ghi nhanh"
-            className="field-sizing-content block max-h-40 min-h-11 w-full min-w-0 resize-none break-words bg-transparent px-3 py-2.5 text-base outline-none placeholder:text-muted-foreground/70 md:text-[15px]"
+            className="field-sizing-content block max-h-40 min-h-11 w-full min-w-0 resize-none break-words bg-transparent px-3 py-2.5 text-base outline-none placeholder:text-muted-foreground md:text-[15px]"
           />
           <div className="flex min-h-9 items-center gap-1 px-2 pb-1.5">
             {preview && (
