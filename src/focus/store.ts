@@ -405,5 +405,9 @@ if (typeof window !== 'undefined') {
 }
 
 function ensurePermission() {
-  if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission().catch(() => {})
+  if (typeof Notification === 'undefined' || Notification.permission !== 'default') return
+  // Chỉ xin trong cú bấm: iOS bỏ qua, Chrome tự chặn/thu nhỏ lời xin quyền ngoài cử chỉ (vd. phiên tự bắt đầu sau giờ nghỉ)
+  const ua = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation
+  if (ua && !ua.isActive) return
+  Notification.requestPermission().catch(() => {})
 }
