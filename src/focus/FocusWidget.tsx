@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ChevronDown, Coffee, Maximize2, Minus, Pause, Play, Plus, Square, X } from 'lucide-react'
-import { goFocus, openPage, readLocal, writeLocal } from '@/lib/app'
+import { goFocus, openPage, readLocal, useRoute, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -83,7 +83,42 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
     return () => window.removeEventListener('resize', on)
   }, [clampPos])
 
+  // Né thanh đáy của trang (hộp bút sổ viết tay, nút chấm điểm Ôn tập…): phần tử đánh dấu [data-focus-avoid].
+  // Chỉ đo khi đổi trang / kích thước / vị trí, không theo dõi DOM liên tục (tránh tốn khi gõ).
+  const route = useRoute()
+  const [avoid, setAvoid] = useState(0)
+  useEffect(() => {
+    if (!active || hidden) return
+    const measure = () => {
+      const me = ref.current?.getBoundingClientRect()
+      if (!me) return
+      // vị trí ngang theo pos (bỏ qua transform lúc kéo)
+      const left = window.innerWidth - pos.right - me.width
+      const right = window.innerWidth - pos.right
+      let h = 0
+      document.querySelectorAll<HTMLElement>('[data-focus-avoid]').forEach((bar) => {
+        // thanh có thể rộng hết màn (lớp bọc trong suốt) → xét va chạm theo các phần tử con, đo chiều cao theo cả thanh
+        const hit = Array.from(bar.children).some((c) => {
+          const r = c.getBoundingClientRect()
+          return r.height && r.width && r.left < right && r.right > left
+        })
+        if (hit) h = Math.max(h, window.innerHeight - bar.getBoundingClientRect().top)
+      })
+      setAvoid(h)
+    }
+    measure()
+    const t1 = setTimeout(measure, 400)
+    const t2 = setTimeout(measure, 1500)
+    window.addEventListener('resize', measure)
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+      window.removeEventListener('resize', measure)
+    }
+  }, [route, active, hidden, open, pos.right])
+
   if (!active || hidden) return null
+  const bottom = avoid ? Math.min(Math.max(pos.bottom, avoid + 8), window.innerHeight - (ref.current?.offsetHeight ?? 56) - MARGIN) : pos.bottom
 
   const isBreak = s.phase === 'break'
   const stopwatch = s.mode === 'stopwatch' && !isBreak
@@ -94,7 +129,7 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button, a, input')) return
     const el = e.currentTarget as HTMLElement
-    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, r: pos.right, b: pos.bottom, w: el.offsetWidth, h: el.offsetHeight, safe: safeInsets(), moved: false, next: pos, raf: 0 }
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, r: pos.right, b: bottom, w: el.offsetWidth, h: el.offsetHeight, safe: safeInsets(), moved: false, next: pos, raf: 0 }
     try {
       el.setPointerCapture(e.pointerId)
     } catch {
@@ -154,7 +189,7 @@ export function FocusWidget({ hidden }: { hidden?: boolean }) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        style={{ right: pos.right, bottom: pos.bottom }}
+        style={{ right: pos.right, bottom }}
         className={cn(
           'fixed z-[60] touch-none select-none border [body:has([data-slot=dialog-content],[data-slot=alert-dialog-content])_&]:invisible [&.dragging]:cursor-grabbing [&.dragging]:shadow-float [&.dragging]:will-change-transform bg-popover/95 text-popover-foreground shadow-float backdrop-blur-md',
           'animate-in fade-in-0 zoom-in-95 duration-200',

@@ -1042,7 +1042,7 @@ export function NotebookView({ meta }: { meta: PageMeta }) {
         )}
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div data-focus-avoid className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {reading && (
           <button
             onClick={() => setReading(false)}
