@@ -2,63 +2,79 @@ import { useEffect } from 'react'
 import { toast as sonner } from 'sonner'
 import { chime, notify } from '@/focus/alerts'
 import { getFocus, startFocus } from '@/focus/store'
-import { openPage, readLocal, writeLocal } from '@/lib/app'
-import { getItems, hhmm, occurrences, parseDay } from '@/lib/planner'
+import { goTasks, openPage, readLocal, toast, writeLocal } from '@/lib/app'
+import { getItems, hhmm, patchItem, todayKey, type Task } from '@/lib/planner'
+import { overdueText, pickReminders } from '@/lib/reminders'
+import { ensureNotifications, notifyState } from '@/pwa/notify'
+import { toggleTask } from './shared'
 
 /* Nhắc hẹn: chạy nền mỗi 20 giây khi Mực đang mở (tab hoặc ứng dụng PWA).
- * Lịch học → nhắc trước N phút; việc có giờ hạn → nhắc theo cài đặt của việc.
- * Mở Mực trễ tối đa 15 phút sau giờ nhắc vẫn được nhắc bù. */
+ * Chọn gì để nhắc nằm ở lib/reminders (có test). Ở đây chỉ hiển thị:
+ * luôn có toast trong app; có quyền hệ thống thì thêm thông báo khi Mực đang ở nền. */
 
 const FIRED = 'fn:reminded'
-const LATE = 15 * 60_000
+
+async function moveToToday(list: Task[]) {
+  const today = todayKey()
+  await Promise.all(list.map((t) => patchItem('task', t.id, { due: today, ...(t.dueTime && t.dueTime < hhmm(Date.now()) ? { dueTime: null } : {}) })))
+  toast(`Đã dời ${list.length} việc sang hôm nay.`)
+}
 
 export function Reminders() {
   useEffect(() => {
     const check = async () => {
       const now = Date.now()
       const fired = readLocal<Record<string, number>>(FIRED, {})
-      const fire = (key: string, at: number) => {
-        if (fired[key]) return false
-        if (now < at || now - at > LATE) return false
+
+      const picked = pickReminders(await getItems('event'), await getItems('task'), now, fired)
+      const invite = notifyState() === 'default' || notifyState() === 'needs-install'
+      // Chưa có quyền hệ thống: nút trên toast mời bật luôn
+      const enable = invite ? { label: 'Bật thông báo', onClick: () => void ensureNotifications() } : undefined
+
+      for (const { key, e, at } of picked.events) {
         fired[key] = now
-        return true
-      }
-
-      for (const e of await getItems('event')) {
-        if (e.remind === null || e.remind === undefined) continue
-        for (const at of occurrences(e, now - LATE - 3_600_000, now + 3 * 3_600_000)) {
-          if (!fire(`e:${e.id}:${at}`, at - e.remind * 60_000)) continue
-          const left = Math.round((at - now) / 60000)
-          const soon = left > 0 ? `Bắt đầu lúc ${hhmm(at)} (còn ${left} phút)` : left === 0 ? `Bắt đầu ngay bây giờ (${hhmm(at)})` : `Đã bắt đầu lúc ${hhmm(at)}`
-          chime('remind')
-          notify(`📚 ${e.title}`, soon, { tag: `e:${e.id}` })
-          sonner(`📚 ${e.title}`, {
-            description: soon,
-            duration: 20_000,
-            action:
-              getFocus().phase === 'idle'
-                ? { label: 'Học ngay', onClick: () => startFocus({ minutes: e.minutes, label: e.title, pageId: e.pageId ?? null, eventId: e.id, mode: 'timer' }) }
-                : e.pageId
-                  ? { label: 'Mở ghi chú', onClick: () => openPage(e.pageId!) }
-                  : undefined,
-          })
-        }
-      }
-
-      for (const t of await getItems('task')) {
-        if (t.status === 'done' || !t.due || !t.dueTime || t.remind === null || t.remind === undefined) continue
-        const [h, m] = t.dueTime.split(':').map(Number)
-        const due = parseDay(t.due)
-        due.setHours(h, m, 0, 0)
-        if (!fire(`t:${t.id}:${due.getTime()}`, due.getTime() - t.remind * 60_000)) continue
-        const left = Math.round((due.getTime() - now) / 60000)
-        const body = left > 0 ? `Hạn lúc ${t.dueTime} (còn ${left >= 60 ? `${Math.round(left / 60)} giờ` : `${left} phút`})` : `Đến hạn ${t.dueTime}`
+        const left = Math.round((at - now) / 60000)
+        const soon =
+          left >= 1440 ? `Ngày mai lúc ${hhmm(at)}` : left > 0 ? `Bắt đầu lúc ${hhmm(at)} (còn ${left >= 60 ? `${Math.round(left / 60)} giờ` : `${left} phút`})` : left === 0 ? `Bắt đầu ngay bây giờ (${hhmm(at)})` : `Đã bắt đầu lúc ${hhmm(at)}`
         chime('remind')
-        notify(`✅ ${t.title}`, body, { tag: `t:${t.id}` })
-        sonner(`✅ ${t.title}`, {
+        notify(e.title, soon, { tag: `e:${e.id}` })
+        sonner(e.title, {
+          description: soon,
+          duration: 20_000,
+          action:
+            getFocus().phase === 'idle'
+              ? { label: 'Học ngay', onClick: () => startFocus({ minutes: e.minutes, label: e.title, pageId: e.pageId ?? null, eventId: e.id, mode: 'timer' }) }
+              : e.pageId
+                ? { label: 'Mở ghi chú', onClick: () => openPage(e.pageId!) }
+                : undefined,
+          cancel: enable,
+        })
+      }
+
+      for (const { key, t, at, before } of picked.tasks) {
+        fired[key] = now
+        const left = Math.round((at - now) / 60000)
+        const body = before > 0 && left > 0 ? `Hạn lúc ${t.dueTime} (còn ${left >= 60 ? `${Math.round(left / 60)} giờ` : `${left} phút`})` : `Đến hạn ${t.dueTime}`
+        chime('remind')
+        notify(t.title, body, { tag: `t:${t.id}` })
+        sonner(t.title, {
           description: body,
           duration: 20_000,
           action: getFocus().phase === 'idle' ? { label: 'Tập trung', onClick: () => startFocus({ label: t.title, taskId: t.id, pageId: t.pageId ?? null }) } : undefined,
+          cancel: enable ?? { label: 'Xong', onClick: () => void toggleTask(t) },
+        })
+      }
+
+      if (picked.overdue.length) {
+        for (const k of picked.overdueKeys) fired[k] = now
+        const { title, body } = overdueText(picked.overdue)
+        // nhắc nhẹ: không chuông, một thông báo gộp
+        notify(title, body, { tag: 'overdue' })
+        sonner(title, {
+          description: body,
+          duration: 15_000,
+          action: { label: 'Dời sang hôm nay', onClick: () => void moveToToday(picked.overdue) },
+          cancel: enable ?? { label: 'Xem', onClick: () => goTasks() },
         })
       }
 

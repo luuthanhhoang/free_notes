@@ -204,7 +204,7 @@ export default function CalendarPage() {
     if (init.task) {
       const t = init.task
       const prev = { due: t.due ?? null, dueTime: t.dueTime ?? null, minutes: t.minutes ?? null }
-      await patchItem('task', t.id, { due: dayKey(c.start), dueTime: hhmm(c.start), minutes: c.minutes, ...(init.external ? { remind: t.remind ?? 10 } : {}) })
+      await patchItem('task', t.id, { due: dayKey(c.start), dueTime: hhmm(c.start), minutes: c.minutes })
       toast(`“${t.title}” · ${dayPhrase(dayKey(c.start))} ${hhmm(c.start)} (${fmtMinutes(c.minutes)})`, { label: 'Hoàn tác', run: () => patchItem('task', t.id, prev) })
       return
     }

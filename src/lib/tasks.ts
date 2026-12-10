@@ -120,6 +120,12 @@ export interface Group {
   items: Task[]
   /** thả việc vào nhóm này thì đặt hạn = key */
   due?: string | null
+  /** thả việc vào nhóm này thì gán các trường này (ưu tiên, danh sách, trạng thái…) */
+  set?: Partial<Pick<Task, 'priority' | 'listId' | 'status' | 'dueTime'>>
+  /** chấm màu ở tiêu đề cột (Bảng) */
+  dot?: string
+  /** dòng phụ dưới tiêu đề, vd “T7 12/12” */
+  hint?: string
 }
 
 /** Nhóm theo ngày cho khung Sắp tới: luôn hiện đủ `days` ngày tới (để kéo thả vào), rồi “Sau đó” */
@@ -189,3 +195,85 @@ export const fold = (s: string) =>
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/đ/g, 'd')
+
+/* ---------- Nhóm theo từng khung xem ---------- */
+
+/** Hôm nay: Quá hạn → Theo giờ → Không giờ */
+export function todayGroups(tasks: Task[], today: string): Group[] {
+  const open = tasks.filter((t) => t.status !== 'done' && t.due)
+  const out: Group[] = []
+  const overdue = open.filter((t) => t.due! < today).sort(byDue)
+  if (overdue.length) out.push({ key: 'overdue', label: 'Quá hạn', items: overdue })
+  const todays = open.filter((t) => t.due === today)
+  out.push({ key: 'timed', label: 'Theo giờ', due: today, items: todays.filter((t) => t.dueTime).sort(byOrderInDay) })
+  out.push({ key: 'anytime', label: 'Không giờ', due: today, set: { dueTime: null }, items: todays.filter((t) => !t.dueTime).sort(byOrder) })
+  return out
+}
+
+/** Số phiên Tập trung (25′) ước tính cho một việc */
+export const taskSessions = (t: Pick<Task, 'estimate' | 'minutes'>) => t.estimate || (t.minutes ? Math.max(1, Math.round(t.minutes / 25)) : 1)
+
+/** Tóm tắt Hôm nay: bao nhiêu việc, bao nhiêu có giờ, ước tính bao nhiêu phiên */
+export function todaySummary(tasks: Task[], today: string) {
+  const open = tasks.filter((t) => t.status !== 'done' && t.due && t.due <= today)
+  const done = tasks.filter((t) => t.status === 'done' && t.doneAt && dayKey(t.doneAt) === today).length
+  return {
+    open: open.length,
+    overdue: open.filter((t) => t.due! < today).length,
+    timed: open.filter((t) => t.due === today && t.dueTime).length,
+    sessions: open.reduce((n, t) => n + taskSessions(t), 0),
+    done,
+  }
+}
+
+export const PRIORITY_GROUPS = [
+  { p: 3, label: 'Cao', dot: 'bg-red-500' },
+  { p: 2, label: 'Vừa', dot: 'bg-amber-500' },
+  { p: 1, label: 'Thấp', dot: 'bg-sky-500' },
+  { p: 0, label: 'Chưa đặt', dot: 'bg-muted-foreground/40' },
+] as const
+
+/** Quan trọng: nhóm theo độ ưu tiên (bỏ “Chưa đặt” trừ khi `withNone`) */
+export function priorityGroups(tasks: Task[], withNone = false): Group[] {
+  const open = tasks.filter((t) => t.status !== 'done')
+  return PRIORITY_GROUPS.filter((g) => withNone || g.p > 0).map((g) => ({
+    key: `p${g.p}`,
+    label: g.p ? `Ưu tiên ${g.label.toLowerCase()}` : g.label,
+    dot: g.dot,
+    set: { priority: g.p },
+    items: open.filter((t) => (t.priority ?? 0) === g.p).sort(byDue),
+  }))
+}
+
+/** Hộp thư: việc chưa được sắp xếp — chưa có ngày và chưa vào danh sách nào */
+export const isInbox = (t: Task) => t.status !== 'done' && !t.due && !t.listId && !t.repeatOf
+
+/** Tất cả: nhóm theo danh sách (Hộp thư/không danh sách trước), trong nhóm xếp theo hạn */
+export function listGroups(tasks: Task[], lists: { id: string; name: string; color: string }[]): Group[] {
+  const open = tasks.filter((t) => t.status !== 'done')
+  const known = new Set(lists.map((l) => l.id))
+  const out: Group[] = [{ key: 'list:none', label: 'Không danh sách', set: { listId: null }, items: open.filter((t) => !t.listId || !known.has(t.listId)).sort(byDue) }]
+  for (const l of lists) out.push({ key: `list:${l.id}`, label: l.name, dot: l.color, set: { listId: l.id }, items: open.filter((t) => t.listId === l.id).sort(byDue) })
+  return out
+}
+
+/** Bảng theo trạng thái — dùng cho một danh sách cụ thể hoặc một nhãn */
+export const STATUS_COLS = [
+  { id: 'todo', label: 'Cần làm', dot: 'bg-muted-foreground/50' },
+  { id: 'doing', label: 'Đang làm', dot: 'bg-emerald-500' },
+  { id: 'done', label: 'Xong', dot: 'bg-ink' },
+] as const
+
+/** Bản vá khi thả việc vào nhóm `g` — null nếu không đổi gì */
+export function dropPatch(t: Task, g: Group): Partial<Task> | null {
+  const p: Partial<Task> = {}
+  if (g.due !== undefined && g.due !== (t.due ?? null)) {
+    p.due = g.due
+    if (!g.due) p.dueTime = null
+  }
+  for (const [k, v] of Object.entries(g.set ?? {}) as [keyof Task, unknown][]) {
+    if ((t[k] ?? null) !== v) (p as Record<string, unknown>)[k] = v
+  }
+  if (p.status) p.doneAt = p.status === 'done' ? (t.doneAt ?? Date.now()) : null
+  return Object.keys(p).length ? p : null
+}
