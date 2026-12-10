@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server } from '@/test/fakeSupabase'
 import * as dbm from '@/db'
 import * as engine from './engine'
+import * as yengine from './yengine'
 import { getItems, putItem, removeItem } from '@/lib/planner'
 
 vi.mock('@/lib/supabase', async () => {
@@ -521,7 +522,7 @@ describe('Yjs', () => {
   })
 
   it('gộp phía máy chủ: snapshot thay các hàng cũ, máy mới vẫn đủ nội dung', async () => {
-    engine.yTuning.serverCompact = 3
+    yengine.yTuning.serverCompact = 3
     try {
       const a = new Device()
       await use(a)
@@ -543,8 +544,26 @@ describe('Yjs', () => {
       await sync(c)
       expect(parasIn(await dbm.db.contents.get(id))).toEqual(texts)
     } finally {
-      engine.yTuning.serverCompact = 100
+      yengine.yTuning.serverCompact = 100
     }
+  })
+
+  it('máy mất dữ liệu Yjs trên máy (con trỏ vẫn giữ) → không dựng JSON rỗng, tự kéo lại đủ nhật ký', async () => {
+    const a = new Device()
+    const b = new Device()
+    await use(a)
+    const id = await dbm.createPage('doc', null, { doc: parasOf('một', 'hai') })
+    await sync(a)
+    await sync(b)
+    // Kho Yjs của B bị xoá (vd: nâng cấp IndexedDB lỗi) nhưng con trỏ kéo về vẫn còn
+    await dbm.db.ydocs.clear()
+    await dbm.db.yupdates.clear()
+    await editDoc(a, id, parasOf('một', 'hai', 'ba'))
+    await sync(a)
+    await sync(b)
+    await sync(b)
+    expect(parasIn(await dbm.db.contents.get(id))).toEqual(['một', 'hai', 'ba'])
+    expect(parasIn(server.get('page_contents', id) as unknown as dbm.PageContent)).toEqual(['một', 'hai', 'ba'])
   })
 
   it('máy chủ chưa có bảng page_updates → vẫn đồng bộ JSON như cũ, không lỗi', async () => {

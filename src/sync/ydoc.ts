@@ -2,7 +2,8 @@ import * as Y from 'yjs'
 import type { Schema } from '@tiptap/pm/model'
 import type { JSONContent } from '@tiptap/core'
 import { prosemirrorToYXmlFragment, updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap'
-import { db, onLocalDocWrite, remoteTx, yTx, type MucDB, type YUpdateRec } from '@/db'
+import { db, remoteTx, yTx, type MucDB, type YUpdateRec } from '@/db'
+import { Y_FIELD, emitLocalYUpdate, emitYReset } from './yflags'
 import { notifyCardsChanged } from '@/lib/flashcards'
 
 /* Tầng Yjs của trang văn bản (xem docs/yjs.md)
@@ -10,17 +11,7 @@ import { notifyCardsChanged } from '@/lib/flashcards'
  * - Lưu trên máy: `ydocs` (trạng thái đã gộp) + `yupdates` (nhật ký, `pending` = chưa đẩy).
  * - Một Y.Doc đang mở dùng chung cho trình soạn, Ôn tập, khôi phục phiên bản và update kéo về. */
 
-export const Y_FIELD = 'default'
-
-/** Công tắc quay lui: localStorage['fn:yjs-off'] = '1' hoặc VITE_YJS_OFF=1 → trình soạn lưu JSON như cũ */
-export function yjsEnabled() {
-  if (import.meta.env.VITE_YJS_OFF === '1') return false
-  try {
-    return localStorage.getItem('fn:yjs-off') !== '1'
-  } catch {
-    return true
-  }
-}
+export { Y_FIELD, yjsEnabled, onLocalYUpdate, onYReset } from './yflags'
 
 /* ---------- Nguồn gốc thay đổi ---------- */
 
@@ -160,14 +151,6 @@ const SAVE_DELAY = 250
 const MAT_DELAY = 450
 const LOCAL_COMPACT = 64
 
-/* Báo bộ máy đồng bộ có update cục bộ mới (để đẩy sớm) */
-const localListeners = new Set<() => void>()
-export const onLocalYUpdate = (l: () => void) => (localListeners.add(l), () => void localListeners.delete(l))
-
-/* Trang cần gắn lại trình soạn (Y.Doc bị thay hẳn sau xung đột seed) */
-const resetListeners = new Set<(pageId: string) => void>()
-export const onYReset = (l: (pageId: string) => void) => (resetListeners.add(l), () => void resetListeners.delete(l))
-
 /* ---------- Hai tab cùng máy: chia sẻ update đã lưu ---------- */
 
 const channels = new Map<string, BroadcastChannel>()
@@ -242,7 +225,7 @@ function save(l: LiveDoc): Promise<void> {
     try {
       await l.store.yupdates.add({ pageId: l.pageId, data, pending: 1, kind: 'update' })
       broadcast(l.store, l.pageId, data)
-      localListeners.forEach((f) => f())
+      emitLocalYUpdate()
     } catch (err) {
       console.error('Không lưu được thay đổi của trang', err)
       l.buf.unshift(data) // giữ lại, lần sau ghi tiếp
@@ -335,7 +318,7 @@ export function ensureY(pageId: string, store: MucDB = db): Promise<boolean> {
         return true
       })
       if (created) {
-        localListeners.forEach((f) => f())
+        emitLocalYUpdate()
         // seed lấy từ chính JSON này → đánh dấu đã vào Y.Doc (không đi vòng qua reconcileLocal: tránh tự chờ mình).
         // JSON vừa bị ghi tiếp trong lúc chuyển → để reconcileLocal đưa phần mới vào, không đè.
         const now = await store.contents.get(pageId)
@@ -363,6 +346,20 @@ export async function migrateAll(store: MucDB = db) {
 
 /* ---------- Dựng lại JSON ---------- */
 
+/** Y.Doc có update chưa áp được vì thiếu update trước nó */
+const incomplete = (doc: Y.Doc) => !!doc.store.pendingStructs || !!doc.store.pendingDs
+
+/** Y.Doc trên máy của trang có đủ (không thiếu phần phụ thuộc, có nội dung) không */
+export async function isComplete(pageId: string, store: MucDB = db) {
+  const l = live.get(keyOf(store, pageId))
+  const doc = l?.doc ?? (await loadDoc(pageId, store))
+  try {
+    return !incomplete(doc) && doc.getXmlFragment(Y_FIELD).length > 0
+  } finally {
+    if (!l) doc.destroy()
+  }
+}
+
 /** Dựng lại `contents.doc` từ Y.Doc; true nếu JSON đổi */
 export async function materialize(pageId: string, store: MucDB = db, opts: { local?: boolean; doc?: Y.Doc; reconciling?: boolean } = {}) {
   if (!(await store.ydocs.get(pageId))) return false
@@ -378,6 +375,8 @@ export async function materialize(pageId: string, store: MucDB = db, opts: { loc
   const l = opts.doc ? null : live.get(keyOf(store, pageId))
   const doc = opts.doc ?? l?.doc ?? (await loadDoc(pageId, store))
   try {
+    // Y.Doc thiếu phần phụ thuộc (vd: mất seed trên máy) hoặc chưa có gì → không dựng JSON, tránh đè mất chữ
+    if (incomplete(doc) || doc.getXmlFragment(Y_FIELD).length === 0) return false
     const json = docToJSON(doc, schema)
     const c = await store.contents.get(pageId)
     if (!c) return false
@@ -519,7 +518,7 @@ export async function replaceState(pageId: string, state: Uint8Array, rows: YUpd
     await store.ydocs.put({ id: pageId, state, seedHash, seedDirty: 0 })
     if (rows.length) await store.yupdates.bulkAdd(rows)
   })
-  resetListeners.forEach((f) => f(pageId))
+  emitYReset(pageId)
 }
 
 /* ---------- Lưới an toàn: JSON ghi thẳng → vào Y.Doc ---------- */
@@ -565,7 +564,3 @@ export async function reconcileAllLocal(store: MucDB = db) {
   const ids = await store.contents.filter((c) => !!c.doc && c.yjs === 0).primaryKeys()
   for (const id of ids) await reconcileLocal(id, store)
 }
-
-onLocalDocWrite((pageId, store) => {
-  if (yjsEnabled()) void reconcileLocal(pageId, store)
-})

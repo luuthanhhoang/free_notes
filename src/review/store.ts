@@ -4,7 +4,8 @@ import type { JSONContent } from '@tiptap/react'
 import { currentDbName, db, onDatabaseChange, type PageMeta } from '@/db'
 import { collectCards, notifyCardsChanged, onCardsChanged, walkCards, type CardState, type CardKind } from '@/lib/flashcards'
 import { notifyReplaced } from '@/lib/versions'
-import { mutateCards, updateDocJSON, yjsEnabled, type CardPatch } from '@/sync/ydoc'
+import { loadYdoc, yjsEnabled } from '@/sync/yflags'
+import type { CardPatch } from '@/sync/ydoc'
 import { readLocal, writeLocal } from '@/lib/app'
 import { DEFAULT_PARAMS, dayNum, type Grade, type Params, type Sched } from './fsrs'
 import { ALL, DEFAULT_LIMITS, buildQueue, countsOf, expand, withSched, type Counts, type Item, type Limits } from './model'
@@ -129,7 +130,7 @@ export function flush(): Promise<void> {
       try {
         // Yjs: chỉ đổi thuộc tính `card` của đúng khối thẻ → máy khác đang sửa chữ trong trang không bị đè
         if (yjsEnabled()) {
-          await mutateCards(pageId, cards as unknown as Map<string, CardPatch[]>)
+          await (await loadYdoc()).mutateCards(pageId, cards as unknown as Map<string, CardPatch[]>)
           continue
         }
         const c = await db.contents.get(pageId)
@@ -178,7 +179,7 @@ export async function saveCardContent(pageId: string, cardId: string, front: JSO
   }
   if (yjsEnabled()) {
     // Đọc từ Y.Doc (mới nhất), chỉ phần khác được ghi
-    await updateDocJSON(pageId, edit)
+    await (await loadYdoc()).updateDocJSON(pageId, edit)
     if (!hit) return false
   } else {
     const c = await db.contents.get(pageId)
