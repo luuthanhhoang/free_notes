@@ -15,6 +15,15 @@ export type Route =
   | { name: 'tasks'; list?: string }
   | { name: 'calendar' }
   | { name: 'library' }
+  | { name: 'review'; deck?: string; view?: 'browse' | 'stats' }
+
+const safeDecode = (s: string) => {
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    return s
+  }
+}
 
 function parse(path: string): Route {
   const p = path.replace(/\/+$/, '') || '/'
@@ -27,6 +36,9 @@ function parse(path: string): Route {
   if ((m = p.match(/^\/tasks\/([\w-]+)$/))) return { name: 'tasks', list: m[1] }
   if (p === '/calendar') return { name: 'calendar' }
   if (p === '/library') return { name: 'library' }
+  if (p === '/review') return { name: 'review' }
+  if (p === '/review/browse' || p === '/review/stats') return { name: 'review', view: p.slice(8) as 'browse' | 'stats' }
+  if ((m = p.match(/^\/review\/([^/]+)$/))) return { name: 'review', deck: safeDecode(m[1]) }
   if (p === '/login') return { name: 'login' }
   if (p === '/signup') return { name: 'signup' }
   if (p === '/forgot') return { name: 'forgot' }
@@ -84,4 +96,6 @@ export const goFocus = () => navigate('/focus')
 export const goTasks = (list?: string) => navigate(list ? `/tasks/${list}` : '/tasks')
 export const goCalendar = () => navigate('/calendar')
 export const goLibrary = () => navigate('/library')
+/** Ôn tập: tổng quan, một bộ thẻ (vào thẳng phiên ôn), duyệt thẻ, thống kê */
+export const goReview = (deck?: string, query = '') => navigate(deck ? `/review/${encodeURIComponent(deck)}${query}` : '/review')
 export const shareUrl = (id: string) => `${location.origin}/s/${id}`
