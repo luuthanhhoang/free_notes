@@ -4,7 +4,7 @@ import { modKey, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Kbd } from '@/components/ui/kbd'
 import { useShell } from './shell'
-import { SidebarToggle } from './Topbar'
+import { ScrollPage } from './ScrollPage'
 import { newPage, newPdf } from './Sidebar'
 
 // Kệ "Gần đây" kéo theo phần xem trước sổ tay → tải sau, trang chủ vẫn mở tức thì
@@ -33,11 +33,7 @@ export function Home() {
   )
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center px-3">
-        <SidebarToggle />
-      </header>
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+    <ScrollPage>
         <div className="mx-auto w-full max-w-4xl px-6 pt-6 pb-24 sm:px-10 lg:pt-14">
           <p className="text-sm text-muted-foreground">{todayLabel()}</p>
           <h1 className="relative mt-1 inline-block font-heading text-[2.6rem] leading-tight font-semibold tracking-[-0.015em] sm:text-5xl">
@@ -101,8 +97,7 @@ export function Home() {
             </section>
           )}
         </div>
-      </div>
-    </div>
+    </ScrollPage>
   )
 }
 

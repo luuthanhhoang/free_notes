@@ -14,7 +14,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { PageIcon } from './shell'
-import { SidebarToggle } from './Topbar'
+import { ScrollPage } from './ScrollPage'
 
 export function Trash() {
   const pages = usePages()
@@ -38,11 +38,7 @@ export function Trash() {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center px-3">
-        <SidebarToggle />
-      </header>
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+    <ScrollPage>
         <div className="mx-auto w-full max-w-3xl px-6 pt-10 pb-24 sm:px-10">
           <div className="flex items-end justify-between gap-4">
             <div>
@@ -86,8 +82,6 @@ export function Trash() {
             </ul>
           )}
         </div>
-      </div>
-
       <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -104,6 +98,6 @@ export function Trash() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </ScrollPage>
   )
 }
