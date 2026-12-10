@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
 import Collaboration, { isChangeOrigin } from '@tiptap/extension-collaboration'
 import type * as Y from 'yjs'
-import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
+import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Languages, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
 import { createPage, db, type PageMeta } from '@/db'
 import { firstSync, onRemoteContent } from '@/sync/engine'
 import { Y_FIELD, acquire, ensureY, onYReset, release, yjsEnabled, type LiveDoc } from '@/sync/ydoc'
@@ -30,6 +30,7 @@ const PageTasks = lazy(() => import('@/planner/PageTasks'))
 import { Topbar } from '@/components/Topbar'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { EmojiPicker } from '@/components/EmojiPicker'
+import { translateRangeBelow } from './translateInsert'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] }
@@ -650,6 +651,11 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
             setUrl(editor.getAttributes('link').href ?? '')
             setLinkMode(true)
           }, Link2)}
+          <span className="mx-0.5 h-5 w-px bg-border" />
+          {btn(false, 'Dịch đoạn đã chọn, chèn bản dịch bên dưới', () => {
+            const { from, to } = editor.state.selection
+            void translateRangeBelow(editor, from, to)
+          }, Languages)}
         </>
       )}
     </div>,

@@ -14,9 +14,9 @@ export type Route =
   | { name: 'focus' }
   | { name: 'tasks'; list?: string }
   | { name: 'calendar' }
-  | { name: 'library' }
   | { name: 'review'; deck?: string; view?: 'browse' | 'stats' }
   | { name: 'recordings'; tab: 'memos' | 'practice' }
+  | { name: 'subject'; id: string }
 
 const safeDecode = (s: string) => {
   try {
@@ -31,12 +31,12 @@ function parse(path: string): Route {
   let m: RegExpMatchArray | null
   if ((m = p.match(/^\/p\/([\w-]+)$/))) return { name: 'page', id: m[1] }
   if ((m = p.match(/^\/s\/([\w-]+)$/))) return { name: 'share', id: m[1] }
+  if ((m = p.match(/^\/subject\/([\w-]+)$/))) return { name: 'subject', id: m[1] }
   if (p === '/trash') return { name: 'trash' }
   if (p === '/focus') return { name: 'focus' }
   if (p === '/tasks') return { name: 'tasks' }
   if ((m = p.match(/^\/tasks\/([\w-]+)$/))) return { name: 'tasks', list: m[1] }
   if (p === '/calendar') return { name: 'calendar' }
-  if (p === '/library') return { name: 'library' }
   if (p === '/review') return { name: 'review' }
   if (p === '/review/browse' || p === '/review/stats') return { name: 'review', view: p.slice(8) as 'browse' | 'stats' }
   if ((m = p.match(/^\/review\/([^/]+)$/))) return { name: 'review', deck: safeDecode(m[1]) }
@@ -53,6 +53,8 @@ function parse(path: string): Route {
 if (typeof location !== 'undefined' && location.hash.startsWith('#/')) {
   history.replaceState(null, '', location.hash.slice(1))
 }
+// Trang Thư viện đã bỏ → về trang chủ
+if (typeof location !== 'undefined' && /^\/library\/?$/.test(location.pathname)) history.replaceState(null, '', '/')
 
 let current = parse(location.pathname)
 const listeners = new Set<() => void>()
@@ -100,7 +102,6 @@ export const goTasks = (list?: string) => navigate(list ? `/tasks/${list}` : '/t
 /** Lịch; có ngày (YYYY-MM-DD) thì mở đúng ngày đó, có việc thì làm nổi khối của việc */
 export const goCalendar = (day?: unknown, task?: string) =>
   navigate(typeof day === 'string' ? `/calendar?d=${day}${task ? `&t=${encodeURIComponent(task)}` : ''}` : '/calendar')
-export const goLibrary = () => navigate('/library')
 /** Ôn tập: tổng quan, một bộ thẻ (vào thẳng phiên ôn), duyệt thẻ, thống kê */
 export const goReview = (deck?: string, query = '') => navigate(deck ? `/review/${encodeURIComponent(deck)}${query}` : '/review')
 export const goRecordings = () => navigate('/recordings')

@@ -2,7 +2,7 @@ import type { JSONContent } from '@tiptap/react'
 import { createPage, currentDbName, db } from '@/db'
 import { notifyCardsChanged } from '@/lib/flashcards'
 import { notifyReplaced } from '@/lib/versions'
-import { cardNode } from '@/library/packs'
+import { cardNode } from '@/review/deckImport'
 
 /* Sổ từ vựng: mỗi từ/cụm lưu từ bảng tra cứu là một thẻ ghi nhớ trong một trang riêng,
  * nên tự vào lịch Ôn tập và đồng bộ theo trang như mọi thẻ khác. */

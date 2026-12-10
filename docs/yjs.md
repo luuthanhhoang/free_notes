@@ -35,7 +35,7 @@ không tạo bản sao khác), `<page>:seed`, `<page>:j:<rev>`, `<page>:s:<hash>
 
 Thêm cột `page_contents.y_rev bigint` (xem §6).
 
-## 3. Lưu trên máy (Dexie, phiên bản 7)
+## 3. Lưu trên máy (Dexie, phiên bản 8)
 
 - `ydocs` `{ id: pageId, state: Uint8Array, seedHash?, seedDirty? }` — trạng thái đã gộp.
 - `yupdates` `{ seq, pageId, data: Uint8Array | null, pending: 0|1, rid? }` — nhật ký update chưa gộp.
@@ -138,7 +138,16 @@ riêng (trang giấy, ảnh, PDF, ghi âm) và trình vẽ có ngăn hoàn tác 
   Khoá chính `(user_id, id)` → người khác không chiếm trước được id `<page>:seed` của mình.
 - Không có chính sách cho `anon`: trang công khai đọc JSON trong `page_contents` như cũ.
 
-## 13. Quay lui khi có sự cố
+## 13. Migration cần chạy trên Supabase cloud
+
+`supabase/migrations/20261216000000_page_updates.sql` (sau `20261215000000_subjects.sql`). Chỉ thêm bảng `page_updates`,
+cột `page_contents.y_rev`, chính sách RLS, đưa bảng vào `supabase_realtime`, cập nhật `my_usage()`. Chạy lại nhiều lần
+vẫn an toàn. Chưa chạy thì app vẫn chạy (cảnh báo trong console, đồng bộ JSON như cũ).
+
+Lưu ý khi so sánh JSON: `jsonb` của Postgres sắp lại thứ tự khoá, nên mọi phép so nội dung dùng `sameJSON` (so sâu),
+không so chuỗi — so chuỗi làm mỗi lượt kéo về tưởng là "khác" và ghi đẩy thừa.
+
+## 14. Quay lui khi có sự cố
 
 1. **Tắt nhanh phía máy khách**: `localStorage['fn:yjs-off'] = '1'` (hoặc biến môi trường `VITE_YJS_OFF=1` khi build)
    → trình soạn quay về lưu JSON như cũ, đồng bộ last-write-wins. Bản JSON luôn được giữ mới nên không mất gì.

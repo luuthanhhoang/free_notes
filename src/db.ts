@@ -192,8 +192,8 @@ export interface PageVersion {
   notebook?: NotebookData
 }
 
-/** Dữ liệu học tập (việc, danh sách việc, lịch, phiên tập trung, bản ghi âm, đề luyện nói) — đồng bộ qua bảng `items` */
-export type ItemKind = 'task' | 'tasklist' | 'event' | 'focus' | 'memo' | 'prompt'
+/** Dữ liệu học tập (việc, danh sách việc, lịch, phiên tập trung, bản ghi âm, đề luyện nói, môn học) — đồng bộ qua bảng `items` */
+export type ItemKind = 'task' | 'tasklist' | 'event' | 'focus' | 'memo' | 'prompt' | 'subject'
 export interface ItemRec extends SyncFields {
   id: string
   kind: ItemKind
@@ -211,39 +211,6 @@ export interface OcrRec {
   text: string
 }
 
-/* ---------- Gói thư viện đã cài (chỉ trên máy này, cài lại được bất cứ lúc nào) ---------- */
-
-export type PackKind = 'dictionary' | 'deck' | 'template'
-export interface InstalledPack {
-  id: string
-  kind: PackKind
-  title: string
-  description: string
-  lang?: string
-  author?: string
-  /** số mục (từ / thẻ) */
-  size: number
-  installedAt: number
-  /** gói nguồn: 'starter' (có sẵn), 'community' (cộng đồng), 'file' (tự nhập) */
-  source: 'starter' | 'community' | 'file'
-  /** trang được tạo khi cài gói thẻ / mẫu */
-  pageId?: string
-}
-export interface DictEntry {
-  /** `${pack}:${w}:${i}` */
-  id: string
-  pack: string
-  /** từ/cụm viết thường để tra */
-  w: string
-  /** dạng hiển thị */
-  term: string
-  ipa?: string
-  pos?: string
-  /** nghĩa (thường là tiếng Việt) */
-  mean: string
-  ex?: string
-}
-
 export class MucDB extends Dexie {
   pages!: Table<PageMeta, string>
   contents!: Table<PageContent, string>
@@ -251,8 +218,6 @@ export class MucDB extends Dexie {
   versions!: Table<PageVersion, number>
   ocr!: Table<OcrRec, string>
   items!: Table<ItemRec, string>
-  packs!: Table<InstalledPack, string>
-  dict!: Table<DictEntry, string>
   ydocs!: Table<YDocRec, string>
   yupdates!: Table<YUpdateRec, number>
   constructor(name: string) {
@@ -271,7 +236,10 @@ export class MucDB extends Dexie {
     this.version(4).stores({ ocr: 'id, pageId' })
     this.version(5).stores({ items: 'id, kind, dirty' })
     this.version(6).stores({ packs: 'id, kind', dict: 'id, w, pack' })
-    this.version(7).stores({ ydocs: 'id', yupdates: '++seq, pageId, pending, rid, [pending+pageId]' })
+    // Bỏ Thư viện (12/2026): xoá gói và từ điển đã cài — chỉ là bản sao tải về, không phải ghi chú của người dùng
+    this.version(7).stores({ packs: null, dict: null })
+    // Yjs cho nội dung trang văn bản (docs/yjs.md)
+    this.version(8).stores({ ydocs: 'id', yupdates: '++seq, pageId, pending, rid, [pending+pageId]' })
 
     // Mọi lần ghi từ ứng dụng → đánh dấu chờ đồng bộ. Ghi từ máy chủ thì không.
     for (const table of [this.pages, this.contents, this.files, this.items] as Table<SyncFields>[]) {

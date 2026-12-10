@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Lock } from 'lucide-react'
 import { openPage, pageTitle, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
+import { goSubject, useSubjectResolver } from '@/subjects/store'
 import type { FocusSession, Task, TaskList } from '@/lib/planner'
 import { Plant, PLANTS } from './Plant'
 import {
@@ -39,6 +40,7 @@ const GROUPS: { id: GroupBy; name: string }[] = [
   { id: 'list', name: 'Danh sách' },
   { id: 'tag', name: 'Thẻ' },
   { id: 'page', name: 'Trang' },
+  { id: 'subject', name: 'Môn' },
 ]
 
 const card = 'focus-rise rounded-xl border bg-card p-5 shadow-card'
@@ -89,7 +91,16 @@ function PeriodStats({ sessions, tasks, lists, goal, onTask }: { sessions: Focus
     const p = periodRange(period, shiftPeriod(period, anchor, -1))
     return summarize(sessions, p.from, p.to)
   }, [sessions, period, anchor])
-  const slices = useMemo(() => breakdown(sessions, group, from, to, { tasks, lists, pages, pageTitle }), [sessions, group, from, to, tasks, lists, pages])
+  const sr = useSubjectResolver()
+  const subjectOf = useMemo(() => {
+    if (!sr) return undefined
+    const byId = new Map((pages ?? []).map((p) => [p.id, p]))
+    return (x: FocusSession) => {
+      const sub = sr.ofFocus(x)
+      return sub ? { folderId: sub.folderId, color: sub.color, name: pageTitle(byId.get(sub.folderId)) } : null
+    }
+  }, [sr, pages])
+  const slices = useMemo(() => breakdown(sessions, group, from, to, { tasks, lists, pages, pageTitle, subjectOf }), [sessions, group, from, to, tasks, lists, pages, subjectOf])
   const golden = useMemo(() => goldenHours(hourProfile(sessions, from, to)), [sessions, from, to])
   const reached = useMemo(() => (period === 'day' ? null : goalDays(sessions, goal, from, to)), [sessions, goal, from, to, period])
 
@@ -199,14 +210,14 @@ function PeriodStats({ sessions, tasks, lists, goal, onTask }: { sessions: Focus
             </div>
             <ul className="mt-3 grid gap-x-6 gap-y-1 @lg:grid-cols-2">
               {slices.slice(0, 8).map((s, i) => {
-                const clickable = s.pageId || (s.taskId && onTask)
+                const clickable = s.pageId || s.subjectId || (s.taskId && onTask)
                 return (
                   <li key={s.key}>
                     <button
                       disabled={!clickable}
-                      onClick={() => (s.pageId ? openPage(s.pageId) : s.taskId && onTask?.(s.taskId))}
+                      onClick={() => (s.subjectId ? goSubject(s.subjectId) : s.pageId ? openPage(s.pageId) : s.taskId && onTask?.(s.taskId))}
                       className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm enabled:hover:bg-accent"
-                      title={s.pageId ? 'Mở trang' : s.taskId ? 'Tập trung tiếp cho việc này' : undefined}
+                      title={s.subjectId ? 'Mở trang môn học' : s.pageId ? 'Mở trang' : s.taskId ? 'Tập trung tiếp cho việc này' : undefined}
                     >
                       <span className="size-2 shrink-0 rounded-full" style={{ background: s.color ?? 'var(--ink)', opacity: s.color ? 1 : Math.max(0.3, 1 - i * 0.14) }} />
                       <span className="min-w-0 flex-1 truncate">{s.name}</span>

@@ -10,6 +10,7 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Languages,
   Layers,
   Lightbulb,
   List,
@@ -39,6 +40,7 @@ import {
 import { TEXT_COLORS, bgColor, textColor } from './extensions'
 import { blockAtSelection } from './blockKeys'
 import { newCard, notifyCardsChanged } from '@/lib/flashcards'
+import { translateRangeBelow } from './translateInsert'
 
 /* Tay nắm khối kiểu Notion: rê chuột vào một khối → hiện “+” và “⋮⋮” ở lề trái.
  * Kéo “⋮⋮” để đổi chỗ khối (từng mục danh sách cũng kéo riêng được), bấm để mở menu. */
@@ -344,6 +346,13 @@ export function BlockHandle({ editor, container }: { editor: Editor; container: 
   const cur = currentType(editor, block)
   const hasText = block.node.textContent.length > 0
 
+  const translateBlock = () => {
+    const { node, pos } = block
+    // mục danh sách: chỉ dịch đoạn đầu, chèn bản dịch ngay trong mục
+    const inner = ITEMS.has(node.type.name) && node.firstChild ? { from: pos + 2, to: pos + 1 + node.firstChild.nodeSize - 1 } : { from: pos + 1, to: pos + node.nodeSize - 1 }
+    void translateRangeBelow(editor, inner.from, inner.to)
+  }
+
   const duplicate = () => {
     view.dispatch(view.state.tr.insert(block.pos + block.node.nodeSize, block.node))
     editor.commands.focus()
@@ -448,6 +457,11 @@ export function BlockHandle({ editor, container }: { editor: Editor; container: 
           {isDetails && (
             <DropdownMenuItem onSelect={toggleCard}>
               <Layers /> {block.node.attrs.card ? 'Bỏ thẻ ghi nhớ' : 'Biến thành thẻ ghi nhớ'}
+            </DropdownMenuItem>
+          )}
+          {hasText && (
+            <DropdownMenuItem onSelect={translateBlock}>
+              <Languages /> Dịch khối này
             </DropdownMenuItem>
           )}
           {(canTurn || hasText || isDetails) && <DropdownMenuSeparator />}

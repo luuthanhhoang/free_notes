@@ -1,6 +1,6 @@
 /* Tra cứu trực tuyến, miễn phí, không cần khoá:
  *  - Định nghĩa Anh–Anh + phiên âm + phát âm: dictionaryapi.dev (dữ liệu Wiktionary, CC BY-SA)
- *  - Dịch: trình dịch có sẵn trong trình duyệt (Chrome, chạy trên máy) → nếu không có thì MyMemory
+ *  - Dịch: xem translate.ts (Google Dịch → trình dịch trong trình duyệt → MyMemory)
  *  - Đọc to: Web Speech API của trình duyệt */
 
 export interface Sense {
@@ -62,75 +62,25 @@ export function defineEn(word: string): Promise<OnlineEntry | null> {
   })
 }
 
-/* ---------- Dịch ---------- */
-
-const withTimeout = <T,>(p: Promise<T>, ms: number) =>
-  Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))])
-
-interface BrowserTranslator {
-  translate: (s: string) => Promise<string>
-}
-type TranslatorStatic = {
-  availability: (o: { sourceLanguage: string; targetLanguage: string }) => Promise<string>
-  create: (o: { sourceLanguage: string; targetLanguage: string }) => Promise<BrowserTranslator>
-}
-let local: Promise<BrowserTranslator | null> | null = null
-function browserTranslator(): Promise<BrowserTranslator | null> {
-  const T = (globalThis as { Translator?: TranslatorStatic }).Translator
-  if (!T) return Promise.resolve(null)
-  local ??= (async () => {
-    try {
-      // Chỉ dùng khi gói ngôn ngữ đã có sẵn trên máy — không bắt người dùng chờ tải
-      const a = await withTimeout(T.availability({ sourceLanguage: 'en', targetLanguage: 'vi' }), 1500)
-      if (a !== 'available') return null
-      return await withTimeout(T.create({ sourceLanguage: 'en', targetLanguage: 'vi' }), 2500)
-    } catch {
-      return null
-    }
-  })()
-  return local
-}
-
-export interface Translation {
-  text: string
-  via: 'browser' | 'mymemory'
-}
-
-/** Dịch Anh → Việt (đoạn ngắn) */
-export function translate(text: string): Promise<Translation | null> {
-  const s = text.trim().slice(0, 500)
-  if (!s) return Promise.resolve(null)
-  return once('tr:' + s, async () => {
-    const bt = await browserTranslator()
-    if (bt) {
-      try {
-        return { text: await withTimeout(bt.translate(s), 4000), via: 'browser' as const }
-      } catch {
-        /* dùng dịch vụ trực tuyến */
-      }
-    }
-    const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(s)}&langpair=en%7Cvi`)
-    if (!r.ok) throw new Error('translate ' + r.status)
-    const j = (await r.json()) as { responseData?: { translatedText?: string }; quotaFinished?: boolean }
-    const out = j.responseData?.translatedText?.trim()
-    if (!out || j.quotaFinished || /MYMEMORY WARNING/i.test(out)) return null
-    return { text: out, via: 'mymemory' as const }
-  })
-}
-
 /* ---------- Đọc to ---------- */
 
-export function speak(text: string, audio?: string) {
+const VOICE_LANG: Record<string, string> = { en: 'en-US', vi: 'vi-VN', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', fr: 'fr-FR', de: 'de-DE', es: 'es-ES', ru: 'ru-RU', th: 'th-TH' }
+
+/** Đọc to; `lang` là mã ngôn ngữ ('en', 'vi', 'zh-CN'…), mặc định tiếng Anh */
+export function speak(text: string, audio?: string, lang = 'en') {
   if (audio) {
-    new Audio(audio).play().catch(() => speak(text))
+    new Audio(audio).play().catch(() => speak(text, undefined, lang))
     return
   }
   if (!('speechSynthesis' in window)) return
   speechSynthesis.cancel()
+  const tag = lang.includes('-') ? lang : (VOICE_LANG[lang] ?? lang)
+  const pre = tag.split('-')[0]
   const u = new SpeechSynthesisUtterance(text)
-  u.lang = 'en-US'
-  u.rate = 0.92
-  const v = speechSynthesis.getVoices().find((x) => x.lang === 'en-US' && /Samantha|Google|Natural/i.test(x.name)) ?? speechSynthesis.getVoices().find((x) => x.lang.startsWith('en'))
+  u.lang = tag
+  u.rate = pre === 'en' ? 0.92 : 1
+  const voices = speechSynthesis.getVoices()
+  const v = voices.find((x) => x.lang === tag && /Samantha|Google|Natural|Linh/i.test(x.name)) ?? voices.find((x) => x.lang === tag) ?? voices.find((x) => x.lang.startsWith(pre))
   if (v) u.voice = v
   speechSynthesis.speak(u)
 }

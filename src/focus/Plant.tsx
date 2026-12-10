@@ -28,7 +28,7 @@ interface Palette {
   accent: string
   accent2: string
 }
-const LIVE: Record<PlantKind, Palette> = {
+export const LIVE: Record<PlantKind, Palette> = {
   sprout: { leaf: '#5cc26b', leafDark: '#3a9a4c', stem: '#7a5a3a', accent: '#8bd98f', accent2: '#2f7d3d' },
   pine: { leaf: '#2f8a5b', leafDark: '#1f6b45', stem: '#6b4a2e', accent: '#47a774', accent2: '#165237' },
   sakura: { leaf: '#f6a9c4', leafDark: '#e57fa6', stem: '#6b4a3a', accent: '#ffd6e5', accent2: '#d9628f' },

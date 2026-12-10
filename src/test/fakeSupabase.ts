@@ -191,8 +191,8 @@ class Query implements PromiseLike<Result> {
     const failure = s.takeFailure(this.name, this.op)
     if (failure) return { data: null, error: failure }
 
-    // RLS: chỉ thấy hàng của chính mình (bảng packs công khai thì bỏ qua)
-    const mine: Filter = (r) => this.name === 'packs' || r.user_id === s.uid
+    // RLS: chỉ thấy hàng của chính mình
+    const mine: Filter = (r) => r.user_id === s.uid
     const t = s.table(this.name)
 
     if (this.op === 'upsert' || this.op === 'insert') {

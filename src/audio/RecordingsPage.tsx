@@ -26,7 +26,8 @@ import {
 } from 'lucide-react'
 import { db } from '@/db'
 import { cn } from '@/lib/utils'
-import { navigate, openPage, pageTitle, relativeTime, toast } from '@/lib/app'
+import { navigate, openPage, pageTitle, relativeTime, toast, usePages } from '@/lib/app'
+import { useSubjectResolver } from '@/subjects/store'
 import { SidebarToggle } from '@/components/Topbar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -121,7 +122,26 @@ function MemosTab() {
   const [view, setView] = useState<MemoView>('all')
   const [tag, setTag] = useState<string | null>(null)
   const [sel, setSel] = useState<string | null>(initialSel)
-  const list = useMemo(() => filterMemos(memos ?? [], { q, tag, view }), [memos, q, tag, view])
+  // Môn của bản ghi (theo trang đã ghi) → huy hiệu + lọc theo môn
+  const sr = useSubjectResolver()
+  const pages = usePages()
+  const [subj, setSubj] = useState<string | null>(null)
+  const subjectOf = useMemo(() => {
+    const byId = new Map((pages ?? []).map((p) => [p.id, p]))
+    return (m: Memo) => {
+      const s = sr?.ofPage(m.pageId)
+      return s ? { id: s.folderId, color: s.color, name: pageTitle(byId.get(s.folderId)) } : null
+    }
+  }, [sr, pages])
+  const subjectChips = useMemo(() => {
+    const seen = new Map<string, { id: string; color: string; name: string }>()
+    for (const m of memos ?? []) {
+      const s = !m.trashedAt && subjectOf(m)
+      if (s && !seen.has(s.id)) seen.set(s.id, s)
+    }
+    return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'))
+  }, [memos, subjectOf])
+  const list = useMemo(() => filterMemos(memos ?? [], { q, tag, view }).filter((m) => !subj || subjectOf(m)?.id === subj), [memos, q, tag, view, subj, subjectOf])
   const tags = useMemo(() => collectTags(memos ?? []), [memos])
   const trashCount = (memos ?? []).filter((m) => m.trashedAt).length
   const selected = (memos ?? []).find((m) => m.id === sel) ?? null
@@ -152,6 +172,16 @@ function MemosTab() {
               </Chip>
             ))}
           </div>
+          {subjectChips.length > 0 && view !== 'trash' && (
+            <div className="thin-scroll -mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5">
+              {subjectChips.map((x) => (
+                <Chip key={x.id} on={subj === x.id} onClick={() => setSubj(subj === x.id ? null : x.id)} subtle>
+                  <span className="size-2 shrink-0 rounded-full" style={{ background: x.color }} />
+                  {x.name}
+                </Chip>
+              ))}
+            </div>
+          )}
           {tags.length > 0 && view !== 'trash' && (
             <div className="thin-scroll -mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5">
               {tags.map((t) => (
@@ -172,7 +202,7 @@ function MemosTab() {
           )}
           {memos && list.length === 0 && <Empty view={view} filtered={!!q || !!tag} />}
           {list.map((m) => (
-            <MemoRow key={m.id} memo={m} active={m.id === sel} onSelect={() => setSel(m.id)} />
+            <MemoRow key={m.id} memo={m} active={m.id === sel} onSelect={() => setSel(m.id)} subject={subj ? null : subjectOf(m)} />
           ))}
           {view === 'trash' && list.length > 0 && <p className="px-3 py-3 text-xs text-muted-foreground">Bản ghi ở đây sẽ bị xoá hẳn sau 30 ngày.</p>}
         </div>
@@ -244,7 +274,7 @@ export function BigRecordButton({ label = true }: { label?: boolean }) {
   )
 }
 
-function MemoRow({ memo, active, onSelect }: { memo: Memo; active: boolean; onSelect: () => void }) {
+function MemoRow({ memo, active, onSelect, subject }: { memo: Memo; active: boolean; onSelect: () => void; subject?: { color: string; name: string } | null }) {
   const p = usePlayer()
   const playing = p.memoId === memo.id && p.playing
   return (
@@ -262,6 +292,12 @@ function MemoRow({ memo, active, onSelect }: { memo: Memo; active: boolean; onSe
           <span>{relativeTime(memo.createdAt)}</span>
           <span className="tabular-nums">{fmtTime(memo.trim ? memo.trim.end - memo.trim.start : memo.duration)}</span>
           {memo.promptId && <span className="rounded bg-ink-soft px-1 text-[10px] font-medium text-ink">luyện nói</span>}
+          {subject && (
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <span className="size-1.5 shrink-0 rounded-full" style={{ background: subject.color }} />
+              <span className="truncate">{subject.name}</span>
+            </span>
+          )}
           {(memo.tags ?? []).slice(0, 2).map((t) => (
             <span key={t} className="truncate">
               #{t}

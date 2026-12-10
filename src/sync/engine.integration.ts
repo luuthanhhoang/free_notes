@@ -183,6 +183,23 @@ describe.skipIf(!up)('đồng bộ với Supabase cục bộ', () => {
     expect(await engine.countPending()).toBe(0)
   })
 
+  it('môn học (items kind subject) đi từ máy 1 sang máy 2, kèm danh sách việc của môn', async () => {
+    const { markSubject } = await import('@/subjects/store')
+    const a1 = await Device.of(alice)
+    const a2 = await Device.of(alice)
+    await use(a1)
+    const folder = await dbm.createPage('folder', null, { title: 'Giải tích 1' })
+    const id = await markSubject(folder, { color: '#2f80ed', code: 'MATH101', room: 'B4-302' })
+    await sync(a1)
+    expect(await engine.countPending()).toBe(0)
+
+    await sync(a2)
+    const rec = await dbm.db.items.get(id)
+    expect(rec).toMatchObject({ kind: 'subject', deleted: 0, dirty: 0, data: { folderId: folder, code: 'MATH101', color: '#2f80ed' } })
+    const list = await dbm.db.items.get(rec!.data.listId as string)
+    expect(list).toMatchObject({ kind: 'tasklist', data: { name: 'Giải tích 1', color: '#2f80ed' } })
+  })
+
   it('RLS: người khác không thấy, không ghi đè được dữ liệu của mình', async () => {
     const a1 = await Device.of(alice)
     await use(a1)

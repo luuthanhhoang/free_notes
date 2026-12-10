@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Download, GraduationCap, Hourglass, MoreHorizontal, Plus, Upload } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Download, GraduationCap, Hourglass, MoreHorizontal, Plus, Upload, X } from 'lucide-react'
 import { SidebarToggle } from '@/components/Topbar'
-import { navigate, openPage, pickFile, toast, usePages, useRoute } from '@/lib/app'
+import { navigate, openPage, pageTitle, pickFile, toast, usePages, useRoute } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useSubjectResolver, useSubjects } from '@/subjects/store'
 import { startFocus, useNow } from '@/focus/store'
 import {
   addDays,
@@ -26,6 +27,7 @@ import {
   todayKey,
   useItems,
   WEEKDAYS,
+  type StudyEvent,
   type Task,
 } from '@/lib/planner'
 import { calendarIcs, daysUntil, detachOccurrence, idFromUid, parseIcs, shiftSeries, taskMinutes } from '@/lib/schedule'
@@ -46,7 +48,21 @@ const VIEWS: { id: CalView; label: string; short: string }[] = [
 const VIEW_KEY = 'fn:cal-view'
 
 export default function CalendarPage() {
-  const events = useItems('event')
+  const rawEvents = useItems('event')
+  // Màu theo môn; lọc chỉ một môn
+  const sr = useSubjectResolver()
+  const subjects = useSubjects()
+  const [onlySubject, setOnlySubject] = useState<string | null>(null)
+  const events = useMemo(() => {
+    if (!rawEvents || !sr) return rawEvents
+    const out: StudyEvent[] = []
+    for (const e of rawEvents) {
+      const s = sr.ofEvent(e)
+      if (onlySubject && s?.folderId !== onlySubject) continue
+      out.push(s && s.color !== e.color ? { ...e, color: s.color } : e)
+    }
+    return out
+  }, [rawEvents, sr, onlySubject])
   const tasks = useItems('task')
   const lists = useItems('tasklist')
   const sessions = useItems('focus')
@@ -257,7 +273,7 @@ export default function CalendarPage() {
 
   /* ---------- .ics ---------- */
   const exportAll = () => {
-    const list = events ?? []
+    const list = rawEvents ?? []
     if (!list.length) return toast('Chưa có lịch học nào để xuất.')
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([calendarIcs(list)], { type: 'text/calendar;charset=utf-8' }))
@@ -326,6 +342,17 @@ export default function CalendarPage() {
           </Button>
         </div>
         <span className="min-w-0 truncate text-sm font-medium first-letter:uppercase max-sm:hidden">{title}</span>
+        {onlySubject && (
+          <button
+            onClick={() => setOnlySubject(null)}
+            className="inline-flex h-7 max-w-40 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            title={`Chỉ hiện ${pageTitle(pages?.find((p) => p.id === onlySubject))} — bấm để bỏ lọc`}
+          >
+            <span className="size-2 shrink-0 rounded-full" style={{ background: subjects?.find((x) => x.folderId === onlySubject)?.color }} />
+            <span className="truncate max-xl:hidden">{pageTitle(pages?.find((p) => p.id === onlySubject))}</span>
+            <X className="size-3 shrink-0" />
+          </button>
+        )}
         <div className="ml-auto inline-flex shrink-0 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Khung xem">
           {VIEWS.map((v) => (
             <button
@@ -356,6 +383,21 @@ export default function CalendarPage() {
             <DropdownMenuItem onSelect={() => setView('agenda')} className="min-[401px]:hidden">
               <CalendarDays /> Lịch trình
             </DropdownMenuItem>
+            {!!subjects?.length && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Chỉ hiện môn</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={onlySubject ?? ''} onValueChange={(v) => setOnlySubject(v || null)}>
+                  <DropdownMenuRadioItem value="">Tất cả</DropdownMenuRadioItem>
+                  {subjects.map((x) => (
+                    <DropdownMenuRadioItem key={x.id} value={x.folderId}>
+                      <span className="size-2 shrink-0 rounded-full" style={{ background: x.color }} />
+                      <span className="truncate">{pageTitle(pages?.find((p) => p.id === x.folderId))}</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={importIcs}>
               <Upload /> Nhập thời khoá biểu (.ics)

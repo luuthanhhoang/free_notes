@@ -17,7 +17,6 @@ import {
   LayoutTemplate,
   Layers,
   CalendarDays,
-  Library,
   AudioLines,
   Mic,
   CheckCheck,
@@ -29,10 +28,11 @@ import {
   Settings2,
   Star,
   Trash2,
+  GraduationCap,
 } from 'lucide-react'
 import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageKind, type PageMeta } from '@/db'
 import { importPdf } from '@/ink/pdf'
-import { goCalendar, goFocus, goLibrary, goReview, goRecordings, goHome, goTasks, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
+import { goCalendar, goFocus, goReview, goRecordings, goHome, goTasks, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
 import { cloudEnabled } from '@/lib/supabase'
 import { useDueCount } from '@/review/store'
 import { elapsed, remaining, useFocus, useNow } from '@/focus/store'
@@ -52,6 +52,8 @@ import {
 import { Kbd } from '@/components/ui/kbd'
 import { PageIcon, useShell } from './shell'
 import { consumeLaunch } from '@/pwa/launch'
+import { SidebarSubjects } from '@/subjects/SidebarSubjects'
+import { goSubject, markSubject } from '@/subjects/store'
 
 type DropZone = 'before' | 'inside' | 'after'
 
@@ -183,9 +185,6 @@ export function Sidebar({ route }: { route: Route }) {
           Mẫu ghi chú
         </SideButton>
         <ReviewButton active={route.name === 'review'} />
-        <SideButton onClick={goLibrary} active={route.name === 'library'} icon={<Library className="size-4" />}>
-          Thư viện
-        </SideButton>
         <SideButton onClick={goRecordings} active={route.name === 'recordings'} icon={<AudioLines className="size-4" />}>
           Ghi âm
         </SideButton>
@@ -193,6 +192,7 @@ export function Sidebar({ route }: { route: Route }) {
       </div>
 
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4" onDragEnd={() => setDrag(null)}>
+        <SidebarSubjects route={route} pages={pages} />
         {favorites.length > 0 && (
           <Section title="Yêu thích">
             {favorites.map((p) => (
@@ -571,6 +571,11 @@ function RowMenu({ meta }: { meta: PageMeta }) {
         <DropdownMenuItem onSelect={() => openTemplates(meta.id)}>
           <LayoutTemplate /> Tạo từ mẫu ở đây
         </DropdownMenuItem>
+        {meta.kind === 'folder' && (
+          <DropdownMenuItem onSelect={async () => (await markSubject(meta.id), goSubject(meta.id))}>
+            <GraduationCap /> Trang môn học
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           onSelect={async () => {
             const id = await duplicatePage(meta.id)

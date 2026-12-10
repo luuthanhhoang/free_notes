@@ -218,3 +218,17 @@ describe('mở khoá loài cây', () => {
     expect(hmCompact(600)).toBe('10 giờ')
   })
 })
+
+describe('breakdown theo môn', () => {
+  it('gom phiên theo môn, phiên không thuộc môn vào một nhóm', () => {
+    const a = sess(NOW - 3_600_000, 30, { pageId: 'p-math' })
+    const b = sess(NOW - 1_800_000, 20, { pageId: 'p-math' })
+    const c = sess(NOW - 600_000, 10)
+    const subjectOf = (x: FocusSession) => (x.pageId === 'p-math' ? { folderId: 'math', name: 'Toán', color: '#f00' } : null)
+    const out = breakdown([a, b, c], 'subject', NOW - 86_400_000, NOW + 1, { subjectOf })
+    expect(out).toEqual([
+      { key: 'math', name: 'Toán', color: '#f00', min: 50, subjectId: 'math' },
+      { key: '-', name: 'Không thuộc môn nào', min: 10 },
+    ])
+  })
+})
