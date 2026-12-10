@@ -547,6 +547,18 @@ function MemoDetail({ memo, onBack }: { memo: Memo; onBack: () => void }) {
               <details className="group mt-5 rounded-xl border px-4 py-3">
                 <summary className="cursor-pointer text-xs font-medium text-muted-foreground">Phiên âm tự động</summary>
                 <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap">{memo.transcript}</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() =>
+                    void import('@/ask/open').then((m) =>
+                      m.openAsk({ text: memo.transcript ?? '', title: memo.title, action: 'speaking', source: 'Bản phiên âm' }),
+                    )
+                  }
+                >
+                  Nhờ ChatGPT / Claude nhận xét bài nói
+                </Button>
               </details>
             )}
           </>

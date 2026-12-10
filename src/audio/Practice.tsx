@@ -22,6 +22,7 @@ import {
   type Criterion,
   type Memo,
   type SpeakPrompt,
+  getPrompt,
 } from './memos'
 import { playMemo, playerTime, togglePlay, usePlayer } from './player'
 import { canTranscribe, markExplained, needsExplain, noteCurrent, onMemoSaved, openMic, recElapsed, setMicAsk, startMemo, stopMemo, useRec } from './store'
@@ -619,6 +620,18 @@ function Review({ memo, prev, onClose }: { memo: Memo; prev: Memo | null; onClos
         <>
           <h4 className="mt-5 mb-2 text-xs font-medium text-muted-foreground">Phiên âm tự động</h4>
           <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm leading-relaxed">{memo.transcript}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-3"
+            onClick={async () => {
+              const pr = memo.promptId ? await getPrompt(memo.promptId) : null
+              const { openAsk } = await import('@/ask/open')
+              void openAsk({ text: memo.transcript ?? '', title: memo.title, task: pr?.text, action: 'speaking', source: 'Bản phiên âm' })
+            }}
+          >
+            Nhờ ChatGPT / Claude nhận xét bài nói
+          </Button>
         </>
       )}
     </section>

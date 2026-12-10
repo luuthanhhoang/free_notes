@@ -12,6 +12,7 @@ import {
   UserRound,
   Copy,
   FilePlus2,
+  FileInput,
   FileUp,
   FolderPlus,
   LayoutTemplate,
@@ -357,6 +358,9 @@ function CreateMenu({ children, align = 'start' }: { children: React.ReactNode; 
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => newPdf()}>
           <FileUp /> Nhập PDF hoặc Markdown…
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void import('@/importer/open').then((m) => m.openImporter())}>
+          <FileInput /> Nhập từ Anki, Notion, Obsidian…
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

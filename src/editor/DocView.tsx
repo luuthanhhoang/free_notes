@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
 import Collaboration, { isChangeOrigin } from '@tiptap/extension-collaboration'
 import type * as Y from 'yjs'
-import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Languages, Link2, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
+import { Bold, Code, FileDown, FileUp, Highlighter, Italic, Languages, Link2, MessageSquareText, SmilePlus, Strikethrough, Underline, X } from 'lucide-react'
 import { createPage, db, type PageMeta } from '@/db'
 import { firstSync, onRemoteContent } from '@/sync/engine'
 import { Y_FIELD, acquire, ensureY, onYReset, release, yjsEnabled, type LiveDoc } from '@/sync/ydoc'
@@ -93,6 +93,16 @@ export function DocView({ meta }: { meta: PageMeta }) {
               }}
             >
               <FileUp /> Chèn từ tệp Markdown
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={async () => {
+                const c = await db.contents.get(meta.id)
+                const { docToMarkdown } = await import('./markdown')
+                const text = await docToMarkdown(c?.doc ?? { type: 'doc', content: [] })
+                void import('@/ask/open').then((m) => m.openAsk({ text, title: pageTitle(meta), source: 'Cả trang' }))
+              }}
+            >
+              <MessageSquareText /> Hỏi ChatGPT / Claude…
             </DropdownMenuItem>
           </>
         }
@@ -469,7 +479,7 @@ function DocEditor({ pageId, initial, ydoc }: { pageId: string; initial: JSONCon
           editor?.chain().focus('end').run()
         }}
       />
-      {editor && <BubbleToolbar editor={editor} />}
+      {editor && <BubbleToolbar editor={editor} pageId={pageId} />}
       {editor && <TableToolbar editor={editor} />}
       {slash && <SlashMenu state={slash} onPick={runItem} onHover={(index) => setSlash({ ...slash, index })} />}
       {mention && (
@@ -553,7 +563,7 @@ function SlashMenu({ state, onPick, onHover }: { state: SlashState; onPick: (i: 
 
 /* ---------- Thanh định dạng khi bôi đen ---------- */
 
-function BubbleToolbar({ editor }: { editor: Editor }) {
+function BubbleToolbar({ editor, pageId }: { editor: Editor; pageId: string }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const [, tick] = useState(0)
   const [linkMode, setLinkMode] = useState(false)
@@ -656,6 +666,19 @@ function BubbleToolbar({ editor }: { editor: Editor }) {
             const { from, to } = editor.state.selection
             void translateRangeBelow(editor, from, to)
           }, Languages)}
+          {btn(false, 'Hỏi ChatGPT / Claude về đoạn đã chọn', () => {
+            const { from, to } = editor.state.selection
+            // nút lá (nhắc trang, công thức…) → chữ của nó, để lời nhắc không mất ý
+            const text = editor.state.doc.textBetween(from, to, '\n', (n) =>
+              n.type.name === 'pageMention' ? `@${n.attrs.label ?? ''}` : n.attrs.latex ? String(n.attrs.latex) : n.isInline ? ' ' : '\n',
+            )
+            // bỏ vùng chọn: lớp tra cứu (nút “Dịch”) không nổi đè lên hộp thoại
+            editor.commands.setTextSelection(to)
+            window.getSelection()?.removeAllRanges()
+            void db.pages.get(pageId).then((meta) =>
+              import('@/ask/open').then((m) => m.openAsk({ text, title: meta ? pageTitle(meta) : undefined, source: 'Đoạn đã chọn' })),
+            )
+          }, MessageSquareText)}
         </>
       )}
     </div>,

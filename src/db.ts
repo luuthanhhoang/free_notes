@@ -342,9 +342,10 @@ export const newNotebook = (paper: Paper = 'lined'): NotebookData => ({
 export async function createPage(
   kind: PageKind,
   parentId: string | null = null,
-  opts: { title?: string; icon?: string; doc?: JSONContent; notebook?: NotebookData } = {},
+  /** id/order: trình nhập (src/importer) cấp sẵn id để liên kết giữa các trang trỏ đúng, và giữ thứ tự gốc */
+  opts: { title?: string; icon?: string; doc?: JSONContent; notebook?: NotebookData; id?: string; order?: number } = {},
 ): Promise<string> {
-  const id = nanoid(10)
+  const id = opts.id ?? nanoid(10)
   const now = Date.now()
   await db.transaction('rw', db.pages, db.contents, async () => {
     await db.pages.add({
@@ -353,7 +354,7 @@ export async function createPage(
       kind,
       title: opts.title ?? '',
       icon: opts.icon ?? '',
-      order: now,
+      order: opts.order ?? now,
       createdAt: now,
       updatedAt: now,
       favorite: 0,
