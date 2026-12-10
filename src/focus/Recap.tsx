@@ -6,6 +6,9 @@ import { Button } from '@/components/ui/button'
 import { useItems } from '@/lib/planner'
 import { Plant, PLANTS } from './Plant'
 import { focusByTask } from './stats'
+import { tierOf } from './town/model'
+
+const TIER_NAMES = ['', 'một ngôi nhà nhỏ', 'một cửa hàng', 'một trường học', 'một công trình lớn'] as const
 import { dismissRecap, finishTask, saveRecapNote, startFocus, useFocus, useRecap, type Recap } from './store'
 
 /** Thẻ “Phiên vừa xong”: ghi lại đã làm được gì, cập nhật việc, gợi ý ôn thẻ trong giờ nghỉ */
@@ -43,6 +46,7 @@ function RecapInner({ recap, dueCards, onReview, className }: Props & { recap: R
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium">Phiên vừa xong · {recap.minutes} phút</div>
           <div className="truncate text-xs text-muted-foreground">{task?.title ?? recap.label ?? 'Phiên tập trung'}</div>
+          <div className="mt-0.5 text-xs text-muted-foreground">Phố Mực vừa có thêm: {TIER_NAMES[tierOf(recap.minutes)]}</div>
           {recap.unlocked.length > 0 && (
             <div className="mt-1 text-xs text-ink">Mở khoá loài mới: {recap.unlocked.map((k) => PLANTS.find((p) => p.id === k)?.name).join(', ')}</div>
           )}

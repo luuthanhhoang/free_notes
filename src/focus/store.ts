@@ -53,6 +53,8 @@ export interface FocusPrefs {
   volume: number
   /** hết giờ nghỉ thì tự vào phiên kế */
   autoNext: boolean
+  /** Phố Mực: tắt hoạt ảnh dựng công trình, nước gợn */
+  reduceMotion: boolean
 }
 
 /** Tổng kết phiên vừa xong — hiện thẻ “Phiên vừa xong” để ghi chú, đánh dấu xong việc */
@@ -99,6 +101,7 @@ export const DEFAULT_PREFS: FocusPrefs = {
   ambient: 'off',
   volume: 0.5,
   autoNext: false,
+  reduceMotion: false,
 }
 
 /** Phiên bấm giờ tự do phải đủ 10 phút mới “trồng” được cây */

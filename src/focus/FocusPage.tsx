@@ -7,14 +7,14 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { startOfDay, startOfWeek, todayKey, useItems, type FocusSession, type Task } from '@/lib/planner'
+import { startOfDay, todayKey, useItems, type FocusSession, type Task } from '@/lib/planner'
 import { openPage, usePages, pageTitle } from '@/lib/app'
 import { Plant, PLANTS } from './Plant'
 import { askNotifications, notificationsAllowed } from './alerts'
 import { GiveUpDialog } from './FocusWidget'
 import { ClockEdit } from './ClockEdit'
 import { FocusScene, lookOf, toneNow, type Tone } from './FocusScene'
-import { Garden } from './Garden'
+import { TownPanel } from './town/TownPanel'
 import { AmbientPicker } from './AmbientPicker'
 import { RecapCard } from './Recap'
 import { StatsPanel } from './StatsPanel'
@@ -234,6 +234,11 @@ export default function FocusPage() {
 
           {/* ---------- Thống kê ---------- */}
           <FocusStats sessions={sessions} goal={prefs.goal} live={active && !isBreak ? s : null} now={now} />
+
+          {/* ---------- Phố Mực ---------- */}
+          <div className="lg:col-span-2">
+            <TownPanel />
+          </div>
 
           {/* ---------- Thống kê đầy đủ ---------- */}
           <div className="lg:col-span-2">
@@ -527,7 +532,6 @@ const mins = (s: FocusSession) => Math.max(0, Math.round((s.focused ?? s.end - s
 
 function FocusStats({ sessions, goal, live, now }: { sessions?: FocusSession[]; goal: number; live: FocusState | null; now: number }) {
   const pages = usePages()
-  const [range, setRange] = useState<'week' | 'month'>('week')
   const grown = useMemo(() => (sessions ?? []).filter((s) => s.result === 'grown'), [sessions])
 
   const today = startOfDay(Date.now()).getTime()
@@ -538,9 +542,6 @@ function FocusStats({ sessions, goal, live, now }: { sessions?: FocusSession[]; 
   const goalP = Math.min(1, todayMin / Math.max(1, goal))
   const streak = useMemo(() => streaks(sessions ?? []), [sessions])
 
-  const from = range === 'week' ? startOfWeek(Date.now()).getTime() : new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()
-  const garden = useMemo(() => (sessions ?? []).filter((s) => s.end >= from).sort((a, b) => a.end - b.end), [sessions, from])
-  const gardenGrown = garden.filter((g) => g.result === 'grown').length
 
   const recent = (sessions ?? []).slice().sort((a, b) => b.end - a.end).slice(0, 6)
   const card = 'focus-rise rounded-xl border bg-card p-5 shadow-card'
@@ -570,29 +571,6 @@ function FocusStats({ sessions, goal, live, now }: { sessions?: FocusSession[]; 
             {streak.current > 0 && !streak.todayDone && <p className="mt-1.5 text-[11px] text-muted-foreground">Tập trung hôm nay để giữ chuỗi {streak.current} ngày.</p>}
             {streak.best > streak.current && streak.best > 1 && streak.todayDone && <p className="mt-1.5 text-[11px] text-muted-foreground">Kỷ lục: {streak.best} ngày liền.</p>}
           </div>
-        </div>
-      </div>
-
-      {/* Khu vườn */}
-      <div className={card} style={{ animationDelay: '60ms' }}>
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-medium">Khu vườn</h3>
-            <p className="text-xs text-muted-foreground">{gardenGrown ? `${gardenGrown} cây đã lớn${garden.length > gardenGrown ? ` · ${garden.length - gardenGrown} héo` : ''}` : 'Chưa có cây nào'}</p>
-          </div>
-          <div className="inline-flex rounded-full bg-muted p-0.5 text-xs">
-            {(['week', 'month'] as const).map((r) => (
-              <button key={r} onClick={() => setRange(r)} className={cn('rounded-full px-2.5 py-1 transition-all', range === r ? 'bg-background font-medium shadow-card' : 'text-muted-foreground')}>
-                {r === 'week' ? 'Tuần' : 'Tháng'}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="mt-3">
-          <Garden
-            sessions={garden}
-            empty={<span className="rounded-full bg-background/85 px-3 py-1.5 text-center text-xs text-muted-foreground shadow-sm backdrop-blur">Mảnh đất còn trống — phiên đầu tiên sẽ gieo cây đầu tiên</span>}
-          />
         </div>
       </div>
 
