@@ -679,7 +679,9 @@ const COLS: { id: TaskStatus; label: string; tone: string }[] = [
 
 function Board({ groups, render, over }: { groups: Group[]; render: (t: Task, g: Group) => React.ReactNode; over: DropAt | null }) {
   return (
-    <div className="grid gap-3 md:grid-cols-3">
+    // Theo bề rộng thật của bảng (thanh bên + cột danh sách có thể chiếm chỗ), không theo bề rộng cửa sổ
+    <div className="@container">
+    <div className="grid gap-3 @2xl:grid-cols-3">
       {groups.map((g) => {
         const c = COLS.find((x) => x.id === g.key)!
         const isOver = over?.group === g.key
@@ -707,6 +709,7 @@ function Board({ groups, render, over }: { groups: Group[]; render: (t: Task, g:
           </section>
         )
       })}
+    </div>
     </div>
   )
 }

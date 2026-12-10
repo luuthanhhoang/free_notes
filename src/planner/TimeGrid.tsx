@@ -276,6 +276,7 @@ export function TimeGrid({ days, h0, occ, tasks, highlight, studied, pages, now,
                     >
                       <div className="flex items-center gap-1 truncate font-semibold" style={{ color: `color-mix(in oklab, ${o.e.color} 70%, var(--foreground))` }}>
                         {exam && <GraduationCap className="size-3 shrink-0" />}
+                        {h <= 32 && <span className="shrink-0 font-normal text-muted-foreground tabular-nums">{hhmm(o.at)}</span>}
                         <span className="truncate">{o.e.title || 'Buổi học'}</span>
                       </div>
                       {h > 32 && (
@@ -316,7 +317,11 @@ export function TimeGrid({ days, h0, occ, tasks, highlight, studied, pages, now,
                       <CheckCircle size={13} done={done} priority={t.priority} onToggle={() => toggleTask(t)} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className={cn('truncate font-medium', done && 'line-through')}>{t.title}</div>
+                      <div className="flex min-w-0 items-baseline gap-1">
+                        {/* Khối ngắn (≤ 30 phút) không đủ chỗ cho dòng giờ riêng → giờ đứng trước tên để vẫn đọc ra là khối có giờ */}
+                        {h <= 32 && <span className="shrink-0 text-muted-foreground tabular-nums">{t.dueTime}</span>}
+                        <span className={cn('truncate font-medium', done && 'line-through')}>{t.title}</span>
+                      </div>
                       {h > 32 && (
                         <div className="truncate text-muted-foreground tabular-nums">
                           {t.dueTime} – {hhmm(item.end)} · Việc
