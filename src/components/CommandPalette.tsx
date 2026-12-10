@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { JSONContent } from '@tiptap/react'
-import { BookOpen, CalendarDays, CheckCheck, Library, FilePlus2, FileUp, FolderPlus, LayoutTemplate, Moon, NotebookPen, Sprout, Sun, Trash2 } from 'lucide-react'
+import { BookOpen, CalendarDays, CheckCheck, FilePlus2, FileUp, FolderPlus, LayoutTemplate, Moon, NotebookPen, Sprout, Sun, Trash2 } from 'lucide-react'
 import { useTheme } from '@/lib/theme'
 import { db } from '@/db'
-import { goCalendar, goFocus, goLibrary, goTasks, goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
+import { goCalendar, goFocus, goTasks, goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
 import { dayLabel, useItems } from '@/lib/planner'
 import { getFocus, getPrefs, startFocus } from '@/focus/store'
 import {
@@ -138,16 +138,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               ))}
             </CommandGroup>
           )}
-          {(['bat dau tap trung focus pomodoro trong cay hen gio', 'viec can lam todo task', 'lich hoc calendar lich nhac hen', 'nghi giai lao', 'tra tu dien dich translate dictionary', 'thu vien cong dong goi library'].some(cmd) || wordQuery) && (
+          {(['bat dau tap trung focus pomodoro trong cay hen gio', 'viec can lam todo task', 'lich hoc calendar lich nhac hen', 'nghi giai lao', 'tra tu dien dich google translate dictionary'].some(cmd) || wordQuery) && (
             <CommandGroup heading="Học tập">
-              {(cmd('tra tu dien dich translate dictionary') || wordQuery) && (
+              {(cmd('tra tu dien dich google translate dictionary') || wordQuery) && (
                 <CommandItem value="lookup" onSelect={() => run(() => setTimeout(() => openLookup(query.trim()), 50))}>
-                  <BookOpen /> Tra từ điển{query.trim() ? ` “${query.trim()}”` : ''}
-                </CommandItem>
-              )}
-              {cmd('thu vien cong dong goi library') && (
-                <CommandItem value="library" onSelect={() => run(goLibrary)}>
-                  <Library /> Thư viện cộng đồng
+                  <BookOpen /> Tra từ / dịch{query.trim() ? ` “${query.trim()}”` : ''}
                 </CommandItem>
               )}
               {cmd('bat dau tap trung focus pomodoro trong cay hen gio') && (

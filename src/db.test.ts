@@ -16,29 +16,42 @@ describe('nâng cấp kho cục bộ', () => {
 
     const db = openStandalone(name)
     await db.open()
-    expect(db.verno).toBe(6)
+    expect(db.verno).toBe(7)
     expect(await db.pages.get('p1')).toMatchObject({ title: 'Cũ', dirty: 1 })
     expect((await db.pages.get('p1'))!.rev).toBeGreaterThan(0)
     expect(await db.contents.get('p1')).toMatchObject({ dirty: 1 })
     expect(await db.pages.where('dirty').equals(1).count()).toBe(1)
     // các bảng thêm ở phiên bản sau đều có và dùng được
-    for (const t of ['versions', 'ocr', 'items', 'packs', 'dict'] as const) expect(await db[t].count()).toBe(0)
+    for (const t of ['versions', 'ocr', 'items'] as const) expect(await db[t].count()).toBe(0)
     await db.items.add({ id: 'task-1', kind: 'task', data: {} })
     expect(await db.items.where('kind').equals('task').count()).toBe(1)
     db.close()
   })
 
-  it('từ phiên bản 5: thêm bảng gói thư viện mà không đụng dữ liệu cũ', async () => {
+  it('từ phiên bản 6: bỏ bảng gói thư viện và từ điển, giữ nguyên dữ liệu khác', async () => {
     const name = freshName()
-    const v5 = openStandalone(name)
-    await v5.open()
-    await v5.items.add({ id: 'ev-1', kind: 'event', data: { title: 'Lý' } })
-    const before = await v5.items.get('ev-1')
-    v5.close()
+    const v6 = new Dexie(name)
+    v6.version(6).stores({
+      pages: 'id, parentId, updatedAt, dirty',
+      contents: 'id, dirty',
+      files: 'id, dirty',
+      versions: '++id, pageId, [pageId+at]',
+      ocr: 'id, pageId',
+      items: 'id, kind, dirty',
+      packs: 'id, kind',
+      dict: 'id, w, pack',
+    })
+    await v6.table('items').add({ id: 'ev-1', kind: 'event', data: { title: 'Lý' }, dirty: 0, rev: 5 })
+    await v6.table('dict').add({ id: 'p:0', pack: 'p', w: 'cat', term: 'cat', mean: 'con mèo' })
+    await v6.table('packs').add({ id: 'p', kind: 'dictionary', title: 'P' })
+    v6.close()
 
-    // mở lại bằng lược đồ hiện tại → giữ nguyên bản ghi, kể cả rev
     const db = openStandalone(name)
-    expect(await db.items.get('ev-1')).toEqual(before)
+    await db.open()
+    expect(db.verno).toBe(7)
+    expect(db.tables.map((t) => t.name)).not.toContain('dict')
+    expect(db.tables.map((t) => t.name)).not.toContain('packs')
+    expect(await db.items.get('ev-1')).toEqual({ id: 'ev-1', kind: 'event', data: { title: 'Lý' }, dirty: 0, rev: 5 })
     db.close()
   })
 })

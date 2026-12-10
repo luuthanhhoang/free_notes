@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { BarChart3, ChevronRight, Layers, ListFilter, MoreHorizontal, Play, Repeat2, Settings2, Tag } from 'lucide-react'
+import { BarChart3, ChevronRight, Download, FileUp, Layers, ListFilter, MoreHorizontal, Play, Repeat2, Settings2, Tag } from 'lucide-react'
 import type { PageMeta } from '@/db'
-import { goLibrary, navigate, openPage, pageTitle } from '@/lib/app'
+import { navigate, openPage, pageTitle, toast } from '@/lib/app'
 import { canGoBack, goBack, type Route } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { SidebarToggle } from '@/components/Topbar'
@@ -16,6 +16,8 @@ import { addBonus, limitsFor, parentMap, setSettings, useSettings } from './stor
 import { Session, type CramOpts } from './Session'
 import { Counts, useDeckName, useReviewData } from './ui'
 import Stats, { Heatmap, useLogs, streakOf } from './Stats'
+import { ImportDeckDialog } from './ImportDeck'
+import { deckFromPage, deckToCsv } from './deckImport'
 
 const Browse = lazy(() => import('./Browse'))
 
@@ -151,10 +153,18 @@ function Overview() {
   const tree = useDeckTree(items, pages, limits, now)
   const [options, setOptions] = useState<string | null>(null)
   const [cramFor, setCramFor] = useState<string | null>(null)
+  const [importing, setImporting] = useState(false)
   const { logs } = useLogs(1)
+  const importDialog = importing && <ImportDeckDialog onClose={() => setImporting(false)} />
 
   if (!tree) return <div className="mx-auto max-w-5xl px-4 pt-6 sm:px-8"><div className="h-48 animate-pulse rounded-2xl bg-muted/60" /></div>
-  if (!tree.valid.length) return <EmptyDecks />
+  if (!tree.valid.length)
+    return (
+      <>
+        <EmptyDecks onImport={() => setImporting(true)} />
+        {importDialog}
+      </>
+    )
 
   const due = tree.all.fresh + tree.all.learning + tree.all.review
   const today = logs.filter((l) => l.t >= startOfToday())
@@ -196,10 +206,15 @@ function Overview() {
             <h3 className="font-heading text-lg font-semibold">Bộ thẻ</h3>
             <p className="text-xs text-muted-foreground">Mỗi trang có thẻ là một bộ; trang con là bộ con.</p>
           </div>
-          <div className="hidden items-center gap-3 pr-11 text-[11px] font-medium text-muted-foreground sm:flex">
-            <span className="w-6 text-right">Mới</span>
-            <span className="w-6 text-right">Học</span>
-            <span className="w-6 text-right">Ôn</span>
+          <div className="flex items-center gap-4">
+            <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground" onClick={() => setImporting(true)}>
+              <FileUp /> Nhập bộ thẻ
+            </Button>
+            <div className="hidden items-center gap-3 pr-11 text-[11px] font-medium text-muted-foreground sm:flex">
+              <span className="w-6 text-right">Mới</span>
+              <span className="w-6 text-right">Học</span>
+              <span className="w-6 text-right">Ôn</span>
+            </div>
           </div>
         </div>
         <div className="overflow-hidden rounded-2xl border bg-card shadow-card">
@@ -250,6 +265,7 @@ function Overview() {
 
       {options && <DeckOptions deck={options} onClose={() => setOptions(null)} />}
       {cramFor && <CramDialog deck={cramFor} items={tree.valid} pages={pages} onClose={() => setCramFor(null)} />}
+      {importDialog}
     </div>
   )
 }
@@ -315,6 +331,9 @@ function DeckRow({ node, depth, first, onOptions, onCram }: { node: DeckNode; de
             <DropdownMenuItem onSelect={() => onOptions(node.id)}>
               <Settings2 /> Giới hạn mỗi ngày
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => exportCsv(node.id, pageTitle(node.meta))}>
+              <Download /> Xuất CSV
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => openPage(node.id)}>Mở trang</DropdownMenuItem>
           </DropdownMenuContent>
@@ -325,7 +344,17 @@ function DeckRow({ node, depth, first, onOptions, onCram }: { node: DeckNode; de
   )
 }
 
-function EmptyDecks() {
+async function exportCsv(pageId: string, title: string) {
+  const cards = await deckFromPage(pageId)
+  if (!cards.length) return toast('Trang này không có thẻ nào nằm trực tiếp trong trang (thẻ ở trang con xuất riêng).')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + deckToCsv(cards)], { type: 'text/csv;charset=utf-8' }))
+  a.download = `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'bo-the'}.csv`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+function EmptyDecks({ onImport }: { onImport: () => void }) {
   return (
     <div className="mx-auto max-w-lg px-6 py-20 text-center">
       <div className="mx-auto grid size-12 place-items-center rounded-2xl border bg-card shadow-card">
@@ -337,8 +366,8 @@ function EmptyDecks() {
         <code className="rounded bg-muted px-1 text-[13px]">{'{{c1::đáp án}}'}</code> ở mặt trước để có thẻ điền chỗ trống.
       </p>
       <div className="mt-6 flex justify-center gap-2">
-        <Button variant="outline" onClick={goLibrary}>
-          Tìm bộ thẻ trong Thư viện
+        <Button variant="outline" onClick={onImport}>
+          <FileUp /> Nhập bộ thẻ
         </Button>
       </div>
     </div>

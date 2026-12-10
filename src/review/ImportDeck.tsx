@@ -1,0 +1,131 @@
+import { useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { Check, FileUp, Loader2, Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { db } from '@/db'
+import { openPage, pickFile, toast } from '@/lib/app'
+import { importDeck, parseDeckFile, type ParsedDeck } from './deckImport'
+import { STARTER_DECKS } from './starterDecks'
+
+/* “Nhập bộ thẻ”: từ tệp CSV / TSV / JSON (xem trước rồi mới tạo), hoặc thêm một bộ có sẵn của Mực. */
+
+export function ImportDeckDialog({ onClose }: { onClose: () => void }) {
+  const [parsed, setParsed] = useState<(ParsedDeck & { file: string }) | null>(null)
+  const [title, setTitle] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  // bộ có sẵn đã thêm (theo tên trang còn sống) — tránh thêm trùng
+  const existing = useLiveQuery(async () => new Set((await db.pages.filter((p) => !p.trashed && !p.deleted).toArray()).map((p) => p.title)), [])
+
+  const choose = async () => {
+    const f = await pickFile('.csv,.tsv,.txt,.json')
+    if (!f) return
+    setErr(null)
+    try {
+      const d = await parseDeckFile(f)
+      setParsed({ ...d, file: f.name })
+      setTitle(d.title)
+    } catch (e) {
+      setParsed(null)
+      setErr(e instanceof SyntaxError ? 'Tệp JSON không hợp lệ.' : (e as Error).message)
+    }
+  }
+
+  const create = async (d: ParsedDeck & { icon?: string; description?: string }, key: string) => {
+    setBusy(key)
+    try {
+      const id = await importDeck(d)
+      onClose()
+      toast(`Đã thêm ${d.cards.length} thẻ vào “${d.title}”`, { label: 'Mở trang', run: () => openPage(id) })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Nhập bộ thẻ</DialogTitle>
+          <DialogDescription>Mỗi bộ là một trang thẻ ghi nhớ, tự vào lịch ôn. Sửa thẻ ngay trong trang như ghi chú bình thường.</DialogDescription>
+        </DialogHeader>
+
+        {parsed ? (
+          <div className="space-y-3">
+            <label className="block">
+              <span className="mb-1 block text-xs text-muted-foreground">Tên bộ thẻ</span>
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="h-9 w-full rounded-lg border bg-background px-3 text-sm outline-none focus:border-ink/40 focus:ring-4 focus:ring-ink-soft"
+              />
+            </label>
+            <div className="overflow-hidden rounded-xl border">
+              <div className="flex items-center justify-between border-b bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">
+                <span className="truncate">{parsed.file}</span>
+                <span className="shrink-0 tabular-nums">{parsed.cards.length} thẻ</span>
+              </div>
+              <ul className="thin-scroll max-h-52 divide-y overflow-y-auto text-[13px]">
+                {parsed.cards.slice(0, 50).map((c, i) => (
+                  <li key={i} className="grid grid-cols-2 gap-3 px-3 py-1.5">
+                    <span className="truncate font-medium">{c.front}</span>
+                    <span className="truncate text-muted-foreground">{c.back}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setParsed(null)}>
+                Chọn tệp khác
+              </Button>
+              <Button onClick={() => create({ title: title.trim() || parsed.title, cards: parsed.cards }, 'file')} disabled={!!busy}>
+                {busy === 'file' ? <Loader2 className="animate-spin" /> : <Check />} Tạo bộ {parsed.cards.length} thẻ
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : (
+          <>
+            <button
+              onClick={choose}
+              className="flex w-full items-center gap-3 rounded-xl border border-dashed p-4 text-left transition-colors hover:border-ink/40 hover:bg-accent/50"
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-lg border bg-card text-ink shadow-card">
+                <FileUp className="size-[18px]" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Chọn tệp CSV, TSV hoặc JSON</span>
+                <span className="block text-xs text-muted-foreground">Từ Excel / Google Sheets: Tải xuống → CSV. Cột 1 mặt trước, cột 2 mặt sau, cột 4 ví dụ.</span>
+              </span>
+            </button>
+            {err && <p className="text-sm text-destructive">Không đọc được tệp: {err}</p>}
+
+            <div>
+              <div className="mb-1.5 eyebrow">Bộ có sẵn</div>
+              <div className="divide-y overflow-hidden rounded-xl border">
+                {STARTER_DECKS.map((d) => {
+                  const added = existing?.has(d.title)
+                  return (
+                    <div key={d.id} className="flex items-center gap-3 px-3 py-2.5">
+                      <span className="text-lg leading-none">{d.icon}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium">{d.title}</div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {d.cards.length} thẻ · {d.description}
+                        </div>
+                      </div>
+                      <Button size="sm" variant={added ? 'ghost' : 'outline'} className="shrink-0 rounded-full" disabled={!!busy || added} onClick={() => create(d, d.id)}>
+                        {busy === d.id ? <Loader2 className="animate-spin" /> : added ? <Check /> : <Plus />}
+                        {added ? 'Đã thêm' : 'Thêm'}
+                      </Button>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
