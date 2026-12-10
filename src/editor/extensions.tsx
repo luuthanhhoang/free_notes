@@ -329,11 +329,13 @@ export type MathEditDetail = { kind: 'inline' | 'block'; pos: number; latex: str
 const openMath = (kind: MathEditDetail['kind']) => (node: { attrs: { latex?: string } }, pos: number) =>
   window.dispatchEvent(new CustomEvent<MathEditDetail>(MATH_EVENT, { detail: { kind, pos, latex: node.attrs.latex ?? '' } }))
 
-export function buildExtensions(editable = true) {
+/** history: false khi trình soạn gắn với Y.Doc (Collaboration có hoàn tác riêng) */
+export function buildExtensions(editable = true, opts: { history?: boolean } = {}) {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
       codeBlock: false,
+      ...(opts.history === false ? { undoRedo: false as const } : null),
       link: { openOnClick: !editable, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } },
     }),
     TaskList,

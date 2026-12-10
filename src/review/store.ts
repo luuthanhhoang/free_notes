@@ -4,6 +4,7 @@ import type { JSONContent } from '@tiptap/react'
 import { currentDbName, db, onDatabaseChange, type PageMeta } from '@/db'
 import { collectCards, notifyCardsChanged, onCardsChanged, walkCards, type CardState, type CardKind } from '@/lib/flashcards'
 import { notifyReplaced } from '@/lib/versions'
+import { mutateCards, updateDocJSON, yjsEnabled, type CardPatch } from '@/sync/ydoc'
 import { readLocal, writeLocal } from '@/lib/app'
 import { DEFAULT_PARAMS, dayNum, type Grade, type Params, type Sched } from './fsrs'
 import { ALL, DEFAULT_LIMITS, buildQueue, countsOf, expand, withSched, type Counts, type Item, type Limits } from './model'
@@ -126,6 +127,11 @@ export function flush(): Promise<void> {
   flushing = flushing.then(async () => {
     for (const [pageId, cards] of batch) {
       try {
+        // Yjs: chỉ đổi thuộc tính `card` của đúng khối thẻ → máy khác đang sửa chữ trong trang không bị đè
+        if (yjsEnabled()) {
+          await mutateCards(pageId, cards as unknown as Map<string, CardPatch[]>)
+          continue
+        }
         const c = await db.contents.get(pageId)
         if (!c?.doc) continue
         const doc = structuredClone(c.doc)
@@ -157,21 +163,30 @@ if (typeof window !== 'undefined') {
 /** Sửa nhanh nội dung thẻ (mặt trước: một dòng; mặt sau: các khối) */
 export async function saveCardContent(pageId: string, cardId: string, front: JSONContent[], back: JSONContent[]) {
   await flush()
-  const c = await db.contents.get(pageId)
-  if (!c?.doc) return false
-  const doc = structuredClone(c.doc)
   let hit = false
-  walkCards(doc, (n) => {
-    if ((n.attrs!.card as CardState).id !== cardId) return
-    const [summary, body] = n.content ?? []
-    n.content = [
-      { ...(summary ?? { type: 'detailsSummary' }), content: front },
-      { ...(body ?? { type: 'detailsContent' }), content: back.length ? back : [{ type: 'paragraph' }] },
-    ]
-    hit = true
-  })
-  if (!hit) return false
-  await db.contents.update(pageId, { doc })
+  const edit = (doc: JSONContent) => {
+    walkCards(doc, (n) => {
+      if ((n.attrs!.card as CardState).id !== cardId) return
+      const [summary, body] = n.content ?? []
+      n.content = [
+        { ...(summary ?? { type: 'detailsSummary' }), content: front },
+        { ...(body ?? { type: 'detailsContent' }), content: back.length ? back : [{ type: 'paragraph' }] },
+      ]
+      hit = true
+    })
+    return hit ? doc : null
+  }
+  if (yjsEnabled()) {
+    // Đọc từ Y.Doc (mới nhất), chỉ phần khác được ghi
+    await updateDocJSON(pageId, edit)
+    if (!hit) return false
+  } else {
+    const c = await db.contents.get(pageId)
+    if (!c?.doc) return false
+    const doc = edit(structuredClone(c.doc))
+    if (!doc) return false
+    await db.contents.update(pageId, { doc })
+  }
   await db.pages.update(pageId, { updatedAt: Date.now() })
   notifyReplaced(pageId)
   notifyCardsChanged()
