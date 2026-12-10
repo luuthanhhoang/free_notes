@@ -35,7 +35,8 @@ const run = Math.random().toString(36).slice(2, 8)
 const password = `It-${crypto.randomUUID()}`
 // fetch của happy-dom không hiểu Blob của Node (Blob mà fake-indexeddb giữ được) → đổi sang bytes trước khi gửi
 const fetchCompat: typeof fetch = async (input, init) => {
-  if (init?.body instanceof NodeBlob) init = { ...init, body: new Uint8Array(await init.body.arrayBuffer()) }
+  const body = init?.body as unknown
+  if (body instanceof NodeBlob) init = { ...init, body: new Uint8Array(await body.arrayBuffer()) }
   return fetch(input, init)
 }
 const newClient = () =>
