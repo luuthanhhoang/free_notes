@@ -1010,3 +1010,36 @@
   .focus-scene .focus-fly,
   .focus-scene .focus-star { animation: none; }
 }
+
+/* ---------- Phố Mực: dựng công trình mới ---------- */
+@keyframes town-rise {
+  0%, 35% { transform: scaleY(0); }
+  100% { transform: scaleY(1); }
+}
+@keyframes town-scaffold {
+  0% { opacity: 0; transform: scaleY(0.2); }
+  20%, 70% { opacity: 1; transform: scaleY(1); }
+  100% { opacity: 0; transform: scaleY(1); }
+}
+@keyframes town-dust {
+  0% { opacity: 0; }
+  30% { opacity: 0.7; }
+  100% { opacity: 0; transform: translateY(-6px) scale(1.4); }
+}
+.town-svg .town-b { transition: transform 0.2s ease; cursor: pointer; outline: none; }
+.town-svg .town-b:hover, .town-svg .town-b:focus-visible { transform: translateY(-1.5px); }
+.town-svg .town-b:focus-visible .town-sel { opacity: 1; }
+.town-svg .town-new .town-body { transform-box: fill-box; transform-origin: 50% 100%; animation: town-rise 2.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.town-svg .town-new .town-scaffold { transform-box: fill-box; transform-origin: 50% 100%; animation: town-scaffold 2.6s ease-out both; }
+.town-svg .town-new .town-dust { transform-box: fill-box; transform-origin: 50% 50%; animation: town-dust 1.4s ease-out 0.6s both; }
+.town-svg .town-water { animation: town-water 5s ease-in-out infinite; }
+@keyframes town-water {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.6; }
+}
+.town-svg.is-still *, .town-svg.is-still .town-new * { animation: none !important; }
+.town-svg.is-still .town-scaffold, .town-svg.is-still .town-dust { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .town-svg * { animation: none !important; }
+  .town-svg .town-scaffold, .town-svg .town-dust { display: none; }
+}
