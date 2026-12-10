@@ -4,6 +4,7 @@ import type { Session, User } from '@supabase/supabase-js'
 import { cloudEnabled, loadSupabase, maybeSignedIn, type OAuthProvider } from '@/lib/supabase'
 import { GUEST_DB, currentDbName, dbNameFor, switchDatabase } from '@/db'
 import { navigate } from '@/lib/router'
+import { afterLoad } from '@/lib/idle'
 import { countPending, firstSync, getSyncState, startSync, stopSync, subscribeSync, syncNow } from './engine'
 
 export interface Profile {
@@ -75,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!cloudEnabled) return
     let alive = true
     let unsub = () => {}
-    void loadSupabase().then((supabase) => {
+    const start = () => void loadSupabase().then((supabase) => {
       if (!alive || !supabase) return
       supabase.auth.getSession().then(({ data }) => {
         if (!alive) return
@@ -93,8 +94,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       unsub = () => sub.subscription.unsubscribe()
     })
+    // Có thể đang đăng nhập → cần phiên ngay (app đang chờ). Khách → nạp Supabase vài giây sau khi trang tải xong,
+    // không tranh băng thông với gói chính và các gói lười của trang đang mở (đăng nhập / trang chia sẻ tự nạp khi cần)
+    const cancel = maybeSignedIn() ? (start(), () => {}) : afterLoad(start, 3000, 4000)
     return () => {
       alive = false
+      cancel()
       unsub()
     }
   }, [apply, loadProfile])

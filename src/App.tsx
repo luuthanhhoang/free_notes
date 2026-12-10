@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { GUEST_DB, copyAllFrom, db, openStandalone } from '@/db'
 import { goHome, readLocal, toast, useRoute, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
+import { afterLoad } from '@/lib/idle'
 import { Sidebar } from '@/components/Sidebar'
 import { Home } from '@/components/Home'
 import { Trash } from '@/components/Trash'
@@ -47,16 +48,6 @@ const CommandPalette = lazy(() => loadPalette().then((m) => ({ default: m.Comman
 const SettingsDialog = lazy(() => loadSettings().then((m) => ({ default: m.SettingsDialog })))
 const LookupLayer = lazy(() => import('@/lookup/LookupLayer').then((m) => ({ default: m.LookupLayer })))
 const Reminders = lazy(() => import('@/planner/Reminders').then((m) => ({ default: m.Reminders })))
-
-/** Chạy khi trình duyệt rảnh (Safari chưa có requestIdleCallback → hẹn giờ) */
-function whenIdle(fn: () => void, timeout = 2000): () => void {
-  if (typeof window.requestIdleCallback === 'function') {
-    const id = window.requestIdleCallback(fn, { timeout })
-    return () => window.cancelIdleCallback(id)
-  }
-  const id = setTimeout(fn, 600)
-  return () => clearTimeout(id)
-}
 
 /** true từ lần đầu `on` bật trở đi — để chỉ gắn hộp thoại sau lần mở đầu tiên rồi giữ luôn */
 function useLatch(on: boolean) {
@@ -123,10 +114,13 @@ function Workspace() {
   // Sau lần vẽ đầu: gắn lớp tra cứu + nhắc hẹn, nạp sẵn gói bảng lệnh và Cài đặt để mở lần đầu vẫn tức thì
   useEffect(
     () =>
-      whenIdle(() => {
+      afterLoad(() => {
         setIdle(true)
-        void loadPalette()
-        void loadSettings()
+        // nạp sẵn muộn hơn: không chen vào lúc trang đang mở tải gói lười của nó
+        setTimeout(() => {
+          void loadPalette()
+          void loadSettings()
+        }, 3000)
       }),
     [],
   )

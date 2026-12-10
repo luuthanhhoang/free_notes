@@ -15,8 +15,6 @@
     "test:integration": "vitest run -c vitest.integration.config.ts"
   },
   "dependencies": {
-    "@fontsource/be-vietnam-pro": "^5.3.1",
-    "@fontsource/lora": "^5.3.1",
     "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tiptap/extension-code-block-lowlight": "^3.35.2",
