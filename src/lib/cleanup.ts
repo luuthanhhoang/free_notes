@@ -21,6 +21,8 @@ async function referenced() {
   await db.pages.each((p) => p.fileIds?.forEach((f) => ids.add(f)))
   // Bản ghi âm (kể cả đang ở "Đã xoá gần đây")
   await db.items.where('kind').equals('memo').each((it) => !it.deleted && typeof it.data.fileId === 'string' && ids.add(it.data.fileId))
+  // Ảnh ghi nhanh còn trong Hộp thư
+  await db.items.where('kind').equals('capture').each((it) => !it.deleted && typeof it.data.fileId === 'string' && ids.add(it.data.fileId))
   return ids
 }
 

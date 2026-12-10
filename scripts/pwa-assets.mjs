@@ -102,7 +102,7 @@ async function main() {
   await png(logo({ glyph: 0.86 }), 180).toFile(path.join(pub, 'apple-touch-icon.png'))
 
   // Icon lối tắt (Android nhấn giữ icon app)
-  const shortcuts = { 'shortcut-page': 'file-plus-corner', 'shortcut-notebook': 'notebook-pen', 'shortcut-focus': 'sprout', 'shortcut-review': 'layers' }
+  const shortcuts = { 'shortcut-page': 'file-plus-corner', 'shortcut-notebook': 'notebook-pen', 'shortcut-focus': 'sprout', 'shortcut-review': 'layers', 'shortcut-capture': 'zap' }
   for (const [file, name] of Object.entries(shortcuts)) {
     await sharp(Buffer.from(shortcutIcon(await lucide(name))), { density: 144 }).resize(96, 96).png({ compressionLevel: 9 }).toFile(path.join(icons, `${file}.png`))
   }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Download, Share, SquarePlus, X } from 'lucide-react'
 import { newPage } from '@/components/Sidebar'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,9 @@ import { consumeLaunch } from './launch'
 
 /* Lớp PWA trong không gian làm việc: chạy lối tắt trên icon app + gợi ý cài lên màn hình chính.
  * Gợi ý chỉ hiện trên máy cảm ứng, không hiện khi đã chạy như app, đóng một lần là thôi. */
+
+// Ghi nhanh: gói riêng, nạp ngay sau khi app hiện (không chặn lần vẽ đầu) → mở thanh ghi nhanh tức thì
+const CaptureLayer = lazy(() => import('@/capture/CaptureLayer'))
 
 type BIPEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
 
@@ -37,7 +40,14 @@ export function PwaLayer() {
     if (consumeLaunch('new-doc')) void newPage('doc')
     else if (consumeLaunch('new-notebook')) void newPage('notebook')
   }, [])
-  return <InstallHint />
+  return (
+    <>
+      <InstallHint />
+      <Suspense fallback={null}>
+        <CaptureLayer />
+      </Suspense>
+    </>
+  )
 }
 
 function InstallHint() {

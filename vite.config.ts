@@ -20,6 +20,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,mjs,css,html,svg,woff2,webmanifest}', 'icons/*.png', 'apple-touch-icon.png', 'favicon-32.png'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: '/index.html',
+        // Nhận chia sẻ từ app khác (POST /share-target) — chạy trước bộ định tuyến của Workbox
+        importScripts: ['/share-target.js'],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {

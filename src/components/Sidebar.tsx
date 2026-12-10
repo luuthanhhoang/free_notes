@@ -30,10 +30,11 @@ import {
   Trash2,
   GraduationCap,
   ChartNoAxesColumn,
+  Zap,
 } from 'lucide-react'
 import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageKind, type PageMeta } from '@/db'
 import { importPdf } from '@/ink/pdf'
-import { goCalendar, goFocus, goRecap, goReview, goRecordings, goHome, goTasks, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
+import { goCalendar, goFocus, goRecap, goReview, goRecordings, goHome, goTasks, goTrash, isMac, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
 import { cloudEnabled } from '@/lib/supabase'
 import { useDueCount } from '@/review/store'
 import { elapsed, remaining, useFocus, useNow } from '@/focus/store'
@@ -48,6 +49,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Kbd } from '@/components/ui/kbd'
@@ -354,6 +356,9 @@ function CreateMenu({ children, align = 'start' }: { children: React.ReactNode; 
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => import('@/audio/store').then((m) => m.startMemo())}>
           <Mic /> Ghi âm
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => window.dispatchEvent(new Event('muc:capture'))}>
+          <Zap /> Ghi nhanh <DropdownMenuShortcut>{isMac ? '⌥N' : 'Alt N'}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => openTemplates()}>
