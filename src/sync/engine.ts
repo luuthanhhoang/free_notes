@@ -270,6 +270,16 @@ async function push(uid: string, store: MucDB) {
     const rows = chunk.map((it) => ({ id: it.id, user_id: uid, kind: it.kind, data: it.data, deleted: !!it.deleted, rev: Math.round(it.rev ?? Date.now()) }))
     const { error } = await sb.from('items').upsert(rows, { onConflict: 'id' })
     if (error && missingTable(error)) return warnMissingItems()
+    // Máy chủ chưa nới ràng buộc kind (bản ghi âm, đề luyện nói) → đẩy phần còn lại, giữ mấy loại mới trên máy
+    if (error?.code === '23514' && chunk.some((it) => NEW_KINDS.has(it.kind))) {
+      warnMissingKinds()
+      const old = chunk.filter((it) => !NEW_KINDS.has(it.kind))
+      if (!old.length) continue
+      const { error: e2 } = await sb.from('items').upsert(rows.filter((r) => !NEW_KINDS.has(r.kind)), { onConflict: 'id' })
+      if (e2) throw e2
+      await ack(store, 'items', old)
+      continue
+    }
     if (error) throw error
     await ack(store, 'items', chunk)
   }
@@ -333,6 +343,14 @@ const missingTable = (e: { code?: string; message?: string }) =>
 function warnMissingItems() {
   if (!itemsMissing) console.warn('Bảng items chưa có trên Supabase — hãy chạy supabase/migrations/20261210000000_items.sql để đồng bộ việc, lịch và phiên tập trung.')
   itemsMissing = true
+}
+
+/* Loại dữ liệu thêm sau bảng items: cần migration 20261212000000_recordings.sql trên máy chủ */
+const NEW_KINDS = new Set<ItemKind>(['memo', 'prompt'])
+let kindsWarned = false
+function warnMissingKinds() {
+  if (!kindsWarned) console.warn('Supabase chưa nhận bản ghi âm — hãy chạy supabase/migrations/20261212000000_recordings.sql. Bản ghi vẫn lưu trên máy này.')
+  kindsWarned = true
 }
 
 /** Có nên ghi đè bản trên máy bằng bản từ máy chủ? */

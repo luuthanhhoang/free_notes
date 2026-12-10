@@ -45,6 +45,7 @@ import { openPage, pageTitle } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { PageIcon } from '@/components/shell'
 import { Callout, InkBlock, PageLink } from './nodes'
+import { AudioBlock, AudioBridge, AudioStamp } from '@/audio/nodes'
 
 /* ---------- Tô màu mã: chỉ nạp các ngôn ngữ phổ biến để gói nhẹ ---------- */
 
@@ -358,6 +359,7 @@ export function buildExtensions(editable = true) {
     ...(editable
       ? [
           BlockKeys,
+          AudioBridge,
           Placeholder.configure({
             includeChildren: false,
             placeholder: ({ node, editor: ed, pos }) => {
@@ -376,5 +378,7 @@ export function buildExtensions(editable = true) {
     PageLinkMd,
     CalloutMd,
     PageMention,
+    AudioBlock,
+    AudioStamp,
   ]
 }

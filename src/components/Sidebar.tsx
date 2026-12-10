@@ -18,6 +18,8 @@ import {
   Layers,
   CalendarDays,
   Library,
+  AudioLines,
+  Mic,
   CheckCheck,
   Sprout,
   MoreHorizontal,
@@ -30,7 +32,7 @@ import {
 } from 'lucide-react'
 import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageKind, type PageMeta } from '@/db'
 import { importPdf } from '@/ink/pdf'
-import { goCalendar, goFocus, goLibrary, goReview, goHome, goTasks, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
+import { goCalendar, goFocus, goLibrary, goReview, goRecordings, goHome, goTasks, goTrash, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
 import { cloudEnabled } from '@/lib/supabase'
 import { useDueCount } from '@/review/store'
 import { elapsed, remaining, useFocus, useNow } from '@/focus/store'
@@ -183,6 +185,9 @@ export function Sidebar({ route }: { route: Route }) {
         <ReviewButton active={route.name === 'review'} />
         <SideButton onClick={goLibrary} active={route.name === 'library'} icon={<Library className="size-4" />}>
           Thư viện
+        </SideButton>
+        <SideButton onClick={goRecordings} active={route.name === 'recordings'} icon={<AudioLines className="size-4" />}>
+          Ghi âm
         </SideButton>
         <StudyNav route={route} />
       </div>
@@ -342,6 +347,9 @@ function CreateMenu({ children, align = 'start' }: { children: React.ReactNode; 
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => newPage('folder')}>
           <FolderPlus /> Thư mục
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => import('@/audio/store').then((m) => m.startMemo())}>
+          <Mic /> Ghi âm
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => openTemplates()}>

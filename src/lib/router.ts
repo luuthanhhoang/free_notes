@@ -16,6 +16,7 @@ export type Route =
   | { name: 'calendar' }
   | { name: 'library' }
   | { name: 'review'; deck?: string; view?: 'browse' | 'stats' }
+  | { name: 'recordings'; tab: 'memos' | 'practice' }
 
 const safeDecode = (s: string) => {
   try {
@@ -39,6 +40,8 @@ function parse(path: string): Route {
   if (p === '/review') return { name: 'review' }
   if (p === '/review/browse' || p === '/review/stats') return { name: 'review', view: p.slice(8) as 'browse' | 'stats' }
   if ((m = p.match(/^\/review\/([^/]+)$/))) return { name: 'review', deck: safeDecode(m[1]) }
+  if (p === '/recordings') return { name: 'recordings', tab: 'memos' }
+  if (p === '/recordings/practice') return { name: 'recordings', tab: 'practice' }
   if (p === '/login') return { name: 'login' }
   if (p === '/signup') return { name: 'signup' }
   if (p === '/forgot') return { name: 'forgot' }
@@ -98,4 +101,5 @@ export const goCalendar = () => navigate('/calendar')
 export const goLibrary = () => navigate('/library')
 /** Ôn tập: tổng quan, một bộ thẻ (vào thẳng phiên ôn), duyệt thẻ, thống kê */
 export const goReview = (deck?: string, query = '') => navigate(deck ? `/review/${encodeURIComponent(deck)}${query}` : '/review')
+export const goRecordings = () => navigate('/recordings')
 export const shareUrl = (id: string) => `${location.origin}/s/${id}`

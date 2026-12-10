@@ -39,6 +39,8 @@ const TasksPage = lazy(() => import('@/planner/TasksPage'))
 const CalendarPage = lazy(() => import('@/planner/CalendarPage'))
 const LibraryPage = lazy(() => import('@/library/LibraryPage'))
 const ReviewPage = lazy(() => import('@/review/ReviewPage'))
+const RecordingsPage = lazy(() => import('@/audio/RecordingsPage'))
+const AudioLayer = lazy(() => import('@/audio/AudioLayer'))
 
 function useIsMobile() {
   const q = '(max-width: 767px)'
@@ -156,6 +158,7 @@ function Workspace() {
   else if (route.name === 'calendar') view = <CalendarPage />
   else if (route.name === 'library') view = <LibraryPage />
   else if (route.name === 'review') view = <ReviewPage route={route} />
+  else if (route.name === 'recordings') view = <RecordingsPage tab={route.tab} />
   else if (route.name === 'page') {
     if (meta === undefined) view = null
     else if (!meta || meta.trashed || meta.deleted) view = <Missing />
@@ -228,6 +231,9 @@ function Workspace() {
       <LookupLayer />
       <Reminders />
       <PwaLayer />
+      <Suspense fallback={null}>
+        <AudioLayer onRecordingsPage={route.name === 'recordings' && route.tab === 'memos'} />
+      </Suspense>
       {templates.loaded && (
         <Suspense fallback={null}>
           <TemplateGallery
