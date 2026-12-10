@@ -48,6 +48,7 @@ import { deleteTask, focusOnTask, TaskDialog, TaskRow, toggleTask } from './shar
 import { useSortable, type DropAt } from './dnd'
 import { QuickAdd } from './QuickAdd'
 import { NotifyInvite } from './NotifyInvite'
+import InboxCaptures, { useCaptureCount } from '@/capture/InboxCaptures'
 
 export { QuickAdd }
 
@@ -69,6 +70,7 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
   const lists = useItems('tasklist')
   const sessions = useItems('focus')
   const pages = usePages()
+  const captureCount = useCaptureCount()
   const [layout, setLayout] = useState<'list' | 'board'>(() => (localStorage.getItem('fn:tasks-layout') === 'board' ? 'board' : 'list'))
   const [openId, setOpenId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -174,12 +176,13 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
       today: open.filter((t) => t.due && t.due <= today).length,
       upcoming: open.filter((t) => t.due && t.due > today && t.due <= in7).length,
       important: open.filter((t) => (t.priority ?? 0) > 0).length,
-      inbox: open.filter(isInbox).length,
+      // Hộp thư chung: việc chưa xếp + mục ghi nhanh chờ xử lý
+      inbox: open.filter(isInbox).length + captureCount,
       all: open.length,
       done: 0,
       list: (id: string) => open.filter((t) => t.listId === id).length,
     }
-  }, [tasks, today, in7])
+  }, [tasks, today, in7, captureCount])
 
   /* ---------- Kéo thả ---------- */
   const onDrop = useCallback(
@@ -453,6 +456,8 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
             {summary && (summary.open > 0 || summary.done > 0) && <TodaySummary s={summary} onReschedule={rescheduleOverdue} />}
             {(view === 'today' || view === 'upcoming') && !query && <NotifyInvite tasks={tasks ?? []} />}
 
+            {view === 'inbox' && !query && !tag && <InboxCaptures hasTasks={total > 0} />}
+
             {tasks === undefined ? null : layout === 'board' && !query ? (
               <Board groups={groups} render={row} over={over} draggable={draggable} />
             ) : total || doneToday.length ? (
@@ -513,7 +518,7 @@ export default function TasksPage({ list: routeList }: { list?: string }) {
                   </section>
                 )}
               </div>
-            ) : (
+            ) : view === 'inbox' && captureCount && !query && !tag ? null : (
               <EmptyState view={query ? 'search' : tag ? 'tag' : view} />
             )}
           </div>
@@ -813,7 +818,9 @@ function EmptyState({ view }: { view: View | 'search' | 'tag' | null }) {
         ? ['Chưa có gì sắp tới', 'Việc có hạn trong tuần tới sẽ hiện ở đây, chia theo từng ngày.']
         : view === 'done'
           ? ['Chưa xong việc nào', 'Tích vào vòng tròn bên trái mỗi việc khi làm xong.']
-          : view === 'search'
+          : view === 'inbox'
+            ? ['Hộp thư trống', 'Mọi thứ bạn ghi nhanh — một ý, ảnh chụp bảng, ghi âm, liên kết chia sẻ từ app khác — nằm ở đây chờ xử lý.']
+            : view === 'search'
             ? ['Không tìm thấy việc nào', 'Thử từ khoá khác — tìm cả trong ghi chú, nhãn và việc con.']
             : ['Không có việc nào ở đây', 'Thêm việc mới ở ô phía trên.']
   const Icon = view === 'search' ? Search : view === 'upcoming' ? CalendarRange : CheckCheck

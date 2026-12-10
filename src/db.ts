@@ -193,7 +193,7 @@ export interface PageVersion {
 }
 
 /** Dữ liệu học tập (việc, danh sách việc, lịch, phiên tập trung, bản ghi âm, đề luyện nói, môn học) — đồng bộ qua bảng `items` */
-export type ItemKind = 'task' | 'tasklist' | 'event' | 'focus' | 'memo' | 'prompt' | 'subject'
+export type ItemKind = 'task' | 'tasklist' | 'event' | 'focus' | 'memo' | 'prompt' | 'subject' | 'capture'
 export interface ItemRec extends SyncFields {
   id: string
   kind: ItemKind
