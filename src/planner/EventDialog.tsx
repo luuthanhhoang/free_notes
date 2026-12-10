@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Bell, BookOpen, CalendarPlus, FileText, GraduationCap, MapPin, NotebookPen, Play, Repeat as RepeatIcon, Trash2 } from 'lucide-react'
+import { Bell, BookOpen, CalendarPlus, Clock, FileText, GraduationCap, MapPin, NotebookPen, Play, Repeat as RepeatIcon, Trash2 } from 'lucide-react'
 import { toast, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { startFocus } from '@/focus/store'
 import { notificationsAllowed } from '@/focus/alerts'
@@ -11,6 +12,7 @@ import { ensureNotifications } from '@/pwa/notify'
 import { addDays, dayKey, LIST_COLORS, pad, patchItem, putItem, removeItem, restoreItem, WEEKDAYS, type EventType, type Repeat, type StudyEvent } from '@/lib/planner'
 import { calendarIcs } from '@/lib/schedule'
 import { Chip, PageChip, PagePicker } from './shared'
+import { SHEET, WhenPanel } from './WhenPicker'
 
 export type EventDraft = Partial<StudyEvent> & { start: number; minutes: number; occurrence?: number }
 
@@ -29,10 +31,10 @@ const REMINDS: { v: number | null; label: string }[] = [
   { v: 60, label: '1 giờ' },
 ]
 const DURATIONS = [30, 45, 60, 90, 120, 180]
-const TYPES: { id: EventType; label: string; Icon: typeof BookOpen }[] = [
-  { id: 'class', label: 'Buổi học', Icon: BookOpen },
-  { id: 'exam', label: 'Thi / kiểm tra', Icon: GraduationCap },
-  { id: 'study', label: 'Tự học', Icon: NotebookPen },
+const TYPES: { id: EventType; label: string; short: string; Icon: typeof BookOpen }[] = [
+  { id: 'class', label: 'Buổi học', short: 'Buổi học', Icon: BookOpen },
+  { id: 'exam', label: 'Thi / kiểm tra', short: 'Thi', Icon: GraduationCap },
+  { id: 'study', label: 'Tự học', short: 'Tự học', Icon: NotebookPen },
 ]
 /** Kết thúc chuỗi lặp nhanh: n tuần kể từ ngày bắt đầu */
 const UNTILS = [
@@ -107,28 +109,26 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
     onClose()
   }
 
+  const endAt = (() => {
+    const [hh, mm] = time.split(':').map(Number)
+    const e = hh * 60 + mm + minutes
+    return `${pad(Math.floor(e / 60) % 24)}:${pad(e % 60)}`
+  })()
+  const [y0, m0, d0] = date.split('-').map(Number)
+
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-md">
+      <DialogContent className={cn('max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-2xl', SHEET)}>
         <DialogTitle className="sr-only">{isNew ? 'Thêm lịch học' : 'Sửa lịch học'}</DialogTitle>
         <DialogDescription className="sr-only">Đặt thời gian, lặp lại và nhắc hẹn cho buổi học</DialogDescription>
-        <div className="flex items-center gap-3 px-5 pt-5">
-          <span className="size-3.5 shrink-0 rounded-full" style={{ background: color }} />
-          <input
-            autoFocus={isNew}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && save()}
-            placeholder={type === 'exam' ? 'Thi môn gì? vd: Cuối kỳ Vật lý' : 'Học gì? vd: Giải tích 2'}
-            className="min-w-0 flex-1 bg-transparent font-heading text-xl font-semibold outline-none placeholder:text-muted-foreground/60"
-          />
-        </div>
-        <div className="space-y-3.5 px-5 pt-4 pb-4">
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Loại">
-            {TYPES.map(({ id, label, Icon }) => (
-              <Chip
+
+        <div className="space-y-4 px-5 pt-5 pr-12 sm:px-7 sm:pt-7">
+          <div className="flex rounded-xl bg-muted p-1 sm:inline-flex" role="radiogroup" aria-label="Loại">
+            {TYPES.map(({ id, label, short, Icon }) => (
+              <button
                 key={id}
-                active={type === id}
+                role="radio"
+                aria-checked={type === id}
                 onClick={() => {
                   setType(id)
                   if (id === 'exam' && isNew) {
@@ -137,26 +137,67 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
                     if (minutes < 90) setMinutes(120)
                   }
                 }}
+                className={cn(
+                  'inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground sm:flex-none',
+                  type === id && 'bg-background font-medium text-foreground shadow-card',
+                )}
               >
-                <Icon className="size-3.5" /> {label}
-              </Chip>
+                <Icon className="size-3.5" />
+                <span className="sm:hidden">{short}</span>
+                <span className="max-sm:hidden">{label}</span>
+              </button>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-8 rounded-md border bg-background px-2 text-sm" />
-            <input type="time" value={time} step={300} onChange={(e) => setTime(e.target.value)} className="h-8 rounded-md border bg-background px-2 text-sm" />
-            <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className="h-8 rounded-md border bg-background px-2 text-sm">
-              {[...new Set([...DURATIONS, minutes])]
-                .sort((a, b) => a - b)
-                .map((m) => (
-                <option key={m} value={m}>
-                  {m >= 60 ? `${Math.floor(m / 60)} giờ${m % 60 ? ` ${m % 60} phút` : ''}` : `${m} phút`}
-                </option>
-              ))}
-            </select>
+          <div className="flex items-center gap-3">
+            <Popover>
+              <PopoverTrigger asChild>
+                <button className="grid size-7 shrink-0 place-items-center rounded-full hover:bg-accent" aria-label="Đổi màu" title="Đổi màu">
+                  <span className="size-4 rounded-full" style={{ background: color }} />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-auto p-2">
+                <div className="grid grid-cols-4 gap-1.5">
+                  {LIST_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      onClick={() => setColor(c)}
+                      className={cn('size-7 rounded-full ring-offset-2 ring-offset-popover transition-transform hover:scale-110', color === c && 'ring-2 ring-ring')}
+                      style={{ background: c }}
+                      aria-label={`Màu ${c}`}
+                    />
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+            <input
+              autoFocus={isNew}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && save()}
+              placeholder={type === 'exam' ? 'Thi môn gì? vd: Cuối kỳ Vật lý' : type === 'study' ? 'Tự học gì? vd: Ôn chương 3' : 'Học gì? vd: Giải tích 2'}
+              className="min-w-0 flex-1 bg-transparent font-heading text-2xl font-semibold outline-none placeholder:text-muted-foreground/50"
+            />
           </div>
+        </div>
 
-          <Row icon={<RepeatIcon />}>
+        <div className="space-y-6 px-5 pt-6 pb-6 sm:px-7">
+          <Section label="Thời gian" icon={<Clock />} aside={<span className="tabular-nums">{time} – {endAt}</span>}>
+            <WhenPanel wide due={date} time={time} allowClear={false} allowNoTime={false} onChange={(x) => (x.due && setDate(x.due), x.time && setTime(x.time))} />
+            <div className="mt-4">
+              <div className="mb-1.5 text-[11px] font-medium text-muted-foreground">Thời lượng</div>
+              <div className="flex flex-wrap gap-1.5">
+                {[...new Set([...DURATIONS, minutes])]
+                  .sort((a, b) => a - b)
+                  .map((m) => (
+                    <Chip key={m} active={minutes === m} onClick={() => setMinutes(m)}>
+                      {m >= 60 ? `${Math.floor(m / 60)} giờ${m % 60 ? ` ${m % 60}′` : ''}` : `${m} phút`}
+                    </Chip>
+                  ))}
+              </div>
+            </div>
+          </Section>
+
+          <Section label="Lặp lại" icon={<RepeatIcon />}>
             <div className="flex flex-wrap gap-1.5">
               {REPEATS.map((r) => (
                 <Chip key={r.id} active={repeat === r.id} onClick={() => setRepeat(r.id)}>
@@ -164,99 +205,99 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
                 </Chip>
               ))}
             </div>
-            {repeat === 'weekly' && (
-              <div className="mt-2 flex gap-1">
-                {[1, 2, 3, 4, 5, 6, 0].map((d) => (
-                  <button
-                    key={d}
-                    onClick={() => setDays((s) => (s.includes(d) ? s.filter((x) => x !== d) : [...s, d]))}
-                    className={cn('grid size-8 place-items-center rounded-full border text-xs', days.includes(d) ? 'border-ink bg-ink text-ink-foreground' : 'hover:bg-accent')}
-                  >
-                    {WEEKDAYS[d]}
-                  </button>
-                ))}
-              </div>
-            )}
             {repeat !== 'none' && (
-              <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                Đến ngày
-                <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} className="h-7 rounded-md border bg-background px-2 text-xs text-foreground" />
-                {!until && <span>(không giới hạn)</span>}
-              </label>
-            )}
-            {repeat !== 'none' && (
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {UNTILS.map((u) => {
-                  const [y, m, d] = date.split('-').map(Number)
-                  const k = dayKey(addDays(new Date(y, m - 1, d), u.w * 7 - 1))
-                  return (
-                    <Chip key={u.w} active={until === k} onClick={() => setUntil(until === k ? '' : k)}>
-                      {u.label}
+              <div className="planner-in mt-3 space-y-3 rounded-xl bg-muted/50 p-3">
+                {repeat === 'weekly' && (
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-medium text-muted-foreground">Vào các thứ</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+                        <button
+                          key={d}
+                          onClick={() => setDays((s) => (s.includes(d) ? s.filter((x) => x !== d) : [...s, d]))}
+                          className={cn('grid size-9 place-items-center rounded-full border bg-background text-xs', days.includes(d) ? 'border-ink bg-ink text-ink-foreground' : 'hover:bg-accent')}
+                        >
+                          {WEEKDAYS[d]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <div className="mb-1.5 text-[11px] font-medium text-muted-foreground">Kết thúc</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Chip active={!until} onClick={() => setUntil('')}>
+                      Không giới hạn
                     </Chip>
-                  )
-                })}
+                    {UNTILS.map((u) => {
+                      const k = dayKey(addDays(new Date(y0, m0 - 1, d0), u.w * 7 - 1))
+                      return (
+                        <Chip key={u.w} active={until === k} onClick={() => setUntil(until === k ? '' : k)}>
+                          {u.label}
+                        </Chip>
+                      )
+                    })}
+                    <input
+                      type="date"
+                      value={until}
+                      onChange={(e) => setUntil(e.target.value)}
+                      className="h-7 rounded-full border bg-background px-2.5 text-xs"
+                      aria-label="Đến ngày"
+                    />
+                  </div>
+                </div>
               </div>
             )}
-          </Row>
+          </Section>
 
-          <Row icon={<Bell />}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">Nhắc trước</span>
-              {REMINDS.map((r) => (
+          <Section label="Nhắc trước" icon={<Bell />}>
+            <div className="flex flex-wrap gap-1.5">
+              {[...REMINDS, ...(type === 'exam' || remind === 1440 ? [{ v: 1440, label: '1 ngày' }] : [])].map((r) => (
                 <Chip key={String(r.v)} active={remind === r.v} onClick={() => setRemind(r.v)}>
                   {r.label}
                 </Chip>
               ))}
             </div>
-          </Row>
+          </Section>
 
-          <Row icon={<MapPin />}>
-            <input
-              value={place}
-              onChange={(e) => setPlace(e.target.value)}
-              placeholder={type === 'exam' ? 'Phòng thi, số báo danh…' : 'Phòng học, toà nhà, link học online…'}
-              className="h-8 w-full rounded-md border bg-background px-2 text-sm"
-            />
-          </Row>
-
-          <Row icon={<FileText />}>
-            <div className="flex items-center gap-1.5">
-              {page && <PageChip page={page} className="text-xs" />}
-              <PagePicker value={pageId} onChange={setPageId}>
-                <Button variant="ghost" size="xs">
-                  {page ? 'Đổi trang' : 'Gắn trang ghi chú của môn'}
-                </Button>
-              </PagePicker>
-            </div>
-          </Row>
-
-          <div className="flex gap-1.5 pl-7">
-            {LIST_COLORS.map((c) => (
-              <button
-                key={c}
-                onClick={() => setColor(c)}
-                className={cn('size-5 rounded-full ring-offset-2 ring-offset-background transition-transform hover:scale-110', color === c && 'ring-2 ring-ring')}
-                style={{ background: c }}
-                aria-label={`Màu ${c}`}
+          <div className="grid gap-6 sm:grid-cols-2">
+            <Section label={type === 'exam' ? 'Phòng thi' : 'Địa điểm'} icon={<MapPin />}>
+              <input
+                value={place}
+                onChange={(e) => setPlace(e.target.value)}
+                placeholder={type === 'exam' ? 'Phòng, số báo danh…' : 'Phòng học, toà nhà, link…'}
+                className="h-9 w-full rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
               />
-            ))}
+            </Section>
+            <Section label="Trang ghi chú" icon={<FileText />}>
+              <div className="flex h-9 items-center gap-1.5">
+                {page && <PageChip page={page} className="min-w-0 text-xs" />}
+                <PagePicker value={pageId} onChange={setPageId}>
+                  <Button variant="outline" size="sm" className={cn(!page && 'w-full justify-start text-muted-foreground')}>
+                    {page ? 'Đổi' : 'Gắn trang của môn…'}
+                  </Button>
+                </PagePicker>
+              </div>
+            </Section>
           </div>
 
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder={type === 'exam' ? 'Phạm vi thi, cần mang gì…' : 'Cần chuẩn bị gì, ghi chú thêm…'}
-            className="field-sizing-content min-h-10 w-full resize-none rounded-lg bg-muted/50 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
+          <Section label="Ghi chú" icon={<NotebookPen />}>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={type === 'exam' ? 'Phạm vi thi, cần mang gì…' : 'Cần chuẩn bị gì, ghi chú thêm…'}
+              className="field-sizing-content min-h-16 w-full resize-none rounded-lg bg-muted/50 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </Section>
         </div>
 
-        <div className="flex items-center gap-1.5 border-t px-5 py-3">
+        <div className="sticky bottom-0 flex items-center gap-1.5 border-t bg-popover px-5 py-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-7">
           {!isNew &&
             (draft.repeat && draft.repeat !== 'none' && draft.occurrence ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive">
-                    <Trash2 /> Xoá
+                    <Trash2 /> <span className="max-sm:sr-only">Xoá</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
@@ -268,7 +309,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
               </DropdownMenu>
             ) : (
               <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={removeAll}>
-                <Trash2 /> Xoá
+                <Trash2 /> <span className="max-sm:sr-only">Xoá</span>
               </Button>
             ))}
           <Button variant="ghost" size="sm" onClick={() => downloadIcs({ id: draft.id ?? 'new', ...build() })} title="Tải tệp .ics để thêm vào lịch điện thoại — nhắc cả khi không mở Mực">
@@ -280,8 +321,8 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
                 <Play className="fill-current" /> Học ngay
               </Button>
             )}
-            <Button size="sm" onClick={save}>
-              {isNew ? 'Thêm' : 'Lưu'}
+            <Button size="sm" onClick={save} className="min-w-20">
+              {isNew ? (type === 'exam' ? 'Thêm lịch thi' : 'Thêm') : 'Lưu'}
             </Button>
           </div>
         </div>
@@ -290,12 +331,16 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
   )
 }
 
-function Row({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+function Section({ label, icon, aside, children }: { label: string; icon: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-3">
-      <span className="pt-1.5 text-muted-foreground [&_svg]:size-4">{icon}</span>
-      <div className="min-w-0 flex-1">{children}</div>
-    </div>
+    <section>
+      <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium [&_svg]:size-4 [&_svg]:text-muted-foreground">
+        {icon}
+        {label}
+        {aside && <span className="ml-auto text-xs font-normal text-muted-foreground">{aside}</span>}
+      </div>
+      {children}
+    </section>
   )
 }
 

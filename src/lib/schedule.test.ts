@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { dayKey, occurrences, type StudyEvent } from './planner'
-import { calendarIcs, daysUntil, detachOccurrence, findFreeSlot, idFromUid, layoutColumns, monthGrid, parseIcs, parseIcsDate, shiftSeries, taskStart } from './schedule'
+import { calendarIcs, daysUntil, detachOccurrence, findFreeSlot, idFromUid, layoutColumns, monthGrid, parseIcs, parseIcsDate, shiftSeries, taskMinutes, taskStart } from './schedule'
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime()
 const H = 3_600_000
@@ -134,5 +134,13 @@ describe('.ics', () => {
     expect(idFromUid('abc@school')).toBe(idFromUid('abc@school'))
     expect(idFromUid('abc@school')).not.toBe(idFromUid('abd@school'))
     expect(idFromUid('x')).toMatch(/^ics-[\w]+$/)
+  })
+})
+
+describe('taskMinutes', () => {
+  it('ưu tiên phút đã đặt, rồi số phiên × 25, mặc định 30', () => {
+    expect(taskMinutes({ minutes: 45, estimate: 4 })).toBe(45)
+    expect(taskMinutes({ estimate: 2 })).toBe(50)
+    expect(taskMinutes({})).toBe(30)
   })
 })

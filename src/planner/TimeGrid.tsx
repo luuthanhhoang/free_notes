@@ -3,7 +3,7 @@ import { GraduationCap, MapPin } from 'lucide-react'
 import type { PageMeta } from '@/db'
 import { cn } from '@/lib/utils'
 import { addDays, dayKey, hhmm, todayKey, WEEKDAYS, type FocusSession, type StudyEvent, type Task } from '@/lib/planner'
-import { layoutColumns, snap, taskStart } from '@/lib/schedule'
+import { layoutColumns, snap, taskMinutes, taskStart } from '@/lib/schedule'
 import { CheckCircle, toggleTask } from './shared'
 
 /* Lưới giờ (khung Ngày / Tuần): kéo trên ô trống để tạo, kéo khối để đổi giờ/ngày, kéo mép dưới để đổi độ dài.
@@ -47,6 +47,8 @@ interface Props {
   h0: number
   occ: Occ[]
   tasks: Task[]
+  /** id việc cần làm nổi (mở từ trang Việc cần làm) */
+  highlight?: string | null
   studied: FocusSession[]
   pages: Map<string, PageMeta>
   now: number
@@ -59,7 +61,7 @@ interface Props {
   scrollRef: React.RefObject<HTMLDivElement | null>
 }
 
-export function TimeGrid({ days, h0, occ, tasks, studied, pages, now, onCreateClick, onOpenEvent, onOpenTask, onCommit, registerExternal, scrollRef }: Props) {
+export function TimeGrid({ days, h0, occ, tasks, highlight, studied, pages, now, onCreateClick, onOpenEvent, onOpenTask, onCommit, registerExternal, scrollRef }: Props) {
   const gridRef = useRef<HTMLDivElement>(null)
   const [preview, setPreview] = useState<DragPreview | null>(null)
   const commitRef = useRef(onCommit)
@@ -213,7 +215,7 @@ export function TimeGrid({ days, h0, occ, tasks, studied, pages, now, onCreateCl
               .filter((t) => t.due === k && t.dueTime)
               .map((t) => {
                 const s = taskStart(t)!
-                return { start: s, end: s + (t.minutes || 30) * 60_000, o: null as Occ | null, t }
+                return { start: s, end: s + taskMinutes(t) * 60_000, o: null as Occ | null, t }
               }),
           ])
           const yOf = (t: number) => ((t - dayStart) / 3_600_000 - h0) * HOUR
@@ -301,10 +303,11 @@ export function TimeGrid({ days, h0, occ, tasks, studied, pages, now, onCreateCl
                     tabIndex={0}
                     onClick={() => onOpenTask(t)}
                     onKeyDown={(e) => e.key === 'Enter' && onOpenTask(t)}
-                    onPointerDown={(e) => begin(e, { kind: 'move', task: t, minutes: t.minutes || 30, label: t.title })}
+                    onPointerDown={(e) => begin(e, { kind: 'move', task: t, minutes: taskMinutes(t), label: t.title })}
                     className={cn(
-                      'group/block absolute flex cursor-pointer touch-manipulation gap-1.5 overflow-hidden rounded-lg border border-dashed border-ink/40 bg-card px-1.5 py-1 text-[11.5px] leading-tight shadow-card transition-[box-shadow,opacity] hover:z-10 hover:shadow-pop',
+                      'group/block absolute flex cursor-pointer touch-manipulation gap-1.5 overflow-hidden rounded-lg border border-dashed border-ink/45 bg-ink-soft/60 px-1.5 py-1 text-[11.5px] leading-tight shadow-card transition-[box-shadow,opacity] hover:z-10 hover:shadow-pop',
                       done && 'opacity-55',
+                      highlight === t.id && 'planner-flash z-10 ring-2 ring-ink',
                       dragging && 'opacity-30',
                     )}
                     style={style}
@@ -314,9 +317,13 @@ export function TimeGrid({ days, h0, occ, tasks, studied, pages, now, onCreateCl
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className={cn('truncate font-medium', done && 'line-through')}>{t.title}</div>
-                      {h > 32 && <div className="truncate text-muted-foreground tabular-nums">{t.dueTime} · việc</div>}
+                      {h > 32 && (
+                        <div className="truncate text-muted-foreground tabular-nums">
+                          {t.dueTime} – {hhmm(item.end)} · Việc
+                        </div>
+                      )}
                     </div>
-                    <ResizeHandle onPointerDown={(e) => (e.stopPropagation(), begin(e, { kind: 'resize', task: t, minutes: t.minutes || 30, label: t.title }))} />
+                    <ResizeHandle onPointerDown={(e) => (e.stopPropagation(), begin(e, { kind: 'resize', task: t, minutes: taskMinutes(t), label: t.title }))} />
                   </div>
                 )
               })}

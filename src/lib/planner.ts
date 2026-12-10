@@ -247,6 +247,29 @@ export interface QuickParse {
   minutes?: number
 }
 
+/** Đổi giờ + buổi sang 0–23. Giờ trần 1–6 coi là chiều (sinh viên hiếm hẹn 1–6h sáng). */
+export function to24(h: number, part?: string): number | null {
+  if (h > 23) return null
+  if (!part) return h >= 1 && h <= 6 ? h + 12 : h
+  if (h > 12) return part === 'chiều' || part === 'tối' || part === 'pm' || part === 'trưa' ? h : null
+  switch (part) {
+    case 'am':
+      return h === 12 ? 0 : h
+    case 'sáng':
+      return h === 12 ? 12 : h
+    case 'trưa':
+      return h >= 10 ? h : h + 12
+    case 'chiều':
+    case 'pm':
+      return h === 12 ? 12 : h + 12
+    case 'tối':
+      return h === 12 ? 0 : h < 4 ? h : h + 12
+    case 'đêm':
+      return h === 12 ? 0 : h >= 8 ? h + 12 : h
+  }
+  return h
+}
+
 const WD_RE = '(chủ nhật|thứ (?:2|3|4|5|6|7|hai|ba|tư|năm|sáu|bảy)|cn|t[2-7])'
 
 export function parseQuick(input: string): QuickParse {
@@ -302,13 +325,18 @@ export function parseQuick(input: string): QuickParse {
     tags.push(t)
     return ' '
   })
-  // giờ: 9h, 9h30, 21:15
-  s = s.replace(/\s(\d{1,2})(?:h|:)(\d{2})?(?=\s)/i, (_, h, m) => {
-    const hh = Number(h)
-    if (hh > 23) return _
-    dueTime = `${pad(hh)}:${pad(Number(m ?? 0))}`
-    return ' '
-  })
+  // giờ: 9h, 9h30, 21:15, 1h chiều, 3 giờ 30 chiều, 8pm, 8:30 am
+  const tm =
+    s.match(/\s(?:lúc\s+)?(\d{1,2})(?:h|:|g|\s?giờ\s?)(\d{2})?(?:\s*(sáng|trưa|chiều|tối|đêm|am|pm))?(?=\s)/i) ??
+    s.match(/\s(?:lúc\s+)?(\d{1,2})(?::(\d{2}))?\s?(am|pm)(?=\s)/i)
+  if (tm) {
+    const hh = to24(Number(tm[1]), tm[3]?.toLowerCase())
+    const mm = Number(tm[2] ?? 0)
+    if (hh !== null && mm < 60) {
+      dueTime = `${pad(hh)}:${pad(mm)}`
+      s = s.replace(tm[0], ' ')
+    }
+  }
   for (const [re, fn] of DAY_WORDS) {
     if (re.test(s)) {
       due = dayKey(fn())

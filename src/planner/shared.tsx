@@ -23,7 +23,9 @@ import {
 } from 'lucide-react'
 import { nanoid } from 'nanoid'
 import { db, type PageMeta } from '@/db'
-import { normalize, openPage, pageTitle, toast, usePages } from '@/lib/app'
+import { goCalendar, normalize, openPage, pageTitle, toast, usePages } from '@/lib/app'
+import { toast as sonner } from 'sonner'
+import { SHEET, timeWords, WhenPanel, whenLabel } from './WhenPicker'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -65,7 +67,7 @@ import {
   type TaskRepeat,
 } from '@/lib/planner'
 import { completeTask, repeatLabel, subtaskProgress } from '@/lib/tasks'
-import { findFreeSlot, taskStart, type Span } from '@/lib/schedule'
+import { findFreeSlot, taskMinutes, taskStart, type Span } from '@/lib/schedule'
 import { getFocus, startFocus } from '@/focus/store'
 import './planner.css'
 
@@ -219,9 +221,9 @@ export async function autoSchedule(t: Task) {
   for (const x of await getItems('task')) {
     if (x.id === t.id || x.status === 'done') continue
     const s = taskStart(x)
-    if (s !== null && s + (x.minutes ?? 30) * 60_000 > now) busy.push({ start: s, end: s + (x.minutes ?? 30) * 60_000 })
+    if (s !== null && s + taskMinutes(x) * 60_000 > now) busy.push({ start: s, end: s + taskMinutes(x) * 60_000 })
   }
-  const minutes = t.minutes || 30
+  const minutes = taskMinutes(t)
   // ưu tiên trước hạn: bắt đầu tìm từ bây giờ
   const at = findFreeSlot(busy, now + 5 * 60_000, minutes)
   if (at === null) {
@@ -229,10 +231,11 @@ export async function autoSchedule(t: Task) {
     return
   }
   await patchItem('task', t.id, { due: dayKey(at), dueTime: hhmm(at), minutes, remind: t.remind ?? 10 })
-  toast(`Đã xếp “${t.title}” vào ${dayPhrase(dayKey(at))} ${hhmm(at)} (${minutes} phút).`, {
-    label: 'Hoàn tác',
-    run: () => patchItem('task', t.id, { due: t.due ?? null, dueTime: t.dueTime ?? null, minutes: t.minutes ?? null, remind: t.remind ?? null }),
-  })
+  const undo = { label: 'Hoàn tác', onClick: () => patchItem('task', t.id, { due: t.due ?? null, dueTime: t.dueTime ?? null, minutes: t.minutes ?? null, remind: t.remind ?? null }) }
+  const text = `Đã xếp “${t.title}” vào ${dayPhrase(dayKey(at))} ${hhmm(at)} (${fmtMinutes(minutes)}).`
+  // Đang ở Lịch thì khối hiện ngay; ở chỗ khác thì cho mở Lịch đúng ngày
+  if (location.pathname.startsWith('/calendar')) sonner(text, { action: undo })
+  else sonner(text, { action: { label: 'Xem trên lịch', onClick: () => goCalendar(dayKey(at), t.id) }, cancel: undo, duration: 6000 })
 }
 
 /** “Hôm nay 9:00”, quá hạn tô đỏ */
@@ -520,6 +523,11 @@ function TaskMenu({ t, lists }: { t: Task; lists: TaskList[] }) {
         <DropdownMenuItem onSelect={() => autoSchedule(t)}>
           <Hourglass /> Xếp vào giờ trống
         </DropdownMenuItem>
+        {t.due && (
+          <DropdownMenuItem onSelect={() => goCalendar(t.due!, t.id)}>
+            <CalendarDays /> Xem trên lịch
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={() => deleteTask(t)}>
           <Trash2 /> Xoá
@@ -616,7 +624,7 @@ const REMIND_OPTS: { v: number | null; label: string }[] = [
   { v: 60, label: '1 giờ trước' },
   { v: 1440, label: '1 ngày trước' },
 ]
-const REPEAT_OPTS: { id: TaskRepeat['every'] | 'none'; label: string }[] = [
+export const REPEAT_OPTS: { id: TaskRepeat['every'] | 'none'; label: string }[] = [
   { id: 'none', label: 'Không' },
   { id: 'day', label: 'Hằng ngày' },
   { id: 'weekday', label: 'T2–T6' },
@@ -624,7 +632,7 @@ const REPEAT_OPTS: { id: TaskRepeat['every'] | 'none'; label: string }[] = [
   { id: 'month', label: 'Hằng tháng' },
   { id: 'year', label: 'Hằng năm' },
 ]
-const MINUTE_OPTS = [15, 30, 45, 60, 90, 120]
+export const MINUTE_OPTS = [15, 30, 45, 60, 90, 120]
 
 export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null; lists: TaskList[]; onClose: () => void; pomos?: number }) {
   const pages = usePages()
@@ -640,7 +648,7 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
   const r = task.repeat
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-lg">
+      <DialogContent className={cn('max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-xl', SHEET)}>
         <DialogTitle className="sr-only">Chi tiết việc</DialogTitle>
         <DialogDescription className="sr-only">Sửa tên, hạn, việc con, lặp lại, mức ưu tiên và ghi chú của việc</DialogDescription>
         <div className="flex items-start gap-3 px-5 pt-5">
@@ -678,19 +686,46 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
 
           <Field icon={<CalendarDays />} label="Hạn">
             <div className="flex flex-wrap items-center gap-1.5">
-              {quick.map((q) => (
-                <Chip key={q.k} active={task.due === q.k} onClick={() => set({ due: task.due === q.k ? null : q.k })}>
-                  {q.label}
-                </Chip>
-              ))}
-              <input type="date" value={task.due ?? ''} onChange={(e) => set({ due: e.target.value || null })} className="h-7 rounded-md border bg-background px-2 text-xs" />
-              <input
-                type="time"
-                value={task.dueTime ?? ''}
-                onChange={(e) => set({ dueTime: e.target.value || null, due: task.due ?? todayKey(), remind: task.remind ?? (e.target.value ? 10 : null) })}
-                className="h-7 rounded-md border bg-background px-2 text-xs"
-                aria-label="Giờ"
-              />
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] tabular-nums transition-colors hover:bg-accent',
+                      task.due ? 'border-ink/50 bg-ink-soft font-medium text-ink' : 'text-muted-foreground',
+                    )}
+                    title={task.dueTime ? timeWords(task.dueTime) : undefined}
+                  >
+                    <CalendarDays className="size-3.5" />
+                    {task.due ? whenLabel(task.due, task.dueTime) : 'Chọn ngày, giờ'}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-72 p-3">
+                  <WhenPanel
+                    due={task.due ?? null}
+                    time={task.dueTime ?? null}
+                    onChange={(x) => set({ due: x.due, dueTime: x.time, remind: x.time ? (task.remind ?? 10) : (task.remind ?? null) })}
+                  />
+                </PopoverContent>
+              </Popover>
+              {!task.due &&
+                quick.map((q) => (
+                  <Chip key={q.k} onClick={() => set({ due: q.k })}>
+                    {q.label}
+                  </Chip>
+                ))}
+              {task.due && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    onClose()
+                    goCalendar(task.due!, task.id)
+                  }}
+                  title="Mở Lịch đúng ngày này"
+                >
+                  <CalendarClock /> Xem trên lịch
+                </Button>
+              )}
             </div>
           </Field>
           <Field icon={<RepeatIcon />} label="Lặp lại">
@@ -824,7 +859,7 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
             />
           </Field>
         </div>
-        <div className="sticky bottom-0 flex items-center gap-2 border-t bg-popover px-5 py-3">
+        <div className="sticky bottom-0 flex items-center gap-2 border-t bg-popover px-5 py-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <Button
             variant="ghost"
             size="sm"
