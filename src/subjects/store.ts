@@ -44,7 +44,7 @@ export async function markSubject(folderId: string, extra: Partial<Omit<Subject,
   // bỏ đánh dấu rồi đánh dấu lại → giữ màu, mã môn, danh sách việc cũ
   const prev = existing ? (existing.data as Partial<Subject>) : {}
   const folder = await db.pages.get(folderId)
-  if (folder && folder.kind !== 'folder') throw new Error('Chỉ thư mục mới thành môn học được.')
+  if (folder && folder.kind !== 'folder') throw new Error('Chỉ thư mục mới thành không gian được.')
   const color = extra.color ?? prev.color ?? (await nextColor())
   let listId = extra.listId ?? prev.listId ?? null
   // Danh sách việc cũ của môn (lần đánh dấu trước) còn sống thì dùng lại
@@ -54,7 +54,7 @@ export async function markSubject(folderId: string, extra: Partial<Omit<Subject,
   }
   if (!listId) {
     const lists = (await db.items.where('kind').equals('tasklist').toArray()).filter((r) => !r.deleted)
-    const name = folder?.title?.trim() || 'Môn học'
+    const name = folder?.title?.trim() || 'Không gian'
     const same = lists.find((l) => (l.data.name as string)?.trim().toLowerCase() === name.toLowerCase())
     listId = same?.id ?? (await putItem('tasklist', { name, color, order: Date.now() }))
   }

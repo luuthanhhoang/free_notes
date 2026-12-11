@@ -180,7 +180,7 @@ function Body({ recap: r, period, pageById }: { recap: Recap; period: RecapPerio
 
       <div className="mt-8 grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-4">
-          <Card title="Thời gian tập trung theo môn" icon={<Target />}>
+          <Card title="Thời gian tập trung theo không gian" icon={<Target />}>
             <FocusChart r={r} period={period} />
           </Card>
           <Card title="Việc" icon={<CheckCheck />} more={() => goTasks()}>

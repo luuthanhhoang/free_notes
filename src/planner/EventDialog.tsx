@@ -274,7 +274,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
                 {page && <PageChip page={page} className="min-w-0 text-xs" />}
                 <PagePicker value={pageId} onChange={setPageId}>
                   <Button variant="outline" size="sm" className={cn(!page && 'w-full justify-start text-muted-foreground')}>
-                    {page ? 'Đổi' : 'Gắn trang của môn…'}
+                    {page ? 'Đổi' : 'Gắn trang của không gian…'}
                   </Button>
                 </PagePicker>
               </div>

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsLeft,
+  ChevronsDownUp,
   ChevronsUpDown,
   Cloud,
   HardDrive,
@@ -33,6 +34,7 @@ import {
   Trash2,
   GraduationCap,
   ChartNoAxesColumn,
+  Share2,
   Zap,
 } from 'lucide-react'
 import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageKind, type PageMeta } from '@/db'
@@ -57,6 +59,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Kbd } from '@/components/ui/kbd'
 import { PageIcon, useShell } from './shell'
+import { canShare, ShareDialog } from './SharePopover'
 import { consumeLaunch } from '@/pwa/launch'
 import { SidebarSubjects } from '@/subjects/SidebarSubjects'
 import { goSubject, markSubject, useSubjects } from '@/subjects/store'
@@ -132,6 +135,23 @@ export function Sidebar({ route }: { route: Route }) {
     for (const [k, arr] of children) m.set(k, arr.filter((p) => !marked.has(p.id)))
     return m
   }, [children, subjects])
+
+  /* ---------- Thu gọn tất cả (theo từng mục: Không gian / Trang của tôi) ---------- */
+  const inSpace = useMemo(() => {
+    const marked = new Set((subjects ?? []).map((s) => s.folderId))
+    const parent = new Map((pages ?? []).map((p) => [p.id, p.parentId ?? null]))
+    return (id: string) => {
+      for (let cur: string | null | undefined = id, i = 0; cur && i < 64; cur = parent.get(cur), i++) if (marked.has(cur)) return true
+      return false
+    }
+  }, [subjects, pages])
+  const openIn = (space: boolean) => Object.keys(expanded).some((id) => expanded[id] && inSpace(id) === space)
+  const collapseAll = (space: boolean) =>
+    setExpanded((e) => {
+      const n = Object.fromEntries(Object.entries(e).filter(([id, v]) => v && inSpace(id) !== space))
+      writeLocal('fn:expanded', n)
+      return n
+    })
 
   /* ---------- Kéo thả ---------- */
   const [drag, setDrag] = useState<{ id: string; over?: string; zone?: DropZone } | null>(null)
@@ -235,6 +255,7 @@ export function Sidebar({ route }: { route: Route }) {
           pages={pages}
           expanded={expanded}
           toggle={toggle}
+          onCollapseAll={openIn(true) ? () => collapseAll(true) : undefined}
           onDropped={() => setDrag(null)}
           renderTree={(folderId) => (
             <Tree
@@ -274,6 +295,8 @@ export function Sidebar({ route }: { route: Route }) {
         <Section
           title="Trang của tôi"
           action={
+            <span className="flex items-center gap-0.5">
+            {openIn(false) && <CollapseAllButton onClick={() => collapseAll(false)} />}
             <CreateMenu align="end">
               <button
                 className="grid size-5 place-items-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
@@ -282,6 +305,7 @@ export function Sidebar({ route }: { route: Route }) {
                 <Plus className="size-3.5" />
               </button>
             </CreateMenu>
+            </span>
           }
         >
           {pages && !treeChildren.get(null)?.length && (
@@ -467,6 +491,20 @@ function SideButton({ children, icon, onClick, active }: { children: React.React
     >
       <span className="text-muted-foreground">{icon}</span>
       {children}
+    </button>
+  )
+}
+
+/** Nút “Thu gọn tất cả” ở đầu một mục của thanh bên (hiện khi rê chuột, chỉ khi có mục đang mở) */
+export function CollapseAllButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="grid size-5 place-items-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+      aria-label="Thu gọn tất cả"
+      title="Thu gọn tất cả"
+    >
+      <ChevronsDownUp className="size-3.5" />
     </button>
   )
 }
@@ -726,7 +764,9 @@ const Row = memo(function Row({
 function RowMenu({ meta }: { meta: PageMeta }) {
   const { openTemplates } = useShell()
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const [share, setShare] = useState(false)
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
@@ -771,11 +811,16 @@ function RowMenu({ meta }: { meta: PageMeta }) {
         </DropdownMenuItem>
         {meta.kind === 'folder' && (
           <DropdownMenuItem onSelect={async () => (await markSubject(meta.id), goSubject(meta.id))}>
-            <GraduationCap /> Trang môn học
+            <GraduationCap /> Biến thành không gian
           </DropdownMenuItem>
         )}
         <MoveToSubjectSub pageId={meta.id} />
         <LinkMenuItems meta={meta} />
+        {canShare && (
+          <DropdownMenuItem onSelect={() => setShare(true)}>
+            <Share2 /> Chia sẻ…
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           onSelect={async () => {
             const id = await duplicatePage(meta.id)
@@ -797,6 +842,13 @@ function RowMenu({ meta }: { meta: PageMeta }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    {/* hộp thoại nằm trong dòng cây (cây React): chặn click lan lên dòng → không mở trang */}
+    {share && (
+      <span className="contents" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <ShareDialog meta={meta} open={share} onOpenChange={setShare} />
+      </span>
+    )}
+    </>
   )
 }
 

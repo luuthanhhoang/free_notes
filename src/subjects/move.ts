@@ -44,7 +44,7 @@ export async function moveIntoSubject(pageId: string, folderId: string): Promise
   const folder = pages.find((p) => p.id === folderId)
   if (!me || !folder) return false
   if (me.parentId === folderId) {
-    toast(`“${pageTitle(me)}” đã ở trong môn ${pageTitle(folder)}.`)
+    toast(`“${pageTitle(me)}” đã ở trong không gian ${pageTitle(folder)}.`)
     return false
   }
   if (!canMoveInto(pageId, folderId, pages)) {
@@ -53,7 +53,7 @@ export async function moveIntoSubject(pageId: string, folderId: string): Promise
   }
   const before = { parentId: me.parentId, order: me.order }
   await db.pages.update(pageId, { parentId: folderId, order: Date.now() })
-  toast(`Đã chuyển “${pageTitle(me)}” vào môn ${pageTitle(folder)}.`, { label: 'Hoàn tác', run: () => void db.pages.update(pageId, before) })
+  toast(`Đã chuyển “${pageTitle(me)}” vào không gian ${pageTitle(folder)}.`, { label: 'Hoàn tác', run: () => void db.pages.update(pageId, before) })
   return true
 }
 
@@ -110,7 +110,7 @@ export async function importIntoSubject(files: File[], folderId: string): Promis
   const n = pagesMade.length + memosMade.length
   const folder = await db.pages.get(folderId)
   if (n) {
-    toast(`Đã nhập ${n} tệp vào môn ${pageTitle(folder)}${skipped ? `, bỏ qua ${skipped} tệp không hỗ trợ` : ''}.`, {
+    toast(`Đã nhập ${n} tệp vào không gian ${pageTitle(folder)}${skipped ? `, bỏ qua ${skipped} tệp không hỗ trợ` : ''}.`, {
       label: 'Hoàn tác',
       run: async () => {
         for (const id of pagesMade) await trashPage(id)

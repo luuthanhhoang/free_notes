@@ -102,7 +102,7 @@ export interface Tomorrow {
   goal: { minutes: number; reason: string }
 }
 
-const NONE: SubjectRef = { key: '-', name: 'Không thuộc môn nào', color: undefined }
+const NONE: SubjectRef = { key: '-', name: 'Không thuộc không gian nào', color: undefined }
 const within = (t: number | null | undefined, from: number, to: number) => typeof t === 'number' && t >= from && t < to
 
 /** Các ngày có học: tập trung, ôn thẻ, xong việc, ghi âm, sửa trang */

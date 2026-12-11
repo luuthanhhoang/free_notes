@@ -1,14 +1,16 @@
-import { useMemo, useState } from 'react'
-import { ChevronRight, FolderClosed, GraduationCap, Plus } from 'lucide-react'
-import type { PageMeta } from '@/db'
-import { pageTitle, type Route } from '@/lib/app'
+import { useMemo, useRef, useState } from 'react'
+import { ChevronRight, FilePlus2, FolderClosed, GraduationCap, MoreHorizontal, Pencil, Plus, Share2, Star, Trash2, Undo2 } from 'lucide-react'
+import { createPage, db, trashPage, type PageMeta } from '@/db'
+import { goHome, openPage, pageTitle, restoreAndOpen, toast, type Route } from '@/lib/app'
 import { todayKey, useItems } from '@/lib/planner'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { resolver, summarize, taskStats, type Subject, type SubjectSummary } from './model'
 import { dropOnSubject, isFileDrag, isPageDrag } from './move'
-import { goSubject, markSubject, useSubjects } from './store'
+import { goSubject, markSubject, unmarkSubject, useSubjects } from './store'
 import { SubjectDialog } from './SubjectDialog'
+import { canShare, ShareDialog } from '@/components/SharePopover'
+import { CollapseAllButton } from '@/components/Sidebar'
 
 /** Thanh bên → "Môn học": mỗi môn một dòng, kèm số việc quá hạn hoặc đếm ngược thi gần */
 export function SidebarSubjects({
@@ -18,6 +20,7 @@ export function SidebarSubjects({
   toggle,
   renderTree,
   onDropped,
+  onCollapseAll,
 }: {
   route: Route
   pages: PageMeta[] | undefined
@@ -27,6 +30,8 @@ export function SidebarSubjects({
   renderTree: (folderId: string) => React.ReactNode
   /** vừa thả xong (để thanh bên xoá trạng thái kéo) */
   onDropped: () => void
+  /** có mục đang mở → nút “Thu gọn tất cả” */
+  onCollapseAll?: () => void
 }) {
   const subjects = useSubjects()
   const tasks = useItems('task')
@@ -59,19 +64,21 @@ export function SidebarSubjects({
   return (
     <div className="group/section mt-3">
       <div className="flex h-7 items-center justify-between px-2 text-xs font-medium text-muted-foreground">
-        Môn học
+        Không gian
+        <span className="flex items-center gap-0.5">
+        {onCollapseAll && <CollapseAllButton onClick={onCollapseAll} />}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               className="grid size-5 place-items-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
-              aria-label="Thêm môn học"
+              aria-label="Thêm không gian"
             >
               <Plus className="size-3.5" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-60">
             <DropdownMenuItem onSelect={() => setCreate(true)}>
-              <GraduationCap /> Môn học mới…
+              <GraduationCap /> Không gian mới…
             </DropdownMenuItem>
             {candidates.length > 0 && (
               <>
@@ -93,6 +100,7 @@ export function SidebarSubjects({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+        </span>
       </div>
       {rows.length === 0 ? (
         <button
@@ -100,12 +108,12 @@ export function SidebarSubjects({
           className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
         >
           <GraduationCap className="size-4" />
-          Thêm môn đầu tiên
+          Thêm không gian đầu tiên
         </button>
       ) : (
-        <div role="tree" aria-label="Môn học" aria-describedby="subject-tree-hint">
+        <div role="tree" aria-label="Không gian" aria-describedby="subject-tree-hint">
           <p id="subject-tree-hint" className="sr-only">
-            Enter để mở trang môn, mũi tên phải để xem ghi chú của môn. Kéo trang hoặc thả tệp lên một môn để đưa vào môn; dùng bàn phím thì mở menu thao tác của trang (Shift F10) và chọn Chuyển vào môn.
+            Enter để mở trang không gian, mũi tên phải để xem ghi chú của không gian, Shift F10 để mở menu thao tác của không gian. Kéo trang hoặc thả tệp lên một không gian để đưa vào không gian; dùng bàn phím thì mở menu thao tác của trang (Shift F10) và chọn Chuyển vào không gian.
           </p>
           {rows.map(({ s, folder, sum, due }, i) => (
             <SubjectRow
@@ -164,6 +172,13 @@ function SubjectRow({
     const all = [...(e.currentTarget.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])]
     const i = all.indexOf(e.currentTarget)
     const k = e.key
+    if (k === 'ContextMenu' || (e.shiftKey && k === 'F10')) {
+      e.preventDefault()
+      const trigger = e.currentTarget.querySelector<HTMLElement>('[data-row-menu]')
+      trigger?.focus()
+      trigger?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      return
+    }
     if (k === 'ArrowDown') all[i + 1]?.focus()
     else if (k === 'ArrowUp') all[i - 1]?.focus()
     else if (k === 'Home') all[0]?.focus()
@@ -182,7 +197,7 @@ function SubjectRow({
       role="treeitem"
       aria-expanded={hasKids ? open : undefined}
       aria-selected={active}
-      aria-label={`Môn ${pageTitle(folder)}`}
+      aria-label={`Không gian ${pageTitle(folder)}`}
       data-page-id={s.folderId}
       tabIndex={tabStop ? 0 : -1}
       onKeyDown={onKey}
@@ -211,7 +226,7 @@ function SubjectRow({
           void dropOnSubject(e.dataTransfer, s.folderId, e.altKey).then(() => toggle(s.folderId, true))
         }}
         className={cn(
-          'relative flex h-8 w-full cursor-pointer items-center gap-1 rounded-md pr-2 text-left text-sm transition-[background-color,box-shadow] select-none hover:bg-sidebar-accent',
+          'group/row relative flex h-8 w-full cursor-pointer items-center gap-1 rounded-md pr-2 text-left text-sm transition-[background-color,box-shadow] select-none hover:bg-sidebar-accent',
           active ? 'bg-sidebar-accent font-medium text-foreground' : 'text-sidebar-foreground/85',
           over && 'bg-ink-soft ring-1 ring-ink/50',
         )}
@@ -223,7 +238,7 @@ function SubjectRow({
             toggle(s.folderId)
           }}
           className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-foreground/10"
-          aria-label={open ? 'Thu gọn' : 'Xem ghi chú của môn'}
+          aria-label={open ? 'Thu gọn' : 'Xem ghi chú của không gian'}
           tabIndex={-1}
         >
           <ChevronRight className={cn('size-3.5 transition-transform duration-150', open && 'rotate-90', !hasKids && 'opacity-40')} />
@@ -232,6 +247,7 @@ function SubjectRow({
           {folder.icon ? <span className="text-[13px] leading-none">{folder.icon}</span> : <span className="size-2.5 rounded-[3px]" style={{ background: s.color }} />}
         </span>
         <span className="ml-1 min-w-0 flex-1 truncate">{pageTitle(folder)}</span>
+        <span className="contents group-hover/row:hidden group-focus-within/row:hidden group-has-data-[state=open]/row:hidden [@media(hover:none)]:hidden">
         {over ? (
           <span className="shrink-0 text-[11px] font-medium text-ink">{over === 'page' ? 'Thả để chuyển vào' : 'Thả để nhập'}</span>
         ) : exam ? (
@@ -244,8 +260,101 @@ function SubjectRow({
             {sum.overdue + due}
           </span>
         ) : null}
+        </span>
+        {!over && (
+          <div data-menu-wrap className="hidden shrink-0 items-center group-hover/row:flex group-focus-within/row:flex group-has-data-[state=open]/row:flex [@media(hover:none)]:flex">
+            <SubjectMenu s={s} folder={folder} onOpenFolder={() => toggle(s.folderId, true)} />
+          </div>
+        )}
       </div>
       {open && (hasKids ? children : <div className="py-1 pl-11 text-xs text-muted-foreground">Chưa có ghi chú. Kéo trang vào đây.</div>)}
     </div>
+  )
+}
+
+/** Menu “…” của một môn: sửa, thêm trang, yêu thích, bỏ đánh dấu môn, chuyển vào thùng rác */
+function SubjectMenu({ s, folder, onOpenFolder }: { s: Subject; folder: PageMeta; onOpenFolder: () => void }) {
+  const [edit, setEdit] = useState(false)
+  const [share, setShare] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const name = pageTitle(folder)
+  const leave = () => {
+    if (location.pathname.includes(s.folderId)) goHome()
+  }
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            ref={triggerRef}
+            data-row-menu
+            onClick={(e) => e.stopPropagation()}
+            tabIndex={-1}
+            className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+            aria-label={`Thao tác với không gian ${name}`}
+          >
+            <MoreHorizontal className="size-3.5" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="w-56"
+          onClick={(e) => e.stopPropagation()}
+          onCloseAutoFocus={(e) => {
+            const item = triggerRef.current?.closest<HTMLElement>('[role="treeitem"]')
+            if (item && !edit && !share) {
+              e.preventDefault()
+              item.focus()
+            }
+          }}
+        >
+          <DropdownMenuItem onSelect={() => setEdit(true)}>
+            <Pencil /> Sửa không gian…
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={async () => {
+              const id = await createPage('doc', s.folderId)
+              onOpenFolder()
+              openPage(id)
+            }}
+          >
+            <FilePlus2 /> Thêm trang vào không gian
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => db.pages.update(s.folderId, { favorite: folder.favorite ? 0 : 1 })}>
+            <Star /> {folder.favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
+          </DropdownMenuItem>
+          {canShare && (
+            <DropdownMenuItem onSelect={() => setShare(true)}>
+              <Share2 /> Chia sẻ…
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={async () => {
+              await unmarkSubject(s)
+              leave()
+              toast(`Đã bỏ “${name}” khỏi mục Không gian. Thư mục và ghi chú vẫn nguyên chỗ cũ.`, { label: 'Hoàn tác', run: () => void markSubject(s.folderId) })
+            }}
+          >
+            <Undo2 /> Bỏ khỏi mục Không gian (giữ thư mục)
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={async () => {
+              await trashPage(s.folderId)
+              leave()
+              toast(`Đã chuyển không gian “${name}” cùng ghi chú vào thùng rác.`, { label: 'Hoàn tác', run: () => restoreAndOpen(s.folderId) })
+            }}
+          >
+            <Trash2 /> Xoá thư mục và ghi chú
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* hộp thoại nằm trong dòng môn (cây React): chặn click lan lên dòng → không mở trang môn */}
+      <span className="contents" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <SubjectDialog open={edit} onOpenChange={setEdit} subject={s} />
+        {share && <ShareDialog meta={folder} open={share} onOpenChange={setShare} />}
+      </span>
+    </>
   )
 }

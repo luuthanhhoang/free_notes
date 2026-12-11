@@ -6,6 +6,7 @@ import { relativeTime } from '@/lib/app'
 import type { NotebookData } from '@/db'
 import { InkSurface } from '@/ink/InkSurface'
 import { PdfLayer } from '@/ink/pdf'
+import { ChevronLeft, FileText, FolderClosed, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 const ReadOnlyDoc = lazy(() => import('@/editor/DocView').then((m) => ({ default: m.ReadOnlyDoc })))
@@ -13,7 +14,8 @@ const ReadOnlyDoc = lazy(() => import('@/editor/DocView').then((m) => ({ default
 interface Shared {
   id: string
   user_id: string
-  kind: 'doc' | 'notebook'
+  parent_id: string | null
+  kind: 'doc' | 'notebook' | 'folder'
   title: string
   icon: string
   updated_at: number
@@ -21,23 +23,57 @@ interface Shared {
   notebook: NotebookData | null
 }
 
+/** Trang con / mục trong thư mục đã chia sẻ (máy chủ chỉ trả những mục nằm trong cây được chia sẻ) */
+interface Child {
+  id: string
+  kind: 'doc' | 'notebook' | 'folder'
+  title: string
+  icon: string
+  updated_at: number
+}
+
+const open = (id: string) => navigate(`/s/${id}`)
+
 const NOOP_SETTINGS = { tool: 'pen' as const, color: '#000', size: 3, eraserSize: 10, penOnly: true }
 
 /** Trang chia sẻ công khai: ai có đường dẫn cũng xem được, không cần đăng nhập */
 export function PublicPage({ id }: { id: string }) {
   const [page, setPage] = useState<Shared | null | undefined>(undefined)
+  const [kids, setKids] = useState<Child[]>([])
+  const [parent, setParent] = useState<Child | null>(null)
 
   useEffect(() => {
     if (!cloudEnabled) return setPage(null)
     let alive = true
+    setPage(undefined)
+    setKids([])
+    setParent(null)
     ;(async () => {
       const supabase = (await loadSupabase())!
+      // Máy chủ chỉ trả trang khi nó hoặc một thư mục cha đang bật chia sẻ (RLS is_shared_page)
       const [{ data: meta }, { data: content }] = await Promise.all([
-        supabase.from('pages').select('id, user_id, kind, title, icon, updated_at').eq('id', id).eq('is_public', true).maybeSingle(),
+        supabase.from('pages').select('id, user_id, parent_id, kind, title, icon, updated_at, trashed, deleted').eq('id', id).maybeSingle(),
         supabase.from('page_contents').select('doc, notebook').eq('id', id).maybeSingle(),
       ])
       if (!alive) return
-      setPage(meta && content ? { ...meta, ...content } : null)
+      if (!meta || meta.trashed || meta.deleted || (meta.kind !== 'folder' && !content)) return setPage(null)
+      setPage({ ...meta, doc: content?.doc ?? null, notebook: content?.notebook ?? null })
+      const [{ data: children }, { data: up }] = await Promise.all([
+        supabase
+          .from('pages')
+          .select('id, kind, title, icon, updated_at')
+          .eq('parent_id', id)
+          .eq('user_id', meta.user_id)
+          .eq('trashed', false)
+          .eq('deleted', false)
+          .order('sort_order'),
+        meta.parent_id
+          ? supabase.from('pages').select('id, kind, title, icon, updated_at').eq('id', meta.parent_id).eq('user_id', meta.user_id).eq('trashed', false).eq('deleted', false).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ])
+      if (!alive) return
+      setKids((children ?? []) as Child[])
+      setParent((up as Child | null) ?? null)
     })()
     return () => {
       alive = false
@@ -79,21 +115,61 @@ export function PublicPage({ id }: { id: string }) {
             <p className="mt-2 text-sm text-muted-foreground">Chủ trang có thể đã tắt chia sẻ hoặc xoá trang.</p>
           </div>
         </div>
-      ) : page.kind === 'doc' ? (
-        <article className="mx-auto w-full max-w-[46rem] px-6 pt-12 pb-32 sm:px-12 lg:pt-20">
-          <Title page={page} />
-          <Suspense fallback={null}>{page.doc && <ReadOnlyDoc content={page.doc} />}</Suspense>
-        </article>
+      ) : page.kind === 'notebook' ? (
+        <>
+          <SharedNotebook page={page} parent={parent} />
+          {kids.length > 0 && (
+            <div className="mx-auto max-w-[46rem] px-6 pb-24">
+              <Children kids={kids} />
+            </div>
+          )}
+        </>
       ) : (
-        <SharedNotebook page={page} />
+        <article className="mx-auto w-full max-w-[46rem] px-6 pt-12 pb-32 sm:px-12 lg:pt-20">
+          <Title page={page} parent={parent} />
+          {page.kind === 'doc' && <Suspense fallback={null}>{page.doc && <ReadOnlyDoc content={page.doc} />}</Suspense>}
+          {page.kind === 'folder' && kids.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Thư mục này chưa có trang nào.</p>
+          ) : (
+            <Children kids={kids} heading={page.kind === 'folder' ? undefined : 'Trang con'} />
+          )}
+        </article>
       )}
     </div>
   )
 }
 
-function Title({ page }: { page: Shared }) {
+function Children({ kids, heading }: { kids: Child[]; heading?: string }) {
+  if (!kids.length) return null
+  return (
+    <section className={heading ? 'mt-12 border-t pt-6' : ''}>
+      {heading && <h2 className="mb-2 text-xs font-medium text-muted-foreground">{heading}</h2>}
+      <ul className="grid gap-0.5">
+        {kids.map((k) => (
+          <li key={k.id}>
+            <button onClick={() => open(k.id)} className="flex h-10 w-full items-center gap-3 rounded-md px-2 text-left transition-colors hover:bg-accent">
+              <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">
+                {k.icon ? <span className="text-base leading-none">{k.icon}</span> : k.kind === 'folder' ? <FolderClosed className="size-4" /> : k.kind === 'notebook' ? <NotebookPen className="size-4" /> : <FileText className="size-4" />}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-sm">{k.title || 'Trang chưa đặt tên'}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(Number(k.updated_at))}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function Title({ page, parent }: { page: Shared; parent?: Child | null }) {
   return (
     <header className="mb-6">
+      {parent && (
+        <button onClick={() => open(parent.id)} className="mb-4 inline-flex max-w-full items-center gap-1 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground">
+          <ChevronLeft className="size-4 shrink-0" />
+          <span className="truncate">{parent.title || 'Trang chưa đặt tên'}</span>
+        </button>
+      )}
       {page.icon && <div className="mb-3 text-[3.25rem] leading-none">{page.icon}</div>}
       <h1 className="font-heading text-[2.5rem] leading-[1.15] font-semibold tracking-[-0.01em] text-balance">{page.title || 'Trang chưa đặt tên'}</h1>
       <p className="mt-2 text-sm text-muted-foreground">Cập nhật {relativeTime(Number(page.updated_at))}</p>
@@ -101,7 +177,7 @@ function Title({ page }: { page: Shared }) {
   )
 }
 
-function SharedNotebook({ page }: { page: Shared }) {
+function SharedNotebook({ page, parent }: { page: Shared; parent: Child | null }) {
   const ref = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(800)
   useLayoutEffect(() => {
@@ -115,7 +191,7 @@ function SharedNotebook({ page }: { page: Shared }) {
   return (
     <div ref={ref} className="min-h-[calc(100dvh-3rem)] bg-desk pb-24">
       <div className="mx-auto px-4 pt-10" style={{ maxWidth: w + 32 }}>
-        <Title page={page} />
+        <Title page={page} parent={parent} />
       </div>
       <div className="flex flex-col items-center gap-6">
         {nb?.sheets.map((s) => (

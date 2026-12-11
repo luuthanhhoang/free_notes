@@ -2,7 +2,7 @@ import type { JSONContent } from '@tiptap/react'
 import { audioNode, imageNode, para, txt } from './model'
 
 /* HTML của trường Anki → khối TipTap. Tự phân tích (không cần DOM) để chạy được trong worker.
- * Giữ: đậm, nghiêng, gạch chân, gạch ngang, mã, liên kết, xuống dòng, đoạn, danh sách (thành “• ”),
+ * Giữ: đậm, nghiêng, gạch chân, gạch ngang, mã, liên kết, xuống dòng, đoạn, danh sách (thành “• ”), <small> (chữ xám),
  * ảnh <img> và âm thanh [sound:…] (thành khối riêng, tệp trỏ qua `media`). Bỏ: màu, cỡ chữ, style, script. */
 
 export interface HtmlResult {
@@ -26,6 +26,8 @@ export function decodeEntities(s: string): string {
 
 const BLOCK = new Set(['div', 'p', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'table', 'pre', 'section', 'article', 'hr', 'dt', 'dd'])
 const MARK: Record<string, string> = { b: 'bold', strong: 'bold', i: 'italic', em: 'italic', u: 'underline', s: 'strike', strike: 'strike', del: 'strike', code: 'code', kbd: 'code', mark: 'highlight' }
+/** <small>: Anki hay dùng cho nhãn phụ / ghi chú → chữ màu xám của trình soạn (tự đổi theo sáng/tối) */
+const SMALL = { type: 'textStyle', attrs: { color: 'var(--tc-gray)' } }
 const SKIP = new Set(['style', 'script', 'head', 'title'])
 
 const attr = (attrs: string, name: string) => {
@@ -53,7 +55,7 @@ export function htmlToBlocks(html: string): HtmlResult {
 
   const curMarks = (): JSONContent['marks'] => {
     const out: NonNullable<JSONContent['marks']> = []
-    for (const [m, n] of marks) if (n > 0) out.push({ type: m })
+    for (const [m, n] of marks) if (n > 0) out.push(m === 'small' ? SMALL : { type: m })
     if (link) out.push({ type: 'link', attrs: { href: link } })
     return out
   }
@@ -131,8 +133,8 @@ export function htmlToBlocks(html: string): HtmlResult {
       }
       continue
     }
-    if (MARK[tag]) {
-      const k = MARK[tag]
+    if (MARK[tag] || tag === 'small') {
+      const k = MARK[tag] ?? 'small'
       marks.set(k, Math.max(0, (marks.get(k) ?? 0) + (close ? -1 : 1)))
       continue
     }

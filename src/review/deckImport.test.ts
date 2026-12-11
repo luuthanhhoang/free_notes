@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardNode, deckToCsv, parseDeckFile } from './deckImport'
+import { cardNode, deckToCsv, htmlCardNode, parseDeckFile } from './deckImport'
 import { STARTER_DECKS } from './starterDecks'
 
 const file = (name: string, body: string) => new File([body], name, { type: 'text/plain' })
@@ -90,5 +90,46 @@ describe('bộ thẻ có sẵn', () => {
       expect(d.cards.length).toBeGreaterThan(5)
       for (const c of d.cards) expect(c.front && c.back).toBeTruthy()
     }
+  })
+})
+
+describe('tệp .txt xuất từ Anki (Notes in Plain Text)', () => {
+  const anki = [
+    '#separator:tab',
+    '#html:true',
+    '#notetype:Basic',
+    '#deck:IELTS::Week01 Family',
+    '#tags column:3',
+    '<small>[Từ vựng] Nói từ tiếng Anh</small><br><b>họ hàng, người thân</b>\t<b>relatives</b><br>/ˈrelətɪvz/<br><i>We welcomed relatives, too.</i>\tWeek01_Family vocab',
+    '"<b>giống nhau</b>\tvẫn trong ô"\t"dòng 1\ndòng 2 ""trích"""\tx',
+    '<b>có âm thanh</b>[sound:a.mp3]\tback <img src="b.jpg">\t',
+  ].join('\n')
+
+  it('đọc tiêu đề #, tab, ô có dấu phẩy, ô nhiều dòng và nhãn', async () => {
+    const d = await parseDeckFile(file('week01_family_anki.txt', anki))
+    expect(d.title).toBe('Week01 Family')
+    expect(d.cards).toHaveLength(3)
+    expect(d.cards[0]).toMatchObject({ html: true, tags: ['week01_family', 'vocab'] })
+    expect(d.cards[0].back).toContain('We welcomed relatives, too.')
+    expect(d.cards[1].front).toBe('<b>giống nhau</b>\tvẫn trong ô')
+    expect(d.cards[1].back).toBe('dòng 1\ndòng 2 "trích"')
+    expect(d.missingMedia).toBe(2)
+  })
+
+  it('thẻ dựng từ HTML: không còn thẻ HTML thô, có đậm / nghiêng / chữ xám, bỏ media thiếu tệp', async () => {
+    const d = await parseDeckFile(file('a.txt', anki))
+    const node = htmlCardNode(d.cards[0])
+    const json = JSON.stringify(node)
+    expect(json).not.toMatch(/<small>|<br>|<b>/)
+    const summary = node.content![0].content!
+    expect(summary.find((n) => n.text === '[Từ vựng] Nói từ tiếng Anh')?.marks).toEqual([{ type: 'textStyle', attrs: { color: 'var(--tc-gray)' } }])
+    expect(summary.find((n) => n.text === 'họ hàng, người thân')?.marks).toEqual([{ type: 'bold' }])
+    expect(node.attrs!.card.tags).toEqual(['week01_family', 'vocab'])
+    expect(JSON.stringify(htmlCardNode(d.cards[2]))).not.toMatch(/muc-media:/)
+  })
+
+  it('CSV có HTML nhưng không có tiêu đề Anki vẫn nhận ra', async () => {
+    const d = await parseDeckFile(file('a.csv', 'front,back\n<b>cat</b>,"con <i>mèo</i>, mèo nhà"'))
+    expect(d.cards[0]).toMatchObject({ front: '<b>cat</b>', back: 'con <i>mèo</i>, mèo nhà', html: true })
   })
 })

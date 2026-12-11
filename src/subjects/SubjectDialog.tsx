@@ -32,7 +32,7 @@ export function SubjectDialog({ open, onOpenChange, subject, name: initialName =
     if (subject) {
       await patchSubject(subject, extra)
       await renameSubject(subject, name)
-      toast('Đã lưu thông tin môn.')
+      toast('Đã lưu thông tin không gian.')
     } else {
       if (!name.trim()) return
       const folderId = await createSubject(name, extra)
@@ -45,18 +45,18 @@ export function SubjectDialog({ open, onOpenChange, subject, name: initialName =
     if (!subject) return
     await unmarkSubject(subject)
     onOpenChange(false)
-    toast('Đã bỏ đánh dấu môn. Thư mục và mọi ghi chú vẫn còn nguyên.')
+    toast('Đã bỏ đánh dấu không gian. Thư mục và mọi ghi chú vẫn còn nguyên.')
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{subject ? 'Thông tin môn học' : 'Môn học mới'}</DialogTitle>
+          <DialogTitle>{subject ? 'Thông tin không gian' : 'Không gian mới'}</DialogTitle>
           <DialogDescription>
             {subject
-              ? 'Tên môn cũng là tên thư mục chứa ghi chú của môn.'
-              : 'Môn có một thư mục riêng để chứa ghi chú, sổ và PDF, hiện dưới tên môn ở mục Môn học (không lặp lại trong Trang của tôi). Kèm một danh sách việc và màu riêng trên lịch.'}
+              ? 'Tên không gian cũng là tên thư mục chứa ghi chú của không gian.'
+              : 'Không gian có một thư mục riêng để chứa ghi chú, sổ và PDF, hiện dưới tên không gian ở mục Không gian (không lặp lại trong Trang của tôi). Kèm một danh sách việc và màu riêng trên lịch.'}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -66,11 +66,11 @@ export function SubjectDialog({ open, onOpenChange, subject, name: initialName =
             void save()
           }}
         >
-          <Field label="Tên môn">
+          <Field label="Tên không gian">
             <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Giải tích 1, IELTS Writing…" />
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Mã môn">
+            <Field label="Mã">
               <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="MATH101" />
             </Field>
             <Field label="Phòng">
@@ -81,7 +81,7 @@ export function SubjectDialog({ open, onOpenChange, subject, name: initialName =
             <Input value={teacher} onChange={(e) => setTeacher(e.target.value)} placeholder="Tên thầy / cô" />
           </Field>
           <Field label="Màu">
-            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Màu môn">
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Màu không gian">
               {SUBJECT_COLORS.map((c) => (
                 <button
                   key={c}
@@ -101,13 +101,13 @@ export function SubjectDialog({ open, onOpenChange, subject, name: initialName =
           <DialogFooter className="mt-1 gap-2 sm:justify-between">
             {subject ? (
               <Button type="button" variant="ghost" className="text-muted-foreground" onClick={unmark}>
-                Bỏ đánh dấu môn
+                Bỏ đánh dấu không gian
               </Button>
             ) : (
               <span />
             )}
             <Button type="submit" disabled={!name.trim()}>
-              {subject ? 'Lưu' : 'Tạo môn'}
+              {subject ? 'Lưu' : 'Tạo không gian'}
             </Button>
           </DialogFooter>
         </form>

@@ -40,7 +40,7 @@ const GROUPS: { id: GroupBy; name: string }[] = [
   { id: 'list', name: 'Danh sách' },
   { id: 'tag', name: 'Thẻ' },
   { id: 'page', name: 'Trang' },
-  { id: 'subject', name: 'Môn' },
+  { id: 'subject', name: 'Không gian' },
 ]
 
 const card = 'focus-rise rounded-xl border bg-card p-5 shadow-card'
@@ -222,7 +222,7 @@ function PeriodStats({ sessions, tasks, lists, goal, onTask }: { sessions: Focus
                       disabled={!clickable}
                       onClick={() => (s.subjectId ? goSubject(s.subjectId) : s.pageId ? openPage(s.pageId) : s.taskId && onTask?.(s.taskId))}
                       className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm enabled:hover:bg-accent"
-                      title={s.subjectId ? 'Mở trang môn học' : s.pageId ? 'Mở trang' : s.taskId ? 'Tập trung tiếp cho việc này' : undefined}
+                      title={s.subjectId ? 'Mở trang không gian' : s.pageId ? 'Mở trang' : s.taskId ? 'Tập trung tiếp cho việc này' : undefined}
                     >
                       <span className="size-2 shrink-0 rounded-full" style={{ background: s.color ?? 'var(--ink)', opacity: s.color ? 1 : Math.max(0.3, 1 - i * 0.14) }} />
                       <span className="min-w-0 flex-1 truncate">{s.name}</span>

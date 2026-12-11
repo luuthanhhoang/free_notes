@@ -66,7 +66,7 @@ describe('tập trung theo môn', () => {
     expect(r.focus.bySubject.map((s) => [s.name, s.min])).toEqual([
       ['Toán', 75],
       ['Tiếng Anh', 25],
-      ['Không thuộc môn nào', 25],
+      ['Không thuộc không gian nào', 25],
     ])
     expect(r.focus.days).toHaveLength(1)
     expect(r.buildings).toEqual({ total: 4, kinds: [{ name: 'Nhà', n: 3 }, { name: 'Trường học', n: 1 }] })

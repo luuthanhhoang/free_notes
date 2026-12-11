@@ -386,7 +386,7 @@ export default function CalendarPage() {
             {!!subjects?.length && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Chỉ hiện môn</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Chỉ hiện không gian</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={onlySubject ?? ''} onValueChange={(v) => setOnlySubject(v || null)}>
                   <DropdownMenuRadioItem value="">Tất cả</DropdownMenuRadioItem>
                   {subjects.map((x) => (
