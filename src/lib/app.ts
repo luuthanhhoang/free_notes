@@ -2,7 +2,7 @@ import { toast as sonnerToast } from './toast'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, restorePage, type PageMeta } from '@/db'
 
-export { useRoute, openPage, goHome, goTrash, goFocus, goTasks, goCalendar, goReview, goRecordings, goRecap, navigate, shareUrl, type Route } from './router'
+export { useRoute, openPage, goHome, goTrash, goFocus, goTasks, goCalendar, goReview, goRecordings, goRecap, goGoals, navigate, shareUrl, type Route } from './router'
 import { openPage } from './router'
 
 /* ---------- Dữ liệu ---------- */

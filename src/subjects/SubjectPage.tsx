@@ -19,6 +19,7 @@ import {
   Play,
   Plus,
   Sprout,
+  Target,
   UserRound,
 } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -46,6 +47,7 @@ import { SpaceIcon, SPACE_IS_LABEL } from '@/components/concepts'
 import { dropOnSubject, isFileDrag, isPageDrag, PAGE_MIME } from './move'
 import { SubjectDialog } from './SubjectDialog'
 import { useSubjectCards } from './useSubjectCards'
+import { SpaceGoals } from '@/goals/SpaceGoals'
 import DeckPanel from '@/links/DeckPanel'
 
 type Tab = 'overview' | 'notes' | 'cards' | 'audio' | 'tasks' | 'calendar'
@@ -258,6 +260,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
           <Quick icon={<CheckCheck />} onClick={addTask}>Thêm việc</Quick>
           <Quick icon={<CalendarPlus />} onClick={() => addClass()}>Thêm buổi học</Quick>
           <Quick icon={<Sprout />} onClick={focusNow} disabled={focus.phase !== 'idle'}>Tập trung</Quick>
+          <Quick icon={<Target />} onClick={() => void import('@/goals/open').then((m) => m.openGoalDialog({ draft: { folderId: folder.id, color: subject.color, ...(exList[0] ? { eventId: exList[0].e.id, title: `Ôn thi ${name}`, measure: 'milestones' as const } : {}) }, dueMode: exList[0] ? 'event' : undefined }))}>Đặt mục tiêu</Quick>
         </div>
 
         {/* Tab */}
@@ -285,6 +288,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
         <div className="mt-5">
           {tab === 'overview' && (
             <div className="grid gap-3 md:grid-cols-2">
+              <SpaceGoals folderId={folder.id} />
               {/* Sắp tới */}
               <Card icon={<CalendarDays />} title="Sắp tới" onMore={() => setTabUrl('calendar')}>
                 {next ? (

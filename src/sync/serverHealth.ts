@@ -11,8 +11,8 @@ export type GapId = 'items' | 'itemKinds' | 'pageUpdates' | 'yRev' | 'shareTree'
 export const GAPS: Record<GapId, { file: string; feature: string }> = {
   items: { file: '20261210000000_items.sql', feature: 'đồng bộ việc cần làm, lịch, phiên tập trung' },
   itemKinds: {
-    file: '20261212000000_recordings.sql … 20261218000000_links.sql',
-    feature: 'đồng bộ ghi âm, môn học, ghi nhanh và liên kết (vẫn lưu trên máy này)',
+    file: '20261212000000_recordings.sql … 20261220000000_goals.sql',
+    feature: 'đồng bộ ghi âm, không gian, ghi nhanh, liên kết và mục tiêu (vẫn lưu trên máy này)',
   },
   pageUpdates: { file: '20261216000000_page_updates.sql', feature: 'gộp chỉnh sửa cùng lúc giữa các thiết bị (tạm thời bản sửa sau thắng)' },
   yRev: { file: '20261216000000_page_updates.sql', feature: 'đánh dấu nội dung đã gộp — máy khác phải dựng lại trang' },

@@ -2,7 +2,8 @@ import { useEffect } from 'react'
 import { toast as sonner } from '@/lib/toast'
 import { chime, notify } from '@/focus/alerts'
 import { getFocus, startFocus } from '@/focus/store'
-import { goTasks, openPage, readLocal, toast, writeLocal } from '@/lib/app'
+import { goGoals, goTasks, openPage, readLocal, toast, writeLocal } from '@/lib/app'
+import { db } from '@/db'
 import { getItems, hhmm, patchItem, todayKey, type Task } from '@/lib/planner'
 import { overdueText, pickReminders } from '@/lib/reminders'
 import { ensureNotifications, notifyState } from '@/pwa/notify'
@@ -75,6 +76,22 @@ export function Reminders() {
           duration: 15_000,
           action: { label: 'Dời sang hôm nay', onClick: () => void moveToToday(picked.overdue) },
           cancel: enable ?? { label: 'Xem', onClick: () => goTasks() },
+        })
+      }
+
+      // Mục tiêu: nhắc đếm ngược ở các mốc 30 / 7 / 3 / 1 ngày và đúng ngày
+      const { goalReminders, countdownLabel } = await import('@/goals/model')
+      const goals = (await db.items.where('kind').equals('goal').toArray()).filter((r) => !r.deleted).map((r) => ({ ...(r.data as object), id: r.id }) as import('@/goals/model').Goal)
+      for (const { key, g, days } of goalReminders(goals, await getItems('event'), now, fired)) {
+        fired[key] = now
+        const title = days === 0 ? `Hôm nay: ${g.title}` : `${countdownLabel(days)} tới “${g.title}”`
+        const body = days === 0 ? 'Đến ngày rồi. Cố lên!' : g.why ? g.why : 'Mở mục tiêu để xem cần làm gì mỗi ngày.'
+        notify(title, body, { tag: `g:${g.id}` })
+        sonner(title, {
+          description: body,
+          duration: 15_000,
+          action: { label: 'Xem mục tiêu', onClick: () => goGoals(g.id) },
+          cancel: enable,
         })
       }
 

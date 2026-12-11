@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { JSONContent } from '@tiptap/react'
-import { BookOpen, CalendarDays, CheckCheck, FilePlus2, FileUp, FolderPlus, LayoutTemplate, Moon, NotebookPen, Sprout, Sun, Trash2 } from 'lucide-react'
+import { BookOpen, CalendarDays, CheckCheck, FilePlus2, FileUp, FolderPlus, LayoutTemplate, Moon, NotebookPen, Sprout, Sun, Target, Trash2 } from 'lucide-react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { useTheme } from '@/lib/theme'
 import { db } from '@/db'
-import { goCalendar, goFocus, goReview, goTasks, goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
+import { goCalendar, goFocus, goGoals, goReview, goTasks, goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
 import { goSubject, useSubjects } from '@/subjects/store'
 import { SubjectDialog } from '@/subjects/SubjectDialog'
 import { DeckIcon, SpaceIcon } from './concepts'
@@ -82,6 +83,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   // gõ một từ/cụm tiếng Anh → gợi ý tra từ điển
   const wordQuery = !!query.trim() && query.trim().split(/\s+/).length <= 5 && isEnglishLike(query.trim())
   const allTasks = useItems('task')
+  const allGoals = useLiveQuery(async () => (await db.items.where('kind').equals('goal').toArray()).filter((r) => !r.deleted).map((r) => ({ id: r.id, title: String(r.data.title ?? ''), color: String(r.data.color ?? ''), done: r.data.status !== 'active' })), [])
+  const goalHits = useMemo(() => (q ? (allGoals ?? []).filter((g) => normalize(g.title).includes(q)).slice(0, 4) : []), [allGoals, q])
   const taskHits = useMemo(
     () => (q ? (allTasks ?? []).filter((t) => normalize(t.title).includes(q)).sort((a, b) => (a.status === 'done' ? 1 : 0) - (b.status === 'done' ? 1 : 0)).slice(0, 6) : []),
     [allTasks, q],
@@ -140,6 +143,17 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             })}
           </CommandGroup>
           )}
+          {goalHits.length > 0 && (
+            <CommandGroup heading="Mục tiêu">
+              {goalHits.map((g) => (
+                <CommandItem key={g.id} value={'goal-' + g.id} onSelect={() => run(() => goGoals(g.id))}>
+                  <Target style={{ color: g.color }} />
+                  <span className={g.done ? 'truncate text-muted-foreground' : 'truncate'}>{g.title}</span>
+                  {g.done && <CommandShortcut className="tracking-normal">Đã xong</CommandShortcut>}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
           {taskHits.length > 0 && (
             <CommandGroup heading="Việc cần làm">
               {taskHits.map((t) => (
@@ -151,7 +165,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               ))}
             </CommandGroup>
           )}
-          {(['on tap the ghi nho bo the flashcard review anki', 'bat dau tap trung focus pomodoro trong cay hen gio', 'viec can lam todo task', 'lich hoc calendar lich nhac hen', 'nghi giai lao', 'tra tu dien dich google translate dictionary'].some(cmd) || wordQuery) && (
+          {(['on tap the ghi nho bo the flashcard review anki', 'bat dau tap trung focus pomodoro trong cay hen gio', 'viec can lam todo task', 'lich hoc calendar lich nhac hen', 'muc tieu goal dem nguoc han countdown', 'nghi giai lao', 'tra tu dien dich google translate dictionary'].some(cmd) || wordQuery) && (
             <CommandGroup heading="Học tập">
               {cmd('on tap the ghi nho bo the flashcard review anki') && (
                 <CommandItem value="review" onSelect={() => run(() => goReview())}>
@@ -173,6 +187,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                   <CheckCheck /> Việc cần làm hôm nay
                 </CommandItem>
               )}
+              {cmd('muc tieu goal dem nguoc han countdown') && (
+                <CommandItem value="goals" onSelect={() => run(() => goGoals())}>
+                  <Target /> Mục tiêu
+                </CommandItem>
+              )}
               {cmd('lich hoc calendar lich nhac hen') && (
                 <CommandItem value="calendar" onSelect={() => run(goCalendar)}>
                   <CalendarDays /> Lịch học
@@ -180,7 +199,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               )}
             </CommandGroup>
           )}
-          {['tao trang moi new page', 'tao so viet tay moi notebook', 'tao thu muc moi folder', 'tao khong gian moi space mon hoc du an', 'mau ghi chu template tu mau', 'nhap pdf chu thich import markdown md', 'doi giao dien sang toi dark light theme', 'thung rac trash'].some(cmd) && (
+          {['tao trang moi new page', 'tao so viet tay moi notebook', 'tao thu muc moi folder', 'tao khong gian moi space mon hoc du an', 'dat muc tieu moi new goal dem nguoc', 'mau ghi chu template tu mau', 'nhap pdf chu thich import markdown md', 'doi giao dien sang toi dark light theme', 'thung rac trash'].some(cmd) && (
           <CommandGroup heading="Lệnh">
             {cmd('tao trang moi new page') && (
               <CommandItem value="new-doc" onSelect={() => run(() => newPage('doc'))}>
@@ -200,6 +219,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             {cmd('tao khong gian moi space mon hoc du an') && (
               <CommandItem value="new-space" onSelect={() => run(() => setNewSpace(true))}>
                 <SpaceIcon /> Tạo không gian mới
+              </CommandItem>
+            )}
+            {cmd('dat muc tieu moi new goal dem nguoc') && (
+              <CommandItem value="new-goal" onSelect={() => run(() => void import('@/goals/open').then((m) => m.openGoalDialog()))}>
+                <Target /> Đặt mục tiêu mới
               </CommandItem>
             )}
             {cmd('mau ghi chu template tu mau') && (

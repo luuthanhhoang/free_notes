@@ -18,6 +18,7 @@ export type Route =
   | { name: 'recordings'; tab: 'memos' | 'practice' }
   | { name: 'subject'; id: string }
   | { name: 'recap'; period: 'day' | 'week' }
+  | { name: 'goals'; id?: string }
 
 const safeDecode = (s: string) => {
   try {
@@ -35,6 +36,8 @@ function parse(path: string): Route {
   if ((m = p.match(/^\/subject\/([\w-]+)$/))) return { name: 'subject', id: m[1] }
   if (p === '/recap') return { name: 'recap', period: 'day' }
   if (p === '/recap/week') return { name: 'recap', period: 'week' }
+  if (p === '/goals') return { name: 'goals' }
+  if ((m = p.match(/^\/goals\/([\w-]+)$/))) return { name: 'goals', id: m[1] }
   if (p === '/trash') return { name: 'trash' }
   if (p === '/focus') return { name: 'focus' }
   if (p === '/tasks') return { name: 'tasks' }
@@ -110,4 +113,6 @@ export const goReview = (deck?: string, query = '') => navigate(deck ? `/review/
 export const goRecordings = () => navigate('/recordings')
 /** Tổng kết ngày / tuần */
 export const goRecap = (period: 'day' | 'week' = 'day', opts: { replace?: boolean } = {}) => navigate(period === 'week' ? '/recap/week' : '/recap', opts)
+/** Mục tiêu: danh sách, hoặc một mục tiêu */
+export const goGoals = (id?: string) => navigate(id ? `/goals/${id}` : '/goals')
 export const shareUrl = (id: string) => `${location.origin}/s/${id}`

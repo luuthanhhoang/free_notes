@@ -11,6 +11,7 @@ import { WelcomeCard } from './WelcomeCard'
 // Kệ "Gần đây" kéo theo phần xem trước sổ tay → tải sau, trang chủ vẫn mở tức thì
 const RecentShelf = lazy(() => import('./RecentShelf'))
 const TodayPanel = lazy(() => import('@/planner/TodayPanel'))
+const HomeGoals = lazy(() => import('@/goals/HomeGoals'))
 
 function greeting() {
   const h = new Date().getHours()
@@ -63,6 +64,10 @@ export function Home() {
           </button>
 
           <WelcomeCard />
+
+          <Suspense fallback={<div className="mt-10 h-24" />}>
+            <HomeGoals />
+          </Suspense>
 
           <Suspense fallback={<div className="mt-12 h-64" />}>
             <TodayPanel />

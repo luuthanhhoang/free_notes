@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   ChevronDown,
@@ -38,10 +39,11 @@ import {
   ArrowUpRight,
   FolderInput,
   Pencil,
+  Target,
 } from 'lucide-react'
 import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageKind, type PageMeta } from '@/db'
 import { importPdf } from '@/ink/pdf'
-import { goCalendar, goFocus, goRecap, goReview, goRecordings, goHome, goTasks, goTrash, isMac, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
+import { goCalendar, goFocus, goGoals, goRecap, goReview, goRecordings, goHome, goTasks, goTrash, isMac, modKey, navigate, openPage, pageTitle, pickFile, readLocal, restoreAndOpen, toast, usePages, writeLocal, type Route } from '@/lib/app'
 import { cloudEnabled } from '@/lib/supabase'
 import { useDueCount } from '@/review/due'
 import { elapsed, remaining, useFocus, useNow } from '@/focus/store'
@@ -74,6 +76,8 @@ import { subjectIdFor } from '@/subjects/model'
 import { useMakeSpace } from '@/subjects/MakeSpace'
 import { PAGE_MIME } from '@/subjects/move'
 import { LinkMenuItems } from '@/links/LinkMenu'
+
+const SidebarGoals = lazy(() => import('@/goals/SidebarGoals').then((m) => ({ default: m.SidebarGoals })))
 
 /** 'link': giữ ⌥/Alt khi thả lên thư mục / trang → liên kết (trang không di chuyển) */
 type DropZone = 'before' | 'inside' | 'after' | 'link'
@@ -404,6 +408,16 @@ function StudyNav({ route }: { route: Route }) {
   return (
     <div className="pt-2">
       <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">Học tập</div>
+      {/* Mục tiêu đã ghim (tính tiến độ từ việc, lịch, phiên tập trung) nạp lười — nút giữ chỗ cùng cỡ nên không nhảy */}
+      <Suspense
+        fallback={
+          <SideButton onClick={() => goGoals()} active={route.name === 'goals' && !route.id} icon={<Target className="size-4" />}>
+            Mục tiêu
+          </SideButton>
+        }
+      >
+        <SidebarGoals activeId={route.name === 'goals' ? (route.id ?? null) : null} onList={route.name === 'goals' && !route.id} />
+      </Suspense>
       <SideButton onClick={goFocus} active={route.name === 'focus'} icon={<Sprout className={cn('size-4', running && s.phase === 'focus' && 'text-emerald-700 dark:text-emerald-400')} />}>
         Tập trung
         {running && (

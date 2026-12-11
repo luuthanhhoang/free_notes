@@ -37,6 +37,8 @@ export interface Task {
   minutes?: number | null
   /** bản ghi "đã xong" của một lần trong chuỗi lặp → id việc gốc */
   repeatOf?: string | null
+  /** mục tiêu mà việc này góp vào */
+  goalId?: string | null
 }
 
 export interface Subtask {
@@ -106,6 +108,8 @@ export interface FocusSession {
   focused?: number
   /** ghi chú sau phiên: đã làm được gì */
   note?: string
+  /** mục tiêu mà phiên này dành cho */
+  goalId?: string | null
 }
 
 export type PlantKind = 'sprout' | 'tulip' | 'bamboo' | 'pine' | 'sakura' | 'cactus' | 'sunflower' | 'maple' | 'lavender' | 'bonsai'

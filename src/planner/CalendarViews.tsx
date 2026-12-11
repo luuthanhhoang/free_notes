@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { ChevronLeft, ChevronRight, GraduationCap, MapPin, Play } from 'lucide-react'
+import { ChevronLeft, ChevronRight, GraduationCap, MapPin, Play, Target } from 'lucide-react'
+import { goGoals } from '@/lib/app'
 import type { PageMeta } from '@/db'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -10,12 +11,44 @@ import type { Occ } from './TimeGrid'
 
 const WD_MON = [1, 2, 3, 4, 5, 6, 0]
 
+/** Hạn của một mục tiêu trên lịch (mục tiêu gắn kỳ thi thì kỳ thi đã có mặt, không vẽ lại) */
+export interface GoalMark {
+  id: string
+  title: string
+  color: string
+  /** “3/5 cột mốc”, “12/40 giờ”… */
+  progress?: string
+}
+
+/** Dòng hạn mục tiêu: cờ màu, bấm mở trang mục tiêu */
+export function GoalMarkButton({ m, dense }: { m: GoalMark; dense?: boolean }) {
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation()
+        goGoals(m.id)
+      }}
+      title={`Hạn mục tiêu: ${m.title}${m.progress ? ' · ' + m.progress : ''}`}
+      className={cn(
+        'flex w-full min-w-0 items-center gap-1 truncate rounded text-left font-medium hover:brightness-95',
+        dense ? 'px-1 py-px text-[11px]' : 'gap-2 rounded-xl px-2 py-1.5 text-sm',
+      )}
+      style={{ background: `color-mix(in oklab, ${m.color} 16%, transparent)` }}
+    >
+      <Target className={cn('shrink-0', dense ? 'size-3' : 'size-4')} style={{ color: m.color }} />
+      <span className="truncate">{dense ? m.title : `Hạn mục tiêu: ${m.title}`}</span>
+      {!dense && m.progress && <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground tabular-nums">{m.progress}</span>}
+    </button>
+  )
+}
+
 /* ---------- Tháng ---------- */
 
 export function MonthView({
   anchor,
   occByDay,
   tasksByDay,
+  goalsByDay,
   narrow,
   onPickDay,
   onOpenEvent,
@@ -24,6 +57,7 @@ export function MonthView({
   anchor: Date
   occByDay: Map<string, Occ[]>
   tasksByDay: Map<string, Task[]>
+  goalsByDay?: Map<string, GoalMark[]>
   narrow: boolean
   onPickDay: (d: Date, open: boolean) => void
   onOpenEvent: (o: Occ) => void
@@ -35,6 +69,7 @@ export function MonthView({
   const sel = dayKey(anchor)
   const selOcc = occByDay.get(sel) ?? []
   const selTasks = tasksByDay.get(sel) ?? []
+  const selGoals = goalsByDay?.get(sel) ?? []
   return (
     <div className="flex min-h-full flex-col">
       <div className="grid shrink-0 grid-cols-7 border-b text-center text-[11px] font-medium text-muted-foreground">
@@ -49,9 +84,10 @@ export function MonthView({
           const k = dayKey(d)
           const occ = occByDay.get(k) ?? []
           const tasks = (tasksByDay.get(k) ?? []).filter((t) => t.status !== 'done')
+          const goals = goalsByDay?.get(k) ?? []
           const out = d.getMonth() !== month
           const items = [...occ.map((o) => ({ kind: 'e' as const, o })), ...tasks.map((t) => ({ kind: 't' as const, t }))]
-          const max = 3
+          const max = Math.max(1, 3 - goals.length)
           return (
             <div
               key={k}
@@ -67,7 +103,7 @@ export function MonthView({
                 {/* Số ngày là nút thật: Tab tới, Enter chọn ngày (nhấp ô vẫn như cũ) */}
                 <button
                   type="button"
-                  aria-label={d.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }) + (items.length ? `, ${items.length} mục` : '')}
+                  aria-label={d.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }) + (items.length ? `, ${items.length} mục` : '') + (goals.length ? `, hạn ${goals.length} mục tiêu` : '')}
                   aria-current={k === today ? 'date' : undefined}
                   aria-pressed={narrow ? k === sel : undefined}
                   className={cn(
@@ -85,9 +121,15 @@ export function MonthView({
                     <span key={o.e.id + o.at} className={cn('size-1.5 rounded-full', o.e.type === 'exam' && 'ring-1 ring-foreground/40')} style={{ background: o.e.color }} />
                   ))}
                   {tasks.length > 0 && <span className="size-1.5 rounded-full border border-muted-foreground/60" />}
+                  {goals.map((g) => (
+                    <Target key={g.id} className="size-2.5" style={{ color: g.color }} aria-hidden />
+                  ))}
                 </div>
               ) : (
                 <div className="mt-0.5 space-y-0.5">
+                  {goals.map((g) => (
+                    <GoalMarkButton key={g.id} m={g} dense />
+                  ))}
                   {items.slice(0, max).map((it) =>
                     it.kind === 'e' ? (
                       <button
@@ -127,8 +169,8 @@ export function MonthView({
       {narrow && (
         <div className="px-3 pt-3 pb-24">
           <h3 className="mb-1.5 px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{dayLabel(sel)}</h3>
-          <DayList occ={selOcc} tasks={selTasks} now={Date.now()} onOpenEvent={onOpenEvent} onOpenTask={onOpenTask} />
-          {!selOcc.length && !selTasks.length && <p className="px-1 py-3 text-sm text-muted-foreground">Không có lịch hay việc nào.</p>}
+          <DayList occ={selOcc} tasks={selTasks} goals={selGoals} now={Date.now()} onOpenEvent={onOpenEvent} onOpenTask={onOpenTask} />
+          {!selOcc.length && !selTasks.length && !selGoals.length && <p className="px-1 py-3 text-sm text-muted-foreground">Không có lịch hay việc nào.</p>}
         </div>
       )}
     </div>
@@ -141,6 +183,7 @@ export function AgendaView({
   anchor,
   occByDay,
   tasksByDay,
+  goalsByDay,
   pages,
   now,
   days,
@@ -152,6 +195,7 @@ export function AgendaView({
   anchor: Date
   occByDay: Map<string, Occ[]>
   tasksByDay: Map<string, Task[]>
+  goalsByDay?: Map<string, GoalMark[]>
   pages: Map<string, PageMeta>
   now: number
   days: number
@@ -162,7 +206,7 @@ export function AgendaView({
 }) {
   const list = Array.from({ length: days }, (_, i) => addDays(startOfDay(anchor), i)).filter((d) => {
     const k = dayKey(d)
-    return occByDay.get(k)?.length || tasksByDay.get(k)?.some((t) => t.status !== 'done')
+    return occByDay.get(k)?.length || tasksByDay.get(k)?.some((t) => t.status !== 'done') || goalsByDay?.get(k)?.length
   })
   return (
     <div className="mx-auto max-w-2xl px-4 pt-4 pb-24 sm:px-6">
@@ -176,7 +220,7 @@ export function AgendaView({
               <div className="text-[10.5px] text-muted-foreground">th {d.getMonth() + 1}</div>
             </div>
             <div className="min-w-0 flex-1">
-              <DayList occ={occByDay.get(k) ?? []} tasks={(tasksByDay.get(k) ?? []).filter((t) => t.status !== 'done')} pages={pages} now={now} onOpenEvent={onOpenEvent} onOpenTask={onOpenTask} onStudy={onStudy} />
+              <DayList occ={occByDay.get(k) ?? []} tasks={(tasksByDay.get(k) ?? []).filter((t) => t.status !== 'done')} goals={goalsByDay?.get(k)} pages={pages} now={now} onOpenEvent={onOpenEvent} onOpenTask={onOpenTask} onStudy={onStudy} />
             </div>
           </section>
         )
@@ -199,6 +243,7 @@ export function AgendaView({
 export function DayList({
   occ,
   tasks,
+  goals,
   pages,
   now,
   onOpenEvent,
@@ -207,6 +252,7 @@ export function DayList({
 }: {
   occ: Occ[]
   tasks: Task[]
+  goals?: GoalMark[]
   pages?: Map<string, PageMeta>
   now: number
   onOpenEvent: (o: Occ) => void
@@ -215,6 +261,11 @@ export function DayList({
 }) {
   return (
     <ul className="space-y-1">
+      {goals?.map((g) => (
+        <li key={g.id}>
+          <GoalMarkButton m={g} />
+        </li>
+      ))}
       {occ.map((o) => {
         const page = o.e.pageId ? pages?.get(o.e.pageId) : null
         const exam = o.e.type === 'exam'

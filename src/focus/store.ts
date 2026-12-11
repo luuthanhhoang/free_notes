@@ -27,6 +27,8 @@ export interface FocusState {
   pageId: string | null
   /** buổi học (lịch) đang học */
   eventId: string | null
+  /** mục tiêu mà phiên này dành cho (trạng thái lưu từ bản cũ có thể thiếu) */
+  goalId?: string | null
   /** chế độ nghiêm: rời Mực quá 15 giây thì cây héo */
   strict: boolean
   /** số phiên tập trung đã xong liên tiếp (để chèn nghỉ dài) */
@@ -82,6 +84,7 @@ const IDLE: FocusState = {
   taskId: null,
   pageId: null,
   eventId: null,
+  goalId: null,
   strict: false,
   streak: 0,
   awaySince: null,
@@ -211,12 +214,12 @@ export function useNow(active = true, every = 1000) {
 
 /* ---------- Thao tác ---------- */
 
-export function startFocus(opts: Partial<Pick<FocusState, 'label' | 'taskId' | 'pageId' | 'eventId' | 'plant' | 'strict' | 'mode'>> & { minutes?: number } = {}) {
+export function startFocus(opts: Partial<Pick<FocusState, 'label' | 'taskId' | 'pageId' | 'eventId' | 'goalId' | 'plant' | 'strict' | 'mode'>> & { minutes?: number } = {}) {
   if (opts.taskId) void markDoing(opts.taskId)
   // Đang tập trung → không bỏ phiên, chỉ chuyển phiên sang nội dung mới
   if (state.phase === 'focus') {
     if (opts.label !== undefined || opts.taskId !== undefined) {
-      set({ label: opts.label ?? state.label, taskId: opts.taskId ?? null, pageId: opts.pageId ?? state.pageId, eventId: opts.eventId ?? null })
+      set({ label: opts.label ?? state.label, taskId: opts.taskId ?? null, pageId: opts.pageId ?? state.pageId, eventId: opts.eventId ?? null, goalId: opts.goalId ?? null })
       toast(`Phiên đang chạy giờ dành cho: ${opts.label || 'việc mới'}`)
     }
     return
@@ -236,6 +239,7 @@ export function startFocus(opts: Partial<Pick<FocusState, 'label' | 'taskId' | '
     taskId: opts.taskId ?? null,
     pageId: opts.pageId ?? null,
     eventId: opts.eventId ?? null,
+    goalId: opts.goalId ?? null,
     streak: state.phase === 'break' || state.phase === 'idle' ? state.streak : 0,
   })
 }
@@ -261,6 +265,7 @@ async function record(result: 'grown' | 'withered', end = Date.now(), focused = 
     taskId: s.taskId,
     pageId: s.pageId,
     eventId: s.eventId,
+    ...(s.goalId ? { goalId: s.goalId } : {}),
     focused,
   }
   return { id: await putItem('focus', session), session }
@@ -301,7 +306,7 @@ async function complete() {
   notify('Hoàn thành phiên tập trung 🌳', `${mins} phút${s.label ? ` · ${s.label}` : ''}. Nghỉ một chút nhé!`)
   if (prefs.autoBreak && s.mode === 'timer') {
     const long = streak % 4 === 0
-    set({ ...IDLE, phase: 'break', mode: 'timer', planned: (long ? prefs.longBreakMinutes : prefs.breakMinutes) * 60_000, startedAt: end, plant: s.plant, streak, label: s.label, taskId: s.taskId, pageId: s.pageId, eventId: s.eventId })
+    set({ ...IDLE, phase: 'break', mode: 'timer', planned: (long ? prefs.longBreakMinutes : prefs.breakMinutes) * 60_000, startedAt: end, plant: s.plant, streak, label: s.label, taskId: s.taskId, pageId: s.pageId, eventId: s.eventId, goalId: s.goalId ?? null })
   } else set({ ...IDLE, streak })
   const taskId = s.taskId
   toast(`Đã trồng thêm một cây (${mins} phút). Giỏi lắm!`, taskId ? { label: 'Xong việc', run: () => void finishTask(taskId).then(() => recap?.taskId === taskId && setRecap({ ...recap, taskId: null })) } : undefined)
@@ -312,11 +317,11 @@ export function startBreak(minutes = prefs.breakMinutes) {
   set({ ...IDLE, phase: 'break', mode: 'timer', planned: minutes * 60_000, startedAt: Date.now(), streak: state.streak })
 }
 export function skipBreak() {
-  set({ ...IDLE, streak: state.streak, label: state.label, taskId: state.taskId, pageId: state.pageId, eventId: state.eventId })
+  set({ ...IDLE, streak: state.streak, label: state.label, taskId: state.taskId, pageId: state.pageId, eventId: state.eventId, goalId: state.goalId ?? null })
 }
 /** Hết giờ nghỉ → vào phiên mới luôn với cùng việc đang làm */
 export function nextFocus() {
-  startFocus({ label: state.label, taskId: state.taskId, pageId: state.pageId, eventId: state.eventId })
+  startFocus({ label: state.label, taskId: state.taskId, pageId: state.pageId, eventId: state.eventId, goalId: state.goalId ?? null })
 }
 /** Thêm/bớt phút (luôn chừa lại ít nhất 1 phút) */
 export function addMinutes(n: number) {
@@ -351,12 +356,12 @@ function tick() {
       if (prefs.sound) chime('break')
       notify('Hết giờ nghỉ', 'Sẵn sàng cho phiên tiếp theo chưa?')
       if (prefs.autoNext) {
-        const { label, taskId, pageId, eventId } = state
+        const { label, taskId, pageId, eventId, goalId } = state
         set({ ...IDLE, streak: state.streak })
-        startFocus({ label, taskId, pageId, eventId })
+        startFocus({ label, taskId, pageId, eventId, goalId })
         toast('Hết giờ nghỉ — đã vào phiên mới.')
       } else {
-        set({ ...IDLE, streak: state.streak, label: state.label, taskId: state.taskId, pageId: state.pageId, eventId: state.eventId, phase: 'idle' })
+        set({ ...IDLE, streak: state.streak, label: state.label, taskId: state.taskId, pageId: state.pageId, eventId: state.eventId, goalId: state.goalId ?? null, phase: 'idle' })
         toast('Hết giờ nghỉ — bấm Bắt đầu để vào phiên mới.', { label: 'Bắt đầu', run: nextFocus })
       }
     }

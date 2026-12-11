@@ -17,13 +17,15 @@ import {
   Repeat as RepeatIcon,
   Sun,
   Sunrise,
+  Target,
   Timer,
   Trash2,
   X,
 } from 'lucide-react'
 import { nanoid } from 'nanoid'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type PageMeta } from '@/db'
-import { goCalendar, normalize, openPage, pageTitle, toast, usePages } from '@/lib/app'
+import { goCalendar, goGoals, normalize, openPage, pageTitle, toast, usePages } from '@/lib/app'
 import { toast as sonner } from '@/lib/toast'
 import { SHEET, timeWords, WhenPanel, whenLabel } from './WhenPicker'
 import { cn } from '@/lib/utils'
@@ -198,7 +200,7 @@ export async function deleteTask(t: Task) {
 
 export function focusOnTask(t: Task) {
   const running = getFocus().phase === 'focus'
-  startFocus({ label: t.title, taskId: t.id, pageId: t.pageId ?? null })
+  startFocus({ label: t.title, taskId: t.id, pageId: t.pageId ?? null, goalId: t.goalId ?? null })
   if (t.status === 'todo') patchItem('task', t.id, { status: 'doing' })
   if (!running) toast(`Bắt đầu tập trung: ${t.title}`)
 }
@@ -432,6 +434,7 @@ export const TaskRow = memo(function TaskRow({
                 ),
               )}
               <PageChip page={page} />
+              {t.goalId && <GoalChip id={t.goalId} />}
               {list && (
                 <span className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground">
                   <span className="size-2 rounded-full" style={{ background: list.color }} />
@@ -526,6 +529,14 @@ function TaskMenu({ t, lists }: { t: Task; lists: TaskList[] }) {
                 {t.listId === l.id && <Check className="ml-auto" />}
               </DropdownMenuItem>
             ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <Target /> Góp vào mục tiêu
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-56">
+            <GoalMenuItems value={t.goalId ?? null} onPick={(id) => patchItem('task', t.id, { goalId: id })} />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuItem onSelect={() => autoSchedule(t)}>
@@ -829,6 +840,7 @@ export function TaskDialog({ task, lists, onClose, pomos }: { task: Task | null;
               ))}
             </div>
           </Field>
+          <GoalField value={task.goalId ?? null} onChange={(goalId) => set({ goalId })} />
           <Field icon={<Timer />} label="Phiên">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="tabular-nums">Đã làm {pomos ?? 0} · dự kiến</span>
@@ -936,6 +948,7 @@ export async function createTaskFrom(parsed: QuickParse, defaults: Partial<Task>
     tags: parsed.tags.length ? parsed.tags : (defaults.tags ?? []),
     listId: list?.id ?? defaults.listId ?? null,
     pageId: defaults.pageId ?? null,
+    goalId: defaults.goalId ?? null,
     repeat: parsed.repeat ?? null,
     minutes: parsed.minutes ?? null,
     order: defaults.order ?? Date.now(),
@@ -944,3 +957,71 @@ export async function createTaskFrom(parsed: QuickParse, defaults: Partial<Task>
 }
 
 export const fmtTime = (h: number, m: number) => `${pad(h)}:${pad(m)}`
+
+/* ---------- Mục tiêu ---------- */
+
+/** Mục tiêu đang theo đuổi (chỉ đọc khi phần giao diện cần — menu mở, hộp thoại mở, việc có gắn) */
+function useGoalList() {
+  return useLiveQuery(async () => (await db.items.where('kind').equals('goal').toArray()).filter((r) => !r.deleted).map((r) => ({ id: r.id, title: String(r.data.title ?? ''), color: String(r.data.color ?? ''), status: r.data.status as string })), [])
+}
+
+function GoalChip({ id }: { id: string }) {
+  const g = useLiveQuery(async () => {
+    const r = await db.items.get(id)
+    return r && !r.deleted ? { title: String(r.data.title ?? ''), color: String(r.data.color ?? '') } : null
+  }, [id])
+  if (!g) return null
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation()
+        goGoals(id)
+      }}
+      className="inline-flex max-w-44 items-center gap-1 rounded text-[11.5px] text-muted-foreground hover:text-foreground"
+      title={`Góp vào mục tiêu: ${g.title}`}
+    >
+      <Target className="size-3 shrink-0" style={{ color: g.color }} />
+      <span className="truncate">{g.title}</span>
+    </button>
+  )
+}
+
+function GoalMenuItems({ value, onPick }: { value: string | null; onPick: (id: string | null) => void }) {
+  const goals = useGoalList()?.filter((g) => g.status === 'active' || g.id === value)
+  return (
+    <>
+      <DropdownMenuItem onSelect={() => onPick(null)}>
+        Không gắn {!value && <Check className="ml-auto" />}
+      </DropdownMenuItem>
+      {goals?.map((g) => (
+        <DropdownMenuItem key={g.id} onSelect={() => onPick(g.id)}>
+          <Target style={{ color: g.color }} /> <span className="truncate">{g.title}</span>
+          {value === g.id && <Check className="ml-auto" />}
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={() => void import('@/goals/open').then((m) => m.openGoalDialog({ onCreated: (id) => onPick(id) }))}>
+        <Plus /> Mục tiêu mới…
+      </DropdownMenuItem>
+    </>
+  )
+}
+
+function GoalField({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
+  const goals = useGoalList()?.filter((g) => g.status === 'active' || g.id === value)
+  if (!goals?.length && !value) return null
+  return (
+    <Field icon={<Target />} label="Mục tiêu">
+      <div className="flex flex-wrap gap-1.5">
+        <Chip active={!value} onClick={() => onChange(null)}>
+          Không gắn
+        </Chip>
+        {goals?.map((g) => (
+          <Chip key={g.id} active={value === g.id} onClick={() => onChange(g.id)}>
+            <Target className="size-3" style={{ color: g.color }} /> {g.title}
+          </Chip>
+        ))}
+      </div>
+    </Field>
+  )
+}

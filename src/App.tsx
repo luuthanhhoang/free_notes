@@ -33,6 +33,7 @@ const RecordingsPage = lazy(() => import('@/audio/RecordingsPage'))
 const AudioLayer = lazy(() => import('@/audio/AudioLayer'))
 const SubjectPage = lazy(() => import('@/subjects/SubjectPage'))
 const RecapPage = lazy(() => import('@/recap/RecapPage'))
+const GoalsPage = lazy(() => import('@/goals/GoalsPage'))
 // Các lớp ít dùng ngay lúc mở: bảng lệnh và Cài đặt nạp khi mở lần đầu (và nạp sẵn lúc rảnh),
 // tra cứu và nhắc hẹn gắn vào sau lần vẽ đầu
 const loadPalette = () => import('@/components/CommandPalette')
@@ -187,6 +188,7 @@ function Workspace() {
   else if (route.name === 'recordings') view = <RecordingsPage tab={route.tab} />
   else if (route.name === 'subject') view = <SubjectPage folderId={route.id} />
   else if (route.name === 'recap') view = <RecapPage period={route.period} />
+  else if (route.name === 'goals') view = <GoalsPage id={route.id} />
   else if (route.name === 'page') {
     if (meta === undefined) view = null
     else if (!meta || meta.trashed || meta.deleted) view = <Missing />

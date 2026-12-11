@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { Bell, BookOpen, CalendarPlus, Clock, FileText, GraduationCap, MapPin, NotebookPen, Play, Repeat as RepeatIcon, Trash2 } from 'lucide-react'
-import { toast, usePages } from '@/lib/app'
+import { Bell, BookOpen, CalendarPlus, Clock, FileText, GraduationCap, MapPin, NotebookPen, Play, Repeat as RepeatIcon, Target, Trash2 } from 'lucide-react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from '@/db'
+import { goGoals, toast, usePages } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -316,6 +318,7 @@ export function EventDialog({ draft, onClose }: { draft: EventDraft; onClose: ()
             <CalendarPlus /> <span className="max-sm:hidden">Thêm vào lịch máy</span>
           </Button>
           <div className="ml-auto flex gap-1.5">
+            {!isNew && type === 'exam' && <ExamGoalButton eventId={draft.id!} title={title.trim() || draft.title || 'Kỳ thi'} color={color} onDone={onClose} />}
             {!isNew && (
               <Button variant="outline" size="sm" onClick={studyNow} title="Bắt đầu phiên tập trung bằng thời lượng buổi học">
                 <Play className="fill-current" /> Học ngay
@@ -352,4 +355,27 @@ export function downloadIcs(...events: StudyEvent[]) {
   a.download = events.length === 1 ? `${events[0].title || 'lich-hoc'}.ics` : 'lich-hoc-muc.ics'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+}
+
+/** Kỳ thi ↔ mục tiêu: đã có mục tiêu gắn kỳ thi thì mở nó, chưa có thì đặt (ngày đích đi theo kỳ thi) */
+function ExamGoalButton({ eventId, title, color, onDone }: { eventId: string; title: string; color: string; onDone: () => void }) {
+  const goal = useLiveQuery(
+    async () => (await db.items.where('kind').equals('goal').toArray()).find((r) => !r.deleted && r.data.eventId === eventId && r.data.status === 'active')?.id ?? null,
+    [eventId],
+  )
+  if (goal === undefined) return null
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      title={goal ? 'Mở mục tiêu gắn với kỳ thi này' : 'Đặt mục tiêu ôn thi: đếm ngược tới kỳ thi, chia cột mốc, tính giờ học'}
+      onClick={() => {
+        onDone()
+        if (goal) goGoals(goal)
+        else void import('@/goals/open').then((m) => m.openGoalDialog({ draft: { title: `Ôn thi ${title.replace(/^thi\s+/i, '')}`, eventId, measure: 'milestones', color } }))
+      }}
+    >
+      <Target /> <span className="max-sm:hidden">{goal ? 'Mục tiêu' : 'Đặt mục tiêu'}</span>
+    </Button>
+  )
 }

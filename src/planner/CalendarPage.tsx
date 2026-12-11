@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Download, GraduationCap, Hourglass, MoreHorizontal, Plus, Upload, X } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Download, GraduationCap, Hourglass, MoreHorizontal, Plus, Target, Upload, X } from 'lucide-react'
 import { SidebarToggle } from '@/components/Topbar'
-import { navigate, openPage, pageTitle, pickFile, toast, usePages, useRoute } from '@/lib/app'
+import { goGoals, navigate, openPage, pageTitle, pickFile, toast, usePages, useRoute } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -34,7 +34,10 @@ import { calendarIcs, daysUntil, detachOccurrence, idFromUid, parseIcs, shiftSer
 import { EventDialog, type EventDraft } from './EventDialog'
 import { CheckCircle, fmtMinutes, TaskDialog, toggleTask } from './shared'
 import { HOUR, TimeGrid, type DragCommit, type DragInit, type Occ } from './TimeGrid'
-import { AgendaView, MiniMonth, MonthView, WeekStrip } from './CalendarViews'
+import { AgendaView, GoalMarkButton, MiniMonth, MonthView, WeekStrip, type GoalMark } from './CalendarViews'
+import { useActiveGoals } from '@/goals/store'
+import { ProgressRing } from '@/goals/ui'
+import { countdownLabel } from '@/goals/model'
 
 export type { Occ } from './TimeGrid'
 
@@ -175,6 +178,19 @@ export default function CalendarPage() {
   }, [flash, timedTasks, h0])
 
   // Khung bên: lịch thi sắp tới & việc chưa xếp giờ
+  // Mục tiêu: hạn hiện trên ô ngày (mục tiêu gắn kỳ thi thì kỳ thi đã có mặt), danh sách ở khung bên
+  const goals = useActiveGoals()
+  const goalsByDay = useMemo(() => {
+    const m = new Map<string, GoalMark[]>()
+    for (const v of goals ?? []) {
+      if (!v.target || v.target.event) continue
+      const k = dayKey(v.target.at)
+      m.set(k, [...(m.get(k) ?? []), { id: v.g.id, title: v.g.title, color: v.g.color, progress: v.progress.value !== null ? v.progress.label : undefined }])
+    }
+    return m
+  }, [goals])
+  /** kỳ thi → mục tiêu gắn với nó */
+  const goalOfEvent = useMemo(() => new Map((goals ?? []).filter((v) => v.g.eventId).map((v) => [v.g.eventId!, v])), [goals])
   const exams = useMemo(() => {
     const from = startOfDay(now).getTime()
     const out: Occ[] = []
@@ -427,7 +443,8 @@ export default function CalendarPage() {
                 const k = dayKey(d)
                 const isToday = k === todayKey()
                 const dayTasks = (tasksByDay.get(k) ?? []).filter((t) => !t.dueTime)
-                if (narrow && view === 'day' && !dayTasks.length) return <div key={k} className="flex-1" />
+                const dayGoals = goalsByDay.get(k) ?? []
+                if (narrow && view === 'day' && !dayTasks.length && !dayGoals.length) return <div key={k} className="flex-1" />
                 return (
                   <div key={k} className="min-w-0 flex-1 border-l px-1.5 py-1.5">
                     {!(narrow && view === 'day') && (
@@ -437,6 +454,9 @@ export default function CalendarPage() {
                       </button>
                     )}
                     <div className="mt-1 space-y-0.5">
+                      {dayGoals.map((g) => (
+                        <GoalMarkButton key={g.id} m={g} dense />
+                      ))}
                       {dayTasks.slice(0, 3).map((t) => (
                         <div key={t.id} className="flex items-center gap-1.5 rounded-md px-1 py-0.5 text-[11.5px] hover:bg-accent">
                           <CheckCircle size={15} done={t.status === 'done'} priority={t.priority} onToggle={() => toggleTask(t)} />
@@ -486,6 +506,7 @@ export default function CalendarPage() {
                 anchor={anchor}
                 occByDay={occByDay}
                 tasksByDay={tasksByDay}
+                goalsByDay={goalsByDay}
                 narrow={narrow}
                 onPickDay={(d, open) => {
                   setAnchor(startOfDay(d))
@@ -499,6 +520,7 @@ export default function CalendarPage() {
                 anchor={anchor}
                 occByDay={occByDay}
                 tasksByDay={tasksByDay}
+                goalsByDay={goalsByDay}
                 pages={pageById}
                 now={now}
                 days={agendaDays}
@@ -537,6 +559,15 @@ export default function CalendarPage() {
                               {dayLabel(dayKey(o.at))} · {hhmm(o.at)}
                               {o.e.place ? ` · ${o.e.place}` : ''}
                             </span>
+                            {goalOfEvent.get(o.e.id) && (
+                              <span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                                <Target className="size-3 shrink-0" style={{ color: goalOfEvent.get(o.e.id)!.g.color }} />
+                                <span className="truncate">
+                                  {goalOfEvent.get(o.e.id)!.g.title}
+                                  {goalOfEvent.get(o.e.id)!.progress.value !== null ? ` · ${Math.round(goalOfEvent.get(o.e.id)!.progress.value! * 100)}%` : ''}
+                                </span>
+                              </span>
+                            )}
                           </span>
                         </button>
                       </li>
@@ -549,6 +580,37 @@ export default function CalendarPage() {
                   className="w-full rounded-lg border border-dashed px-3 py-2.5 text-left text-xs text-muted-foreground hover:bg-accent/50"
                 >
                   Chưa có lịch thi. <span className="text-ink">Thêm lịch thi →</span>
+                </button>
+              )}
+            </section>
+
+            <section>
+              <h3 className="mb-1.5 flex items-center gap-1.5 px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                <Target className="size-3.5" /> Mục tiêu
+              </h3>
+              {goals?.length ? (
+                <ul className="space-y-0.5">
+                  {goals.slice(0, 5).map((v) => (
+                    <li key={v.g.id}>
+                      <button onClick={() => goGoals(v.g.id)} className="flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-accent/60">
+                        <ProgressRing value={v.progress.value ?? v.pace?.elapsed ?? null} color={v.g.color} size={22} stroke={2.6} className="text-foreground" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{v.g.title}</span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {v.days !== null ? countdownLabel(v.days) : 'Không đặt hạn'}
+                            {v.progress.value !== null ? ` · ${v.progress.label}` : ''}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <button
+                  onClick={() => void import('@/goals/open').then((m) => m.openGoalDialog({ dueMode: exams.length ? 'event' : 'date' }))}
+                  className="w-full rounded-lg border border-dashed px-3 py-2.5 text-left text-xs text-muted-foreground hover:bg-accent/50"
+                >
+                  Chưa có mục tiêu. <span className="text-ink">Đặt mục tiêu →</span>
                 </button>
               )}
             </section>
