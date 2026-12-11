@@ -259,3 +259,21 @@ export function whenLabel(at: number, now: number): string {
   const wd = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][t.getDay()]
   return d < 7 ? `${wd} ${hm}` : `${wd} ${t.getDate()}/${t.getMonth() + 1} ${hm}`
 }
+
+/* ---------- Thư mục con thành không gian ---------- */
+
+/** Thư mục cha còn sống của một trang (null nếu nằm ở gốc hoặc cha đã vào thùng rác) */
+export function containerOf<P extends PageLike>(id: string, pages: readonly P[]): P | null {
+  const me = pages.find((p) => p.id === id)
+  if (!me?.parentId) return null
+  const parent = pages.find((p) => p.id === me.parentId)
+  return parent && !parent.trashed && !parent.deleted ? parent : null
+}
+
+/** Đánh dấu thư mục thành không gian: ở gốc → làm ngay; nằm trong thư mục khác → hỏi trước (chuyển ra ngoài hay giữ chỗ cũ) */
+export type MakeSpacePlan<P extends PageLike = PageLike> = { nested: false } | { nested: true; parent: P }
+
+export function makeSpacePlan<P extends PageLike>(folderId: string, pages: readonly P[]): MakeSpacePlan<P> {
+  const parent = containerOf(folderId, pages)
+  return parent ? { nested: true, parent } : { nested: false }
+}

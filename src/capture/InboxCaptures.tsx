@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AudioLines, CheckSquare, Copy, FileText, GraduationCap, Image as ImageIcon, Layers, Link2, Loader2, Play, StickyNote, Trash2 } from 'lucide-react'
+import { SpaceIcon } from '@/components/concepts'
+import { AudioLines, CheckSquare, Copy, FileText, Image as ImageIcon, Layers, Link2, Loader2, Play, StickyNote, Trash2 } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type PageMeta } from '@/db'
 import { openPage, pageTitle, relativeTime, toast, usePages } from '@/lib/app'
@@ -212,7 +213,7 @@ function CaptureRow({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button className={chip} disabled={busy}>
-                <GraduationCap /> Vào không gian…
+                <SpaceIcon /> Vào không gian…
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-52">

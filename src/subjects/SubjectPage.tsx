@@ -39,7 +39,10 @@ import { Counts } from '@/review/ui'
 import { fmtTime } from '@/audio/logic'
 import type { Memo } from '@/audio/memos'
 import { exams, focusMinutes, gather, nextClass, openTasks, resolver, taskStats, upcoming, weekBars, whenLabel, type Subject } from './model'
-import { goSubject, markSubject, useSubjects } from './store'
+import { useSubjects } from './store'
+import { containerOf } from './model'
+import { useMakeSpace } from './MakeSpace'
+import { SpaceIcon, SPACE_IS_LABEL } from '@/components/concepts'
 import { dropOnSubject, isFileDrag, isPageDrag, PAGE_MIME } from './move'
 import { SubjectDialog } from './SubjectDialog'
 import { useSubjectCards } from './useSubjectCards'
@@ -93,6 +96,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
   )
   const cards = useSubjectCards(folder.id, pages)
   const name = pageTitle(folder)
+  const parent = useMemo(() => containerOf(folder.id, pages), [folder.id, pages])
   const today = todayKey()
   const pageById = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages])
   const pomos = useMemo(() => focusByTask(data.focus), [data.focus])
@@ -211,7 +215,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
             style={{ background: `color-mix(in oklab, ${subject.color} 16%, var(--card))` }}
             aria-label="Sửa thông tin không gian"
           >
-            {folder.icon || <GraduationCap className="size-7" style={{ color: subject.color }} strokeWidth={1.6} />}
+            {folder.icon || <SpaceIcon className="size-7" style={{ color: subject.color }} strokeWidth={1.6} />}
           </button>
           <div className="min-w-0 flex-1 pt-0.5">
             <div className="flex items-center gap-2 text-xs font-medium tracking-wide" style={{ color: `color-mix(in oklab, ${subject.color} 55%, var(--foreground))` }}>
@@ -219,6 +223,16 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
               {subject.code ? subject.code.toUpperCase() : 'Không gian'}
             </div>
             <h1 className="mt-0.5 truncate font-heading text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">{name}</h1>
+            {parent && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Nằm trong thư mục{' '}
+                <button onClick={() => openPage(parent.id)} className="inline-flex items-center gap-1 font-medium text-foreground/80 underline-offset-2 hover:text-foreground hover:underline">
+                  <PageIcon meta={parent} size={13} />
+                  {pageTitle(parent)}
+                </button>
+                <span className="max-sm:hidden"> · cùng một thư mục, không phải bản sao</span>
+              </p>
+            )}
             {(subject.teacher || subject.room) && (
               <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
                 {subject.teacher && (
@@ -789,14 +803,15 @@ function NotFound() {
 /** Thư mục chưa phải môn (vd: môn vừa bỏ đánh dấu trên máy khác) → một chạm để biến thành môn */
 function NotSubject({ folder }: { folder: PageMeta }) {
   const busy = useRef(false)
+  const { makeSpace, dialog } = useMakeSpace()
   return (
     <div className="grid h-full place-items-center p-6 text-center">
       <div className="max-w-sm">
         <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
-          <GraduationCap className="size-6" />
+          <SpaceIcon className="size-6" />
         </span>
         <p className="mt-3 font-heading text-2xl font-semibold">“{pageTitle(folder)}” chưa là không gian</p>
-        <p className="mt-2 text-sm text-muted-foreground">Biến thư mục thành không gian để gom ghi chú, thẻ, việc, lịch và thời gian tập trung về một chỗ.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Biến thư mục thành không gian để gom ghi chú, thẻ, việc, lịch và thời gian tập trung về một chỗ. {SPACE_IS_LABEL}</p>
         <div className="mt-5 flex justify-center gap-2">
           <Button variant="outline" onClick={() => openPage(folder.id)}>
             Mở thư mục
@@ -805,13 +820,14 @@ function NotSubject({ folder }: { folder: PageMeta }) {
             onClick={async () => {
               if (busy.current) return
               busy.current = true
-              await markSubject(folder.id)
-              goSubject(folder.id)
+              await makeSpace(folder.id)
+              busy.current = false
             }}
           >
-            <GraduationCap /> Biến thành không gian
+            <SpaceIcon /> Biến thành không gian
           </Button>
         </div>
+        {dialog}
       </div>
     </div>
   )

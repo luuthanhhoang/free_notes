@@ -6,9 +6,9 @@
 | --- | --- |
 | **Trang** | trang văn bản hoặc sổ viết tay |
 | **Thư mục** | trang loại `folder`, chứa trang khác |
-| **Môn học** | thư mục được "Biến thành môn học" (dấu `subject` trong `items`) |
+| **Không gian** | thư mục được "Biến thành không gian" (dấu `subject` trong `items`; xem [khai-niem.md](khai-niem.md)) |
 | **Bộ thẻ** | một trang / thư mục có thẻ ghi nhớ trong cây con của nó; trang con là bộ con |
-| **Chuyển vào…** (di chuyển) | đổi chỗ thật: trang đổi `parentId`, chỉ ở một nơi |
+| **Chuyển đến…** (di chuyển) | đổi chỗ thật: trang đổi `parentId`, chỉ ở một nơi |
 | **Liên kết vào…** | trang **không** di chuyển; một nơi khác "dùng" nó. Một bộ liên kết được vào nhiều nơi |
 
 Biểu tượng liên kết duy nhất: `Link2` (lucide); bỏ liên kết: `Unlink`.
@@ -38,7 +38,7 @@ Bộ của một nơi D = thẻ trong cây con của D ∪ thẻ của mọi b�
 
 ## Chỗ trong giao diện
 
-- **Thư mục / Môn học** → khu **Thẻ ôn tập** (`src/links/DeckPanel.tsx`): số cần ôn, **Ôn ngay**, danh sách bộ (con có thẻ + bộ
+- **Thư mục / Không gian** → khu **Thẻ ôn tập** (`src/links/DeckPanel.tsx`): số cần ôn, **Ôn ngay**, danh sách bộ (con có thẻ + bộ
   liên kết có nhãn "liên kết" và nút bỏ liên kết; bộ con chứa liên kết hiện "gồm …"), **Liên kết bộ thẻ**, **Tạo bộ thẻ ở đây**,
   **Nhập bộ Anki/CSV vào đây** (bộ nhập nhận nơi đích). Ở môn học: tab Thẻ.
 - **Trang Ôn tập**: bộ liên kết hiện như bộ con có dấu liên kết dưới nơi dùng nó; bộ gốc hiện "Dùng trong: …" (bấm để đi tới).
