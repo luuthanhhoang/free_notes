@@ -1,6 +1,7 @@
 import Dexie, { type Table, type Transaction } from 'dexie'
 import { nanoid } from 'nanoid'
 import type { JSONContent } from '@tiptap/react'
+import { ensureValidDoc, type ValidateCtx } from '@/editor/validate'
 
 /* ---------- Kiểu dữ liệu ---------- */
 
@@ -343,10 +344,12 @@ export async function createPage(
   kind: PageKind,
   parentId: string | null = null,
   /** id/order: trình nhập (src/importer) cấp sẵn id để liên kết giữa các trang trỏ đúng, và giữ thứ tự gốc */
-  opts: { title?: string; icon?: string; doc?: JSONContent; notebook?: NotebookData; id?: string; order?: number } = {},
+  opts: { title?: string; icon?: string; doc?: JSONContent; notebook?: NotebookData; id?: string; order?: number; validate?: ValidateCtx } = {},
 ): Promise<string> {
   const id = opts.id ?? nanoid(10)
   const now = Date.now()
+  // Kiểm lược đồ trước giao dịch (nạp lược đồ là việc bất đồng bộ ngoài Dexie): nội dung sai không bao giờ vào kho
+  const doc = kind === 'doc' && opts.doc ? (await ensureValidDoc(opts.doc, { pageId: id, where: 'khi tạo trang', ...opts.validate })).doc : undefined
   await db.transaction('rw', db.pages, db.contents, async () => {
     await db.pages.add({
       id,
@@ -362,7 +365,7 @@ export async function createPage(
     })
     await db.contents.add({
       id,
-      doc: kind === 'doc' ? (opts.doc ?? { type: 'doc', content: [{ type: 'paragraph' }] }) : undefined,
+      doc: kind === 'doc' ? (doc ?? { type: 'doc', content: [{ type: 'paragraph' }] }) : undefined,
       notebook: kind === 'notebook' ? (opts.notebook ?? newNotebook()) : undefined,
     })
   })
@@ -474,6 +477,11 @@ export async function duplicatePage(id: string): Promise<string | null> {
   const map = new Map(ids.map((x) => [x, nanoid(10)]))
   const metas = new Map(all.map((p) => [p.id, p]))
   const contents = await db.contents.bulkGet(ids)
+  const docs: (JSONContent | undefined)[] = []
+  for (let i = 0; i < ids.length; i++) {
+    const d = remapPageRefs(contents[i]?.doc, map)
+    docs.push(d ? (await ensureValidDoc(d, { pageId: map.get(ids[i]), where: 'khi nhân bản' })).doc : undefined)
+  }
   const now = Date.now()
   await db.transaction('rw', db.pages, db.contents, async () => {
     for (let i = 0; i < ids.length; i++) {
@@ -493,7 +501,7 @@ export async function duplicatePage(id: string): Promise<string | null> {
         trashed: 0,
       })
       const c = contents[i]
-      await db.contents.add({ id: map.get(old)!, doc: remapPageRefs(c?.doc, map), notebook: copyNotebook(c?.notebook) })
+      await db.contents.add({ id: map.get(old)!, doc: docs[i], notebook: copyNotebook(c?.notebook) })
     }
   })
   return map.get(id)!
@@ -542,6 +550,13 @@ export async function exportBackup() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)
 }
 
+/** Kiểm lược đồ nội dung trang văn bản trong một loạt bản ghi (sao lưu, chép kho) */
+async function validContents(list: PageContent[], where: string): Promise<PageContent[]> {
+  const out: PageContent[] = []
+  for (const c of list) out.push(c?.doc ? { ...c, doc: (await ensureValidDoc(c.doc, { pageId: c.id, where })).doc } : c)
+  return out
+}
+
 export async function importBackup(file: File): Promise<number> {
   const data = JSON.parse(await file.text())
   if (data?.app !== 'muc' || !Array.isArray(data.pages)) throw new Error('Tệp này không phải bản sao lưu của Mực.')
@@ -551,9 +566,10 @@ export async function importBackup(file: File): Promise<number> {
       return { id: f.id, name: f.name, type: f.type, createdAt: f.createdAt, size: blob.size, blob }
     }),
   )
+  const contents = await validContents(data.contents ?? [], 'khi khôi phục sao lưu')
   await db.transaction('rw', [db.pages, db.contents, db.files, db.items], async () => {
     await db.pages.bulkPut(data.pages)
-    await db.contents.bulkPut(data.contents ?? [])
+    await db.contents.bulkPut(contents)
     await db.files.bulkPut(files)
     await db.items.bulkPut(data.items ?? [])
   })
@@ -565,9 +581,10 @@ export async function copyAllFrom(source: MucDB): Promise<number> {
   const [pages, contents, files, items] = await Promise.all([source.pages.toArray(), source.contents.toArray(), source.files.toArray(), source.items.toArray()])
   const live = pages.filter((p) => !p.deleted)
   const liveIds = new Set(live.map((p) => p.id))
+  const liveContents = await validContents(contents.filter((c) => liveIds.has(c.id)).map(strip) as PageContent[], 'khi chép ghi chú')
   await db.transaction('rw', db.pages, db.contents, db.files, async () => {
     await db.pages.bulkPut(live.map(strip) as PageMeta[])
-    await db.contents.bulkPut(contents.filter((c) => liveIds.has(c.id)).map(strip) as PageContent[])
+    await db.contents.bulkPut(liveContents)
     await db.files.bulkPut(files.filter((f) => f.blob).map(strip) as FileRec[])
   })
   await db.items.bulkPut(items.filter((i) => !i.deleted).map(strip) as ItemRec[])

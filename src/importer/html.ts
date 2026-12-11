@@ -57,7 +57,8 @@ export function htmlToBlocks(html: string): HtmlResult {
     const out: NonNullable<JSONContent['marks']> = []
     for (const [m, n] of marks) if (n > 0) out.push(m === 'small' ? SMALL : { type: m })
     if (link) out.push({ type: 'link', attrs: { href: link } })
-    return out
+    // định dạng mã loại trừ mọi định dạng khác trong trình soạn (<pre><b>…</b></pre>)
+    return out.some((m) => m.type === 'code') ? out.filter((m) => m.type === 'code') : out
   }
   const pushText = (t: string) => {
     if (!t) return

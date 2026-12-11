@@ -27,6 +27,7 @@ import { deleteAccount, fetchUsage, updateEmail, updatePassword, updateProfile, 
 import { syncNow } from '@/sync/engine'
 import { Avatar } from './Avatar'
 import { SyncBadge } from './SyncBadge'
+import { ErrorLogSection, ServerGapsNotice } from './DataHealth'
 
 const ImportPanel = lazy(() => import('@/importer/ImportPanel'))
 
@@ -319,6 +320,7 @@ function SyncTab() {
             </Button>
           </div>
           {sync.status === 'error' && <p className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Lỗi đồng bộ: {sync.error}. Mực sẽ tự thử lại.</p>}
+          <ServerGapsNotice />
           {usage && (
             <dl className="mt-4 grid grid-cols-3 gap-3 text-sm">
               {[
@@ -376,6 +378,8 @@ function SyncTab() {
           </Button>
         </div>
       </Section>
+
+      <ErrorLogSection />
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { openPage, toast } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import type { ImportPlan, ImportSource, PlanPage } from './model'
+import { importErrorText } from './errors'
 
 /* Nhập từ app khác: chọn nguồn → đọc tệp (có tiến độ, huỷ được) → xem trước → ghi (có tiến độ, huỷ được) */
 
@@ -12,7 +13,7 @@ type Step =
   | { name: 'reading'; label: string; done: number; total: number }
   | { name: 'preview'; plan: ImportPlan }
   | { name: 'writing'; plan: ImportPlan; done: number; total: number }
-  | { name: 'done'; plan: ImportPlan; rootIds: string[]; created: number }
+  | { name: 'done'; plan: ImportPlan; rootIds: string[]; created: number; repaired: number; repairedPages: number }
 
 const SOURCES: { id: ImportSource; title: string; desc: string; Icon: typeof Layers }[] = [
   { id: 'anki', title: 'Anki', desc: 'Tệp .apkg hoặc .colpkg. Giữ deck con, kiểu thẻ (cơ bản, hai chiều, điền chỗ trống), lịch ôn, ảnh và âm thanh.', Icon: Layers },
@@ -71,7 +72,7 @@ export default function ImportPanel({ onFinish, parentId = null, only, files: in
       setStep({ name: 'preview', plan })
     } catch (e) {
       if (isAbort(e)) return
-      setError(e instanceof Error ? e.message : 'Không đọc được tệp này.')
+      setError(importErrorText(e, files.length === 1 ? files[0].name : undefined))
       setStep({ name: 'pick' })
     }
   }
@@ -87,9 +88,9 @@ export default function ImportPanel({ onFinish, parentId = null, only, files: in
         setStep({ name: 'preview', plan })
         return
       }
-      setStep({ name: 'done', plan, rootIds: r.rootIds, created: r.created })
+      setStep({ name: 'done', plan, rootIds: r.rootIds, created: r.created, repaired: r.repaired, repairedPages: r.repairedPages })
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Nhập không thành công.')
+      setError(`Nhập không thành công: ${importErrorText(e)}`)
       setStep({ name: 'preview', plan })
     }
   }
@@ -142,11 +143,16 @@ export default function ImportPanel({ onFinish, parentId = null, only, files: in
   if (step.name === 'preview') return <Preview plan={step.plan} error={error} onBack={() => setStep({ name: 'pick' })} onImport={() => write(step.plan)} />
 
   if (step.name === 'done') {
-    const { plan, rootIds, created } = step
+    const { plan, rootIds, created, repaired, repairedPages } = step
     return (
       <div className="flex flex-col gap-3 py-6">
         <p className="text-sm font-medium">Đã nhập {nf(created)} trang từ {sourceName(plan.source)}.</p>
         {plan.source === 'anki' && <p className="text-sm text-muted-foreground">Thẻ đã vào Ôn tập, lịch ôn được giữ nguyên.</p>}
+        {repaired > 0 && (
+          <p className="text-sm text-muted-foreground">
+            Đã sửa {nf(repaired)} khối không hợp lệ ở {nf(repairedPages)} trang để không mất chữ (chi tiết trong Đồng bộ &amp; dữ liệu → Nhật ký lỗi).
+          </p>
+        )}
         <div className="flex gap-2">
           {rootIds[0] && (
             <Button

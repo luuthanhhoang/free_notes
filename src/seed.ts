@@ -1,4 +1,5 @@
 import { GUEST_DB, createPage, currentDbName, db } from '@/db'
+import { validDoc } from '@/editor/validate'
 import { openPage } from '@/lib/app'
 
 const started = new Set<string>()
@@ -58,6 +59,6 @@ export async function seedIfFirstRun() {
       { type: 'paragraph' },
     ],
   }
-  await db.contents.update(welcomeId, { doc })
+  await db.contents.update(welcomeId, { doc: await validDoc(doc, { pageId: welcomeId }) })
   if (location.pathname === '/') openPage(welcomeId)
 }

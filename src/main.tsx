@@ -10,7 +10,11 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthProvider } from '@/sync/auth'
 import { installPenTapFallback } from '@/lib/penTap'
+import { installErrorLog } from '@/lib/errorLog'
+import { toast } from '@/lib/app'
 
+// Nhật ký lỗi trong app (Cài đặt → Đồng bộ & dữ liệu) + thông báo nhẹ khi phải sửa nội dung trang
+installErrorLog((text) => toast(text))
 installPenTapFallback()
 setupPwa()
 

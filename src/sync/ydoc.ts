@@ -5,6 +5,7 @@ import { prosemirrorToYXmlFragment, updateYFragment, yXmlFragmentToProseMirrorRo
 import { db, remoteTx, yTx, type MucDB, type YUpdateRec } from '@/db'
 import { Y_FIELD, emitLocalYUpdate, emitYReset } from './yflags'
 import { notifyCardsChanged } from '@/lib/flashcards'
+import { docSchema, repairWith } from '@/editor/validate'
 
 /* Tầng Yjs của trang văn bản (xem docs/yjs.md)
  * - Y.Doc là nguồn sự thật; `contents.doc` JSON là bản dựng lại để đọc nhanh, tìm kiếm, trang công khai, bản cũ.
@@ -26,11 +27,8 @@ const isStored = (origin: unknown) => origin === LOAD || origin === REMOTE || or
 
 /* ---------- Lược đồ (nạp chậm để bộ máy đồng bộ không kéo cả trình soạn vào gói chính) ---------- */
 
-let schemaP: Promise<Schema> | null = null
-export function docSchema(): Promise<Schema> {
-  schemaP ??= Promise.all([import('@tiptap/core'), import('@/editor/extensions')]).then(([core, ext]) => core.getSchema(ext.buildExtensions(false)))
-  return schemaP
-}
+// Lược đồ + bộ sửa dùng chung với mọi đường ghi nội dung (src/editor/validate.ts)
+export { docSchema }
 
 const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] }
 
@@ -41,35 +39,16 @@ export function docToJSON(doc: Y.Doc, schema: Schema): JSONContent {
   return yXmlFragmentToProseMirrorRootNode(frag, schema).toJSON() as JSONContent
 }
 
-function nodeFromJSON(schema: Schema, json: JSONContent | undefined) {
-  try {
-    const node = schema.nodeFromJSON(json ?? EMPTY_DOC)
-    // nodeFromJSON không kiểm nội dung; nút sai chỗ lọt vào Y.Doc sẽ bị y-prosemirror lặng lẽ bỏ cả khối khi đọc ra
-    node.check()
-    return node
-  } catch (err) {
-    // Có nút lạ (bản app khác) → bỏ phần không hợp lệ thay vì hỏng cả trang; JSON gốc vẫn còn trong Lịch sử phiên bản
-    console.warn('Nội dung trang có phần không hợp lệ, bỏ qua phần đó', err)
-    return schema.nodeFromJSON(stripInvalid(schema, json ?? EMPTY_DOC) ?? EMPTY_DOC)
-  }
-}
-function stripInvalid(schema: Schema, n: JSONContent): JSONContent | null {
-  if (!n.type || (!schema.nodes[n.type] && n.type !== 'text')) return null
-  const out: JSONContent = { ...n }
-  if (n.marks) out.marks = n.marks.filter((m) => schema.marks[m.type])
-  if (n.content) out.content = n.content.map((c) => stripInvalid(schema, c)).filter(Boolean) as JSONContent[]
-  // khối chỉ nhận chữ (vd tiêu đề khối thu gọn: text*) mà có nút khác (xuống dòng…) → đổi thành khoảng trắng
-  const type = schema.nodes[n.type]
-  if (type?.inlineContent && out.content)
-    out.content = out.content
-      .map((c) => (c.type === 'text' || type.contentMatch.matchType(schema.nodes[c.type!]) ? c : { type: 'text', text: ' ' }))
-      .filter((c, i, a) => c.type !== 'text' || c.text !== ' ' || (i > 0 && a[i - 1].text !== ' '))
-  return out
+/** JSON → nút ProseMirror hợp lệ. nodeFromJSON không kiểm nội dung; nút sai chỗ lọt vào Y.Doc sẽ bị
+ * y-prosemirror lặng lẽ bỏ cả khối khi đọc ra → luôn qua bộ sửa chung (ghi nhật ký + báo người dùng khi phải sửa).
+ * JSON gốc vẫn còn trong Lịch sử phiên bản. `report: false` khi chỉ để so sánh. */
+function nodeFromJSON(schema: Schema, json: JSONContent | undefined, report: { pageId?: string } | false = {}) {
+  return repairWith(schema, json ?? EMPTY_DOC, report === false ? false : { ...report, where: 'khi nạp trang' }).node
 }
 
 /** Đổi Y.Doc cho khớp JSON bằng phép so khác (khối không đổi giữ nguyên) */
-function applyJSON(doc: Y.Doc, schema: Schema, json: JSONContent, origin: unknown) {
-  const node = nodeFromJSON(schema, json)
+function applyJSON(doc: Y.Doc, schema: Schema, json: JSONContent, origin: unknown, pageId?: string) {
+  const node = nodeFromJSON(schema, json, { pageId })
   doc.transact(() => updateYFragment(doc, doc.getXmlFragment(Y_FIELD), node, { mapping: new Map(), isOMark: new Map() }), origin)
 }
 
@@ -421,7 +400,7 @@ export async function updateDocJSON(pageId: string, fn: (doc: JSONContent) => JS
   try {
     const next = fn(structuredClone(docToJSON(l.doc, schema)))
     if (!next) return false
-    applyJSON(l.doc, schema, next, LOCAL)
+    applyJSON(l.doc, schema, next, LOCAL, pageId)
     await flushLive(l)
     return true
   } finally {
@@ -500,13 +479,13 @@ export async function diffToJSON(pageId: string, json: JSONContent, store: MucDB
   const schema = await docSchema()
   const clone = new Y.Doc()
   Y.applyUpdate(clone, await readState(pageId, store))
-  if (sameJSON(docToJSON(clone, schema), nodeFromJSON(schema, json).toJSON())) {
+  if (sameJSON(docToJSON(clone, schema), nodeFromJSON(schema, json, false).toJSON())) {
     clone.destroy()
     return null
   }
   const out: Uint8Array[] = []
   clone.on('update', (u: Uint8Array) => out.push(u))
-  applyJSON(clone, schema, json, LOCAL)
+  applyJSON(clone, schema, json, LOCAL, pageId)
   clone.destroy()
   return out.length ? Y.mergeUpdates(out) : null
 }
@@ -550,7 +529,7 @@ export function reconcileLocal(pageId: string, store: MucDB = db): Promise<void>
       const schema = await docSchema()
       const l = await acquire(pageId, store)
       try {
-        applyJSON(l.doc, schema, c.doc, LOCAL)
+        applyJSON(l.doc, schema, c.doc, LOCAL, pageId)
         await save(l)
         // JSON có thể khớp sẵn (không có update) → vẫn đánh dấu đã vào Y.Doc
         clearTimeout(l.matTimer)

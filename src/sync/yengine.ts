@@ -1,4 +1,5 @@
 import * as Y from 'yjs'
+import { reportGap } from './serverHealth'
 import type { JSONContent } from '@tiptap/core'
 import { supabase } from '@/lib/supabase'
 import { snapshot } from '@/lib/versions'
@@ -107,6 +108,7 @@ let yWarned = false
 export function warnMissingY() {
   if (!yWarned) console.warn('Supabase chưa có bảng page_updates — hãy chạy supabase/migrations/20261216000000_page_updates.sql để gộp chỉnh sửa giữa các thiết bị. Tạm thời đồng bộ như cũ (bản sửa sau thắng).')
   yWarned = true
+  reportGap('pageUpdates')
 }
 const isMissingY = (e: { code?: string; message?: string } | null) =>
   !!e && (e.code === 'PGRST205' || e.code === '42P01' || (/page_updates/.test(e.message ?? '') && /not find|does not exist/.test(e.message ?? '')))

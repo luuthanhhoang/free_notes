@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { validDoc } from '@/editor/validate'
 import { nanoid } from 'nanoid'
 import type { JSONContent } from '@tiptap/react'
 import { createPage, db } from '@/db'
@@ -232,7 +233,7 @@ async function editDoc(pageId: string, fn: (doc: JSONContent) => JSONContent) {
     if (!ok) throw new Error('Không mở được trang.')
   } else {
     const cur = await db.contents.get(pageId)
-    await db.contents.update(pageId, { doc: fn(structuredClone(cur?.doc ?? { type: 'doc', content: [] })) })
+    await db.contents.update(pageId, { doc: await validDoc(fn(structuredClone(cur?.doc ?? { type: 'doc', content: [] })), { pageId }) })
     notifyReplaced(pageId)
   }
   await db.pages.update(pageId, { updatedAt: Date.now() })

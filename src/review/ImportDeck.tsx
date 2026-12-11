@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { db } from '@/db'
 import { openPage, pickFile, toast } from '@/lib/app'
 import { importDeck, parseDeckFile, type ParsedDeck } from './deckImport'
+import { importErrorText } from '@/importer/errors'
 import { htmlText } from '@/importer/html'
 import { STARTER_DECKS } from './starterDecks'
 
@@ -35,7 +36,7 @@ export function ImportDeckDialog({ onClose, parentId = null, placeTitle }: { onC
       setTitle(d.title)
     } catch (e) {
       setParsed(null)
-      setErr(e instanceof SyntaxError ? 'Tệp JSON không hợp lệ.' : (e as Error).message)
+      setErr(importErrorText(e, f.name))
     }
   }
 
@@ -45,6 +46,8 @@ export function ImportDeckDialog({ onClose, parentId = null, placeTitle }: { onC
       const id = await importDeck(d, parentId)
       onClose()
       toast(`Đã thêm ${d.cards.length} thẻ vào “${d.title}”`, { label: 'Mở trang', run: () => openPage(id) })
+    } catch (e) {
+      toast(`Không tạo được bộ thẻ: ${importErrorText(e)}`)
     } finally {
       setBusy(null)
     }
@@ -110,7 +113,7 @@ export function ImportDeckDialog({ onClose, parentId = null, placeTitle }: { onC
                 <span className="block text-xs text-muted-foreground">Anki: .apkg giữ deck con, ảnh, âm thanh, lịch ôn; tệp .txt xuất từ Anki cũng đọc được. Excel / Google Sheets: Tải xuống → CSV; cột 1 mặt trước, cột 2 mặt sau, cột 4 ví dụ.</span>
               </span>
             </button>
-            {err && <p className="text-sm text-destructive">Không đọc được tệp: {err}</p>}
+            {err && <p className="text-sm text-destructive">{err}</p>}
 
             <div>
               <div className="mb-1.5 eyebrow">Bộ có sẵn</div>

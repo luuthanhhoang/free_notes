@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { validDoc } from '@/editor/validate'
 import Dexie, { type Table } from 'dexie'
 import type { JSONContent } from '@tiptap/react'
 import { currentDbName, db, onDatabaseChange, type PageMeta } from '@/db'
@@ -186,7 +187,7 @@ export async function saveCardContent(pageId: string, cardId: string, front: JSO
     if (!c?.doc) return false
     const doc = edit(structuredClone(c.doc))
     if (!doc) return false
-    await db.contents.update(pageId, { doc })
+    await db.contents.update(pageId, { doc: await validDoc(doc, { pageId }) })
   }
   await db.pages.update(pageId, { updatedAt: Date.now() })
   notifyReplaced(pageId)

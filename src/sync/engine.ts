@@ -1,4 +1,7 @@
 import Dexie, { liveQuery, type Subscription } from 'dexie'
+import { logEvent } from '@/lib/errorLog'
+import { probeServer, reportGap, resetServerGaps } from './serverHealth'
+import { validDoc } from '@/editor/validate'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import type { JSONContent } from '@tiptap/core'
 import { loadSupabase, supabase } from '@/lib/supabase'
@@ -76,7 +79,11 @@ export function startSync(uid: string) {
   stopSync()
   userId = uid
   itemsMissing = false // thử lại: có thể vừa chạy migration
+  kindsWarned = false
   yServer.reset()
+  resetServerGaps()
+  // kiểm nhẹ máy chủ thiếu migration (chỉ đọc) → hiện trong Cài đặt → Đồng bộ
+  void probeServer(supabase)
   firstSync = new Promise((r) => (firstSyncResolve = r))
   setState({ status: navigator.onLine ? 'idle' : 'offline', error: '', lastSyncedAt: Number(localStorage.getItem(`fn:synced:${uid}`)) || 0 })
 
@@ -196,6 +203,7 @@ async function runOnce(): Promise<boolean> {
     if (uid !== userId) return false
     const offline = !navigator.onLine
     setState({ status: offline ? 'offline' : 'error', error: (err as Error)?.message ?? String(err) })
+    if (!offline) logEvent('sync', `Lỗi đồng bộ: ${(err as Error)?.message ?? String(err)}`, { detail: (err as { code?: string })?.code })
     // Thử lại với thời gian chờ tăng dần, tối đa 2 phút
     scheduleSync(retryDelay)
     retryDelay = Math.min(retryDelay * 2, 120_000)
@@ -301,6 +309,7 @@ async function push(uid: string, store: MucDB) {
     let { error } = await sb.from('page_contents').upsert(rows, { onConflict: 'id' })
     if (error && !yServer.revMissing && /y_rev/.test(error.message ?? '')) {
       ;(await loadY()).warnMissingY()
+      reportGap('yRev')
       yServer.revMissing = true
       for (const r of rows) delete r.y_rev
       ;({ error } = await sb.from('page_contents').upsert(rows, { onConflict: 'id' }))
@@ -399,6 +408,7 @@ const missingTable = (e: { code?: string; message?: string }) =>
 function warnMissingItems() {
   if (!itemsMissing) console.warn('Bảng items chưa có trên Supabase — hãy chạy supabase/migrations/20261210000000_items.sql để đồng bộ việc, lịch và phiên tập trung.')
   itemsMissing = true
+  reportGap('items')
 }
 
 /* Loại dữ liệu thêm sau bảng items: cần migration 20261212000000_recordings.sql (ghi âm) và 20261215000000_subjects.sql (môn học) trên máy chủ */
@@ -407,6 +417,7 @@ let kindsWarned = false
 function warnMissingKinds() {
   if (!kindsWarned) console.warn('Supabase chưa nhận loại dữ liệu mới (ghi âm, môn học, liên kết) — hãy chạy các migration mới trong supabase/migrations. Dữ liệu vẫn lưu trên máy này.')
   kindsWarned = true
+  reportGap('itemKinds')
 }
 
 /** Có nên ghi đè bản trên máy bằng bản từ máy chủ? */
@@ -471,6 +482,8 @@ async function pull(uid: string, store: MucDB): Promise<boolean> {
   const overwritten: PageContent[] = []
   const jsonRows: { id: string; doc: JSONContent; rev: number }[] = []
   await pullTable<ContentRow>(uid, 'page_contents', 40, async (rows) => {
+    // JSON từ máy chủ (bản app khác / cũ ghi) cũng qua cửa kiểm lược đồ trước khi vào kho — ngoài giao dịch Dexie
+    for (const r of rows) if (r.doc) r.doc = await validDoc(r.doc, { pageId: r.id, where: 'khi đồng bộ' })
     await remoteTx(async () => {
       for (const r of rows) {
         const local = await store.contents.get(r.id)

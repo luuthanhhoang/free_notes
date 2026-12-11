@@ -2,6 +2,7 @@ import type { JSONContent } from '@tiptap/react'
 import { nanoid } from 'nanoid'
 import { createPage, db, trashPage } from '@/db'
 import { notifyCardsChanged } from '@/lib/flashcards'
+import { ensureValidDoc } from '@/editor/validate'
 import { MEDIA, isAudio, mimeOf, sortParentsFirst, type ImportPlan, type PlanMedia } from './model'
 
 /* Ghi kế hoạch nhập vào kho — mọi trang đi qua `createPage` (đường chuẩn) để tầng Yjs tự tạo seed (docs/yjs.md §6–7).
@@ -19,6 +20,10 @@ export interface WriteResult {
   rootIds: string[]
   created: number
   cancelled: boolean
+  /** số chỗ không hợp lệ đã sửa trong nội dung trang (0 = không phải sửa gì) */
+  repaired: number
+  /** số trang có chỗ phải sửa */
+  repairedPages: number
 }
 
 const MAX_IMG = 1600
@@ -132,6 +137,8 @@ export async function writePlan(plan: ImportPlan, opts: WriteOpts = {}): Promise
   }
 
   let cancelled = false
+  let repaired = 0
+  let repairedPages = 0
   try {
     for (let i = 0; i < pages.length; i++) {
       if (opts.signal?.aborted) {
@@ -140,7 +147,16 @@ export async function writePlan(plan: ImportPlan, opts: WriteOpts = {}): Promise
       }
       const p = pages[i]
       const parentId = p.parentId && ids.has(p.parentId) ? p.parentId : (opts.parentId ?? null)
-      const doc = p.kind === 'doc' && p.doc ? await resolveMedia(p.doc, p.id, p.title) : undefined
+      let doc = p.kind === 'doc' && p.doc ? await resolveMedia(p.doc, p.id, p.title) : undefined
+      if (doc) {
+        // Kiểm lược đồ ở đây để gộp số chỗ đã sửa vào một thông báo cuối bản nhập (createPage kiểm lại, nhanh vì đã hợp lệ)
+        const v = await ensureValidDoc(doc, { pageId: p.id, where: 'khi nhập', notify: false })
+        doc = v.doc
+        if (v.fixed) {
+          repaired += v.fixed
+          repairedPages++
+        }
+      }
       await createPage(p.kind, parentId, { id: p.id, title: p.title, icon: p.icon, doc, order: base + i })
       created.push(p.id)
       opts.onProgress?.(i + 1, total)
@@ -150,5 +166,5 @@ export async function writePlan(plan: ImportPlan, opts: WriteOpts = {}): Promise
   }
   const rootIds = pages.filter((p) => !p.parentId || !ids.has(p.parentId)).map((p) => p.id).filter((id) => created.includes(id))
   if (cancelled) for (const id of rootIds) await trashPage(id)
-  return { rootIds, created: created.length, cancelled }
+  return { rootIds, created: created.length, cancelled, repaired, repairedPages }
 }
