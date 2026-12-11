@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/react'
+import { validDoc } from '@/editor/validate'
 import { createPage, currentDbName, db } from '@/db'
 import { notifyCardsChanged } from '@/lib/flashcards'
 import { notifyReplaced } from '@/lib/versions'
@@ -65,7 +66,7 @@ export async function addVocab(v: { term: string; mean: string; type: VocabType;
   const at = last?.type === 'paragraph' && !last.content?.length ? content.length - 1 : content.length
   content.splice(at, 0, cardNode(v.term.trim(), { mean: v.mean.trim(), ipa: v.ipa, pos: v.pos, ex: v.ex, tag: v.type === 'từ vựng' ? undefined : v.type }))
   doc.content = content
-  await db.contents.update(id, { doc })
+  await db.contents.update(id, { doc: await validDoc(doc, { pageId: id }) })
   await db.pages.update(id, { updatedAt: Date.now() })
   notifyReplaced(id)
   notifyCardsChanged()

@@ -83,6 +83,7 @@ export async function importDeck(d: ParsedDeck & { icon?: string; description?: 
         para(),
       ],
     },
+    validate: { where: 'khi nhập bộ thẻ' },
   })
   notifyCardsChanged()
   return id
