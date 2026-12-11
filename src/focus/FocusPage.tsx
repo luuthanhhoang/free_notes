@@ -57,6 +57,8 @@ export default function FocusPage() {
   const [taskId, setTaskId] = useState<string | null>(s.taskId)
   const [confirm, setConfirm] = useState(false)
   const [zen, setZen] = useState(false)
+  /** đang tập trung vẫn muốn xem phố + thống kê */
+  const [showMore, setShowMore] = useState(false)
 
   // Việc đang làm / hôm nay / quá hạn lên trước, rồi theo ưu tiên
   const today = todayKey()
@@ -94,6 +96,11 @@ export default function FocusPage() {
   const bump = (n: number) => (active ? addMinutes(n) : setPrefs({ minutes: Math.min(600, Math.max(5, Math.round((prefs.minutes + n) / 5) * 5)) }))
   const commit = (n: number) => (active ? setRemainingMinutes(n) : setPrefs({ minutes: Math.max(1, Math.round(n)) }))
 
+  const focusing = s.phase === 'focus'
+  useEffect(() => {
+    if (!focusing) setShowMore(false)
+  }, [focusing])
+
   // Xong phiên → thoát chế độ toàn màn hình
   useEffect(() => {
     if (!active && zen) setZen(false)
@@ -108,7 +115,7 @@ export default function FocusPage() {
       plantP={active ? (isBreak ? 1 : p) : 0.14}
       running={active && !paused}
       dim={paused}
-      className={zen ? 'size-full' : 'h-[clamp(280px,46vh,420px)]'}
+      className={zen ? 'size-full' : 'h-[clamp(240px,38vh,360px)] lg:h-full lg:min-h-[440px]'}
     >
       <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-4" style={{ color: 'var(--scene-fg)' }}>
         <div className="flex min-w-0 items-center gap-2 rounded-full bg-white/25 py-1 pr-3 pl-1.5 text-[12.5px] font-medium shadow-[inset_0_0_0_1px_rgba(255,255,255,.35)] backdrop-blur-md dark:bg-black/10">
@@ -150,7 +157,7 @@ export default function FocusPage() {
         onCommit={commit}
         className={cn(
           'font-sans font-extralight tracking-[-0.045em] tabular-nums transition-opacity',
-          big ? 'text-[clamp(4.5rem,13vw,10rem)] leading-none' : 'text-[clamp(3.75rem,9vw,6rem)] leading-none',
+          big ? 'text-[clamp(4.5rem,13vw,10rem)] leading-none' : 'text-[clamp(3.5rem,6.5vw,5.75rem)] leading-none',
           paused && 'opacity-45',
         )}
       />
@@ -200,20 +207,20 @@ export default function FocusPage() {
       </header>
 
       <div ref={scroller} className="thin-scroll min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-6 px-4 pt-3 pb-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:px-10">
-          {/* ---------- Khu vườn + đồng hồ ---------- */}
-          <section className="focus-rise self-start overflow-hidden rounded-2xl border bg-card shadow-card">
-            {!zen && scene}
-            <div className="flex flex-col items-center px-5 pt-6 pb-8 sm:px-8">
+        <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 pt-3 pb-16 sm:px-6 lg:px-10">
+          {/* ---------- Nhân vật chính: khu vườn + đồng hồ, chia đôi ngang ở màn rộng ---------- */}
+          <section className={cn('focus-rise overflow-hidden rounded-2xl border bg-card shadow-card', !zen && 'lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]')}>
+            {!zen && <div className="lg:min-h-full">{scene}</div>}
+            <div className="flex flex-col items-center justify-center px-5 pt-6 pb-8 sm:px-8 lg:py-8">
               <div className="eyebrow">
                 {isBreak ? 'Nghỉ ngơi' : stopwatch ? 'Bấm giờ' : active ? 'Còn lại' : 'Thời lượng'}
               </div>
               <div className="mt-1">{clock()}</div>
-              {!stopwatch && <p className="mt-2 text-xs text-muted-foreground">Bấm vào số để gõ thời gian bất kỳ — vd. 40, 1h30, 90:00</p>}
               {active && stopwatch && elapsed(s, now) < STOPWATCH_MIN && <p className="mt-2 text-xs text-muted-foreground">Cần ít nhất 10 phút để cây lớn</p>}
+              {active && s.label && <p className="mt-2 max-w-full truncate text-sm text-muted-foreground">{s.label}</p>}
 
               {active && <div className="mt-6 flex flex-wrap items-center justify-center gap-2">{runControls}</div>}
-              {(!active || isBreak) && <RecapCard className="mt-6" dueCards={dueCards} onReview={() => setReview(true)} />}
+              {isBreak && <RecapCard className="mt-6 max-w-lg bg-background" dueCards={dueCards} onReview={() => setReview(true)} />}
               {!active && (
                 <Setup
                   task={task}
@@ -232,18 +239,28 @@ export default function FocusPage() {
             </div>
           </section>
 
-          {/* ---------- Thống kê ---------- */}
-          <FocusStats sessions={sessions} goal={prefs.goal} live={active && !isBreak ? s : null} now={now} />
+          {focusing && !showMore ? (
+            /* Đang tập trung: ẩn phần phụ */
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+              <span>Phố Mực và thống kê tạm ẩn để bạn tập trung.</span>
+              <button onClick={() => setShowMore(true)} className="rounded-md px-1.5 py-0.5 text-ink hover:bg-ink-soft">
+                Vẫn xem
+              </button>
+            </div>
+          ) : (
+            <>
+              {!active && <RecapCard className="bg-card" dueCards={dueCards} onReview={() => setReview(true)} />}
 
-          {/* ---------- Phố Mực ---------- */}
-          <div className="lg:col-span-2">
-            <TownPanel />
-          </div>
+              {/* ---------- Hàng phụ: hôm nay + gần đây, cao bằng nhau ---------- */}
+              <FocusStats sessions={sessions} goal={prefs.goal} live={focusing ? s : null} now={now} />
 
-          {/* ---------- Thống kê đầy đủ ---------- */}
-          <div className="lg:col-span-2">
-            <StatsPanel sessions={sessions ?? []} tasks={tasks} lists={lists} goal={prefs.goal} onTask={pickTask} />
-          </div>
+              {/* ---------- Phố Mực ---------- */}
+              <TownPanel />
+
+              {/* ---------- Thống kê ---------- */}
+              <StatsPanel sessions={sessions ?? []} tasks={tasks} lists={lists} goal={prefs.goal} onTask={pickTask} />
+            </>
+          )}
         </div>
       </div>
 
@@ -305,7 +322,7 @@ function Setup({
   }
   const plantName = PLANTS.find((p) => p.id === prefs.plant)?.name ?? ''
   return (
-    <div className="mt-6 flex w-full max-w-lg flex-col items-center gap-5">
+    <div className="mt-5 flex w-full max-w-lg flex-col items-center gap-4">
       <div className="flex flex-wrap items-center justify-center gap-2">
         <div className="inline-flex rounded-full bg-muted p-1 text-sm" role="tablist" aria-label="Kiểu đếm giờ">
           {(['timer', 'stopwatch'] as const).map((m) => (
@@ -401,11 +418,13 @@ function Setup({
 
       {/* Hạt giống */}
       <div className="w-full">
-        <div className="mb-2 flex items-baseline justify-between px-1">
+        <div className="mb-2 flex items-baseline justify-between gap-2 px-1">
           <span className="eyebrow">Hạt giống</span>
-          <span className="text-xs text-muted-foreground">{PLANTS.find((p) => p.id === prefs.plant)?.hint}</span>
+          <span className="truncate text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">{plantName}</span> · {PLANTS.find((p) => p.id === prefs.plant)?.hint}
+          </span>
         </div>
-        <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label="Loại cây">
+        <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10" role="radiogroup" aria-label="Loại cây">
           {PLANTS.map((pl) => {
             const on = prefs.plant === pl.id
             const lock = UNLOCKS.find((u) => u.plant === pl.id && u.progress(tot) < 1)
@@ -415,16 +434,17 @@ function Setup({
                 role="radio"
                 aria-checked={on}
                 aria-disabled={!!lock}
+                aria-label={lock ? `${pl.name} (chưa mở khoá)` : pl.name}
                 onClick={() => !lock && setPrefs({ plant: pl.id })}
                 title={lock ? `${pl.name} — mở khoá: ${lock.need.toLowerCase()} (${lock.count(tot)})` : `${pl.name} — ${pl.hint}`}
                 className={cn(
-                  'group relative flex flex-col items-center gap-1 rounded-xl border px-1 pt-2 pb-1.5 transition-all',
+                  'group relative flex flex-col items-center gap-1 rounded-lg border px-0.5 pt-1.5 pb-1 transition-all',
                   on ? 'border-ink/50 bg-ink-soft' : lock ? 'cursor-not-allowed border-transparent bg-muted/30' : 'border-transparent bg-muted/50 hover:-translate-y-0.5 hover:bg-muted',
                 )}
               >
-                <Plant kind={pl.id} p={1} ground={false} tight className={cn('h-11 w-auto transition-transform', !lock && 'group-hover:scale-105', on && 'scale-110', lock && 'opacity-25 grayscale')} />
-                {lock && <Lock className="absolute top-1.5 right-1.5 size-3 text-muted-foreground" />}
-                <span className={cn('max-w-full truncate text-[10.5px]', on ? 'font-medium text-ink' : 'text-muted-foreground')}>{lock ? lock.count(tot) : pl.name}</span>
+                <Plant kind={pl.id} p={1} ground={false} tight className={cn('h-9 w-auto transition-transform', !lock && 'group-hover:scale-105', on && 'scale-110', lock && 'opacity-25 grayscale')} />
+                {lock && <Lock className="absolute top-1 right-1 size-2.5 text-muted-foreground" />}
+                <span className={cn('max-w-full truncate text-[10px] sm:hidden', on ? 'font-medium text-ink' : 'text-muted-foreground')}>{lock ? lock.count(tot) : pl.name}</span>
               </button>
             )
           })}
@@ -432,9 +452,9 @@ function Setup({
       </div>
 
       <label className="flex w-full cursor-pointer items-center justify-between gap-3 px-1 text-sm">
-        <span>
+        <span className="min-w-0">
           <span className="font-medium">Chế độ nghiêm</span>
-          <span className="block text-xs text-muted-foreground">Rời Mực quá 15 giây thì cây héo</span>
+          <span className="text-xs text-muted-foreground"> · rời Mực quá 15 giây thì cây héo</span>
         </span>
         <Switch checked={prefs.strict} onCheckedChange={(v) => setPrefs({ strict: v })} />
       </label>
@@ -543,14 +563,14 @@ function FocusStats({ sessions, goal, live, now }: { sessions?: FocusSession[]; 
   const streak = useMemo(() => streaks(sessions ?? []), [sessions])
 
 
-  const recent = (sessions ?? []).slice().sort((a, b) => b.end - a.end).slice(0, 6)
+  const recent = (sessions ?? []).slice().sort((a, b) => b.end - a.end).slice(0, 4)
   const card = 'focus-rise rounded-xl border bg-card p-5 shadow-card'
 
   return (
-    <aside className="space-y-4">
+    <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-4', recent.length > 0 && 'md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]')}>
       {/* Hôm nay: vòng mục tiêu */}
-      <div className={card}>
-        <div className="flex items-center gap-4">
+      <div className={cn(card, 'flex items-center')}>
+        <div className="flex w-full items-center gap-4">
           <GoalRing p={goalP}>
             <div className="text-center leading-none">
               <div className="text-2xl font-semibold tabular-nums">{todayMin}</div>
@@ -577,7 +597,7 @@ function FocusStats({ sessions, goal, live, now }: { sessions?: FocusSession[]; 
       {recent.length > 0 && (
         <div className={card} style={{ animationDelay: '120ms' }}>
           <h3 className="text-sm font-medium">Gần đây</h3>
-          <ol className="relative mt-3 space-y-3 before:absolute before:top-3 before:bottom-3 before:left-4 before:w-px before:bg-border">
+          <ol className="mt-3 grid gap-x-6 gap-y-3 lg:grid-cols-2">
             {recent.map((r) => {
               const page = r.pageId ? pages?.find((p) => p.id === r.pageId) : null
               return (
@@ -590,7 +610,7 @@ function FocusStats({ sessions, goal, live, now }: { sessions?: FocusSession[]; 
                     <div className="text-xs text-muted-foreground">
                       {new Date(r.start).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric' })} · {mins(r)} phút
                     </div>
-                    {r.note && <div className="mt-0.5 line-clamp-2 text-xs text-foreground/80">{r.note}</div>}
+                    {r.note && <div className="mt-0.5 truncate text-xs text-foreground/80">{r.note}</div>}
                   </div>
                   {page && (
                     <button onClick={() => openPage(page.id)} className="max-w-24 truncate text-xs text-ink hover:underline">
@@ -603,7 +623,7 @@ function FocusStats({ sessions, goal, live, now }: { sessions?: FocusSession[]; 
           </ol>
         </div>
       )}
-    </aside>
+    </div>
   )
 }
 

@@ -48,9 +48,10 @@ const card = 'focus-rise rounded-xl border bg-card p-5 shadow-card'
 export function StatsPanel({ sessions, tasks, lists, goal, onTask }: { sessions: FocusSession[]; tasks?: Task[]; lists?: TaskList[]; goal: number; onTask?: (id: string) => void }) {
   const tot = useMemo(() => totals(sessions, goal), [sessions, goal])
   return (
-    <section className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_21rem]" aria-label="Thống kê tập trung">
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-4" aria-label="Thống kê tập trung">
       <PeriodStats sessions={sessions} tasks={tasks} lists={lists} goal={goal} onTask={onTask} />
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)]">
+      {/* hai thẻ cùng hàng, cùng chiều cao */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
         <Heatmap sessions={sessions} goal={goal} />
         <Collection sessions={sessions} tot={tot} />
       </div>
@@ -135,8 +136,10 @@ function PeriodStats({ sessions, tasks, lists, goal, onTask }: { sessions: Focus
         <Seg items={PERIODS} value={period} onChange={(p) => setPeriod(p)} label="Kỳ thống kê" />
       </div>
 
+      <div className="@4xl:grid @4xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] @4xl:gap-8">
+      <div className="min-w-0">
       {/* Số liệu chính */}
-      <dl className="mt-4 grid grid-cols-2 gap-3 @lg:grid-cols-4">
+      <dl className="mt-4 grid grid-cols-2 gap-3 @lg:grid-cols-4 @4xl:grid-cols-2">
         <Stat label="Thời gian" value={hmCompact(sum.minutes)} sub={delta === null ? undefined : `${delta >= 0 ? '+' : ''}${delta}% so với kỳ trước`} subTone={delta === null ? undefined : delta >= 0 ? 'up' : 'down'} />
         <Stat label="Cây đã trồng" value={String(sum.grown)} sub={sum.withered ? `${sum.withered} cây héo` : undefined} />
         <Stat label="Tỉ lệ thành công" value={sum.successRate === null ? '—' : `${Math.round(sum.successRate * 100)}%`} sub={sum.longest ? `Phiên dài nhất ${hm(sum.longest)}` : undefined} />
@@ -195,8 +198,10 @@ function PeriodStats({ sessions, tasks, lists, goal, onTask }: { sessions: Focus
         </p>
       )}
 
+      </div>
+
       {/* Phân bổ */}
-      <div className="mt-5 border-t pt-4">
+      <div className="mt-5 min-w-0 border-t pt-4 @4xl:mt-4 @4xl:border-t-0 @4xl:border-l @4xl:pt-0 @4xl:pl-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-medium">Bạn dành thời gian cho</h4>
           <Seg items={GROUPS} value={group} onChange={setGroup} label="Nhóm theo" />
@@ -208,7 +213,7 @@ function PeriodStats({ sessions, tasks, lists, goal, onTask }: { sessions: Focus
                 <div key={s.key} style={{ width: `${(s.min / total) * 100}%`, background: s.color ?? 'var(--ink)', opacity: s.color ? 1 : 1 - i * 0.14 }} className="h-full border-r border-card last:border-0" />
               ))}
             </div>
-            <ul className="mt-3 grid gap-x-6 gap-y-1 @lg:grid-cols-2">
+            <ul className="mt-3 grid gap-x-6 gap-y-1 @lg:grid-cols-2 @4xl:grid-cols-1">
               {slices.slice(0, 8).map((s, i) => {
                 const clickable = s.pageId || s.subjectId || (s.taskId && onTask)
                 return (
@@ -233,6 +238,7 @@ function PeriodStats({ sessions, tasks, lists, goal, onTask }: { sessions: Focus
           <p className="mt-3 text-sm text-muted-foreground">Chưa có phiên nào trong kỳ này.</p>
         )}
       </div>
+      </div>
     </div>
   )
 }
@@ -255,7 +261,7 @@ function Heatmap({ sessions, goal }: { sessions: FocusSession[]; goal: number })
   const weeks = useMemo(() => heatmap(sessions, 53, goal), [sessions, goal])
   const active = weeks.flat().filter((c) => c.min > 0).length
   return (
-    <div className={cn(card, 'min-w-0')} style={{ animationDelay: '60ms' }}>
+    <div className={cn(card, 'flex min-w-0 flex-col')} style={{ animationDelay: '60ms' }}>
       <div className="flex items-baseline justify-between">
         <h3 className="text-sm font-medium">12 tháng qua</h3>
         <span className="text-xs text-muted-foreground">{active} ngày tập trung</span>
@@ -272,7 +278,7 @@ function Heatmap({ sessions, goal }: { sessions: FocusSession[]; goal: number })
           ))}
         </div>
       </div>
-      <div className="mt-2 flex items-center justify-end gap-1 text-[10px] text-muted-foreground">
+      <div className="mt-auto flex items-center justify-end gap-1 pt-2 text-[10px] text-muted-foreground">
         Ít
         {LEVEL.map((l) => (
           <span key={l} className={cn('size-[9px] rounded-[2px]', l)} />

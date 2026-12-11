@@ -44,6 +44,7 @@ export function TownPanel() {
   const [ym, setYm] = useState<[number, number]>(() => [today.getFullYear(), today.getMonth()])
   const isCurrent = ym[0] === today.getFullYear() && ym[1] === today.getMonth()
   const [selected, setSelected] = useState<string | null>(null)
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('day')
 
   const activity: Activity = useMemo(() => ({ focus: sessions ?? [], tasks: tasks ?? [], reviews }), [sessions, tasks, reviews])
   const tl = useMemo(() => timeline(activity, now), [activity, now])
@@ -99,7 +100,7 @@ export function TownPanel() {
   const dark = tone === 'night' || tone === 'dusk'
 
   return (
-    <section className="focus-rise rounded-2xl border bg-card p-4 shadow-card sm:p-5" aria-labelledby="town-title">
+    <section className="focus-rise rounded-xl border bg-card p-4 shadow-card sm:p-5" aria-labelledby="town-title">
       {/* Đầu: tên phố, cấp, điểm */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="min-w-0">
@@ -144,7 +145,7 @@ export function TownPanel() {
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
         {/* Bản đồ */}
         <div className="min-w-0">
           <div className="relative overflow-hidden rounded-xl px-2 pt-2 pb-3 sm:px-6" style={{ background: SKY[tone] }}>
@@ -198,66 +199,82 @@ export function TownPanel() {
           )}
         </div>
 
-        {/* Nhiệm vụ + phần thưởng */}
-        <div className="grid content-start gap-4 md:grid-cols-2 xl:grid-cols-1">
-          {(['day', 'week'] as const).map((period) => (
-            <div key={period}>
-              <h3 className="eyebrow mb-1.5">{period === 'day' ? 'Nhiệm vụ hôm nay' : 'Nhiệm vụ tuần này'}</h3>
-              <ul className="space-y-1.5">
-                {tl.quests
-                  .filter((q) => q.period === period)
-                  .map((q) => (
-                    <li key={q.id} className={cn('rounded-lg border px-3 py-2 transition-colors', q.done ? 'border-transparent bg-muted/60' : 'bg-background')}>
-                      <div className="flex items-center gap-2 text-sm">
-                        <span className={cn('grid size-4 shrink-0 place-items-center rounded-full border', q.done ? 'border-ink bg-ink text-ink-foreground' : 'border-muted-foreground/40')}>
-                          {q.done && <Check className="size-3" strokeWidth={3} />}
-                        </span>
-                        <span className={cn('min-w-0 flex-1 truncate', q.done && 'text-muted-foreground')}>{q.title}</span>
-                        <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">+{q.xp}</span>
-                      </div>
-                      {!q.done && (
+        {/* Nhiệm vụ + phần thưởng: chia tab; màn rộng thì cao đúng bằng bản đồ, danh sách tự cuộn */}
+        <div className="relative min-h-0">
+          <div className="flex flex-col xl:absolute xl:inset-0">
+            <div className="inline-flex shrink-0 self-start rounded-full bg-muted p-0.5 text-xs" role="tablist" aria-label="Nhiệm vụ và phần thưởng">
+              {TABS.map((t) => {
+                const left = t.id === 'reward' ? 0 : tl.quests.filter((q) => q.period === t.id && !q.done).length
+                return (
+                  <button
+                    key={t.id}
+                    role="tab"
+                    aria-selected={tab === t.id}
+                    onClick={() => setTab(t.id)}
+                    className={cn('rounded-full px-3 py-1 transition-all', tab === t.id ? 'bg-background font-medium shadow-card' : 'text-muted-foreground hover:text-foreground')}
+                  >
+                    {t.name}
+                    {left > 0 && <span className="ml-1 text-muted-foreground tabular-nums">{left}</span>}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="thin-scroll mt-3 min-h-0 flex-1 overflow-y-auto" role="tabpanel">
+              {tab === 'reward' ? (
+                <Rewards level={lv.level} />
+              ) : (
+                <ul className="grid gap-1.5 md:grid-cols-2 xl:grid-cols-1">
+                  {tl.quests
+                    .filter((q) => q.period === tab)
+                    .map((q) => (
+                      <li key={q.id} className={cn('rounded-lg border px-3 py-2 transition-colors', q.done ? 'border-transparent bg-muted/60' : 'bg-background')}>
+                        <div className="flex items-center gap-2 text-sm">
+                          <span className={cn('grid size-4 shrink-0 place-items-center rounded-full border', q.done ? 'border-ink bg-ink text-ink-foreground' : 'border-muted-foreground/40')}>
+                            {q.done && <Check className="size-3" strokeWidth={3} />}
+                          </span>
+                          <span className={cn('min-w-0 flex-1 truncate', q.done && 'text-muted-foreground')}>{q.title}</span>
+                          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">+{q.xp}</span>
+                        </div>
                         <div className="mt-1.5 flex items-center gap-2 pl-6">
                           <div className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-                            <div className="h-full rounded-full bg-ink/70" style={{ width: `${(q.now / q.target) * 100}%` }} />
+                            <div className={cn('h-full rounded-full', q.done ? 'bg-ink/40' : 'bg-ink/70')} style={{ width: `${(q.now / q.target) * 100}%` }} />
                           </div>
                           <span className="text-[11px] text-muted-foreground tabular-nums">
                             {q.now}/{q.target} {q.unit}
                           </span>
                         </div>
-                      )}
-                    </li>
-                  ))}
-              </ul>
+                      </li>
+                    ))}
+                </ul>
+              )}
             </div>
-          ))}
-          <Rewards level={lv.level} />
+          </div>
         </div>
       </div>
     </section>
   )
 }
 
+const TABS = [
+  { id: 'day', name: 'Hôm nay' },
+  { id: 'week', name: 'Tuần này' },
+  { id: 'reward', name: 'Phần thưởng' },
+] as const
+
 function Rewards({ level }: { level: number }) {
-  const next = REWARDS.filter((r) => r.level > level).slice(0, 3)
-  const have = REWARDS.filter((r) => r.level <= level)
   return (
-    <div>
-      <h3 className="eyebrow mb-1.5">Phần thưởng</h3>
-      {next.length > 0 && (
-        <ul className="space-y-1">
-          {next.map((r) => (
-            <li key={r.id} className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Lock className="size-3.5 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{r.name}</span>
-              <span className="shrink-0 text-[11px] tabular-nums">cấp {r.level}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="mt-2 text-xs text-muted-foreground">
-        Đã mở {have.length}/{REWARDS.length}: {have.map((r) => r.name.toLowerCase()).join(', ')}.
-      </p>
-    </div>
+    <ul className="grid gap-1 md:grid-cols-2 xl:grid-cols-1" aria-label="Phần thưởng theo cấp">
+      {REWARDS.map((r) => {
+        const got = level >= r.level
+        return (
+          <li key={r.id} className={cn('flex items-center gap-2 rounded-md px-2 py-1.5 text-sm', got ? '' : 'text-muted-foreground')}>
+            {got ? <Check className="size-3.5 shrink-0 text-ink" strokeWidth={3} /> : <Lock className="size-3.5 shrink-0" />}
+            <span className="min-w-0 flex-1 truncate">{r.name}</span>
+            <span className="shrink-0 text-[11px] tabular-nums">cấp {r.level}</span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
