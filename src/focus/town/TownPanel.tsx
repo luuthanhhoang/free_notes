@@ -107,7 +107,7 @@ export function TownPanel() {
           <h2 id="town-title" className="font-heading text-lg leading-tight">
             Phố Mực
           </h2>
-          <p className="text-xs text-muted-foreground">Mỗi phiên tập trung dựng một công trình trong khu phố của môn đó.</p>
+          <p className="text-xs text-muted-foreground">Mỗi phiên tập trung dựng một công trình trong khu phố của không gian đó.</p>
         </div>
         <div className="flex min-w-56 flex-1 items-center gap-3 sm:max-w-sm" title={`${lv.into}/${lv.need} điểm tới cấp ${lv.level + 1}`}>
           <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-sm font-semibold text-ink-foreground tabular-nums" aria-label={`Cấp ${lv.level}`}>

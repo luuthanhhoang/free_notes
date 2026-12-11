@@ -228,7 +228,7 @@ describe('breakdown theo môn', () => {
     const out = breakdown([a, b, c], 'subject', NOW - 86_400_000, NOW + 1, { subjectOf })
     expect(out).toEqual([
       { key: 'math', name: 'Toán', color: '#f00', min: 50, subjectId: 'math' },
-      { key: '-', name: 'Không thuộc môn nào', min: 10 },
+      { key: '-', name: 'Không thuộc không gian nào', min: 10 },
     ])
   })
 })

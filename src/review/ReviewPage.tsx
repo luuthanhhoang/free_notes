@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { BarChart3, ChevronRight, Download, FileUp, Layers, Link2, ListFilter, MoreHorizontal, Play, Repeat2, Settings2, Tag, Unlink } from 'lucide-react'
+import { BarChart3, ChevronRight, Download, FileUp, Layers, Link2, ListFilter, MoreHorizontal, Play, Repeat2, Settings2, Share2, Tag, Unlink } from 'lucide-react'
 import type { PageMeta } from '@/db'
 import { navigate, openPage, pageTitle, toast } from '@/lib/app'
 import { canGoBack, goBack, type Route } from '@/lib/router'
@@ -10,6 +10,7 @@ import { unlinkDeck, useDeckGraph } from '@/links/store'
 import { openLinkPicker } from '@/links/open'
 import { SidebarToggle } from '@/components/Topbar'
 import { PageIcon } from '@/components/shell'
+import { canShare, ShareDialog } from '@/components/SharePopover'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Switch } from '@/components/ui/switch'
@@ -317,6 +318,7 @@ function DeckRow({ node, depth, first, onOptions, onCram, colors, pages }: { nod
   const color = colors?.get(node.id)
   const title = (id: string) => pageTitle(pages?.find((p) => p.id === id))
   const [open, setOpen] = useState(() => depth < 1)
+  const [share, setShare] = useState(false)
   const has = node.children.length > 0
   return (
     <>
@@ -332,7 +334,7 @@ function DeckRow({ node, depth, first, onOptions, onCram, colors, pages }: { nod
           <PageIcon meta={node.meta} size={15} />
           <span className="truncate text-sm font-medium">{pageTitle(node.meta)}</span>
           {node.via && <Link2 className="size-3.5 shrink-0 text-muted-foreground" aria-label="liên kết" />}
-          {color && <span className="size-2 shrink-0 rounded-full" style={{ background: color }} title="Môn học" />}
+          {color && <span className="size-2 shrink-0 rounded-full" style={{ background: color }} title="Không gian" />}
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{node.total}</span>
         </button>
         {!node.via && node.usedIn.length > 0 && (
@@ -371,6 +373,11 @@ function DeckRow({ node, depth, first, onOptions, onCram, colors, pages }: { nod
             <DropdownMenuItem onSelect={() => exportCsv(node.id, pageTitle(node.meta))}>
               <Download /> Xuất CSV
             </DropdownMenuItem>
+            {canShare && (
+              <DropdownMenuItem onSelect={() => setShare(true)}>
+                <Share2 /> Chia sẻ…
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => void openLinkPicker('place', node.id)}>
               <Link2 /> Liên kết vào…
@@ -381,10 +388,11 @@ function DeckRow({ node, depth, first, onOptions, onCram, colors, pages }: { nod
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
-            {color && <DropdownMenuItem onSelect={() => goSubject(node.id)}>Mở trang môn học</DropdownMenuItem>}
+            {color && <DropdownMenuItem onSelect={() => goSubject(node.id)}>Mở trang không gian</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => openPage(node.id)}>Mở trang</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {share && <ShareDialog meta={node.meta} open={share} onOpenChange={setShare} />}
       </div>
       {open && node.children.map((c) => <DeckRow key={(c.via ?? '') + c.id} node={c} depth={depth + 1} first={false} onOptions={onOptions} onCram={onCram} colors={colors} pages={pages} />)}
     </>

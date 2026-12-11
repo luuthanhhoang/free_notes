@@ -177,12 +177,12 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
             <span className="grid size-11 place-items-center rounded-2xl text-white" style={{ background: subject.color }}>
               {dropKind === 'link' ? <Link2 className="size-5" /> : dropKind === 'page' ? <FolderOpen className="size-5" /> : <FileUp className="size-5" />}
             </span>
-            <p className="mt-3 font-medium">{dropKind === 'link' ? `Thả để liên kết vào môn ${name}` : dropKind === 'page' ? `Thả để chuyển vào môn ${name}` : `Thả để nhập vào môn ${name}`}</p>
+            <p className="mt-3 font-medium">{dropKind === 'link' ? `Thả để liên kết vào không gian ${name}` : dropKind === 'page' ? `Thả để chuyển vào không gian ${name}` : `Thả để nhập vào không gian ${name}`}</p>
             <p className="mt-1 text-sm text-muted-foreground">
               {dropKind === 'link'
-                ? 'Trang vẫn ở chỗ cũ; thẻ của nó được tính vào môn.'
+                ? 'Trang vẫn ở chỗ cũ; thẻ của nó được tính vào không gian.'
                 : dropKind === 'page'
-                  ? 'Trang được chuyển vào thư mục của môn. Giữ ⌥/Alt để liên kết thay vì chuyển.'
+                  ? 'Trang được chuyển vào thư mục của không gian. Giữ ⌥/Alt để liên kết thay vì chuyển.'
                   : 'PDF, Markdown, ảnh và tệp âm thanh.'}
             </p>
           </div>
@@ -191,7 +191,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
       )}
       <header className="sticky top-0 z-20 flex h-12 items-center gap-1 bg-background/80 px-3 backdrop-blur-md">
         <SidebarToggle />
-        <span className="ml-1 truncate text-sm text-muted-foreground">Môn học</span>
+        <span className="ml-1 truncate text-sm text-muted-foreground">Không gian</span>
         <div className="ml-auto flex items-center gap-1">
           <Button variant="ghost" size="sm" onClick={() => openPage(folder.id)} className="text-muted-foreground">
             <FolderOpen /> <span className="max-sm:hidden">Mở thư mục</span>
@@ -209,14 +209,14 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
             onClick={() => setEdit(true)}
             className="grid size-14 shrink-0 place-items-center rounded-2xl text-[1.75rem] leading-none shadow-card ring-1 ring-black/5 transition-transform active:scale-95 sm:size-16"
             style={{ background: `color-mix(in oklab, ${subject.color} 16%, var(--card))` }}
-            aria-label="Sửa thông tin môn"
+            aria-label="Sửa thông tin không gian"
           >
             {folder.icon || <GraduationCap className="size-7" style={{ color: subject.color }} strokeWidth={1.6} />}
           </button>
           <div className="min-w-0 flex-1 pt-0.5">
             <div className="flex items-center gap-2 text-xs font-medium tracking-wide" style={{ color: `color-mix(in oklab, ${subject.color} 55%, var(--foreground))` }}>
               <span className="size-2 rounded-full" style={{ background: subject.color }} />
-              {subject.code ? subject.code.toUpperCase() : 'Môn học'}
+              {subject.code ? subject.code.toUpperCase() : 'Không gian'}
             </div>
             <h1 className="mt-0.5 truncate font-heading text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">{name}</h1>
             {(subject.teacher || subject.room) && (
@@ -247,7 +247,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
         </div>
 
         {/* Tab */}
-        <nav className="sticky top-12 z-10 -mx-4 mt-5 border-b bg-background/80 px-4 backdrop-blur-md sm:mx-0 sm:px-0" aria-label="Phần của môn">
+        <nav className="sticky top-12 z-10 -mx-4 mt-5 border-b bg-background/80 px-4 backdrop-blur-md sm:mx-0 sm:px-0" aria-label="Phần của không gian">
           <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]" role="tablist">
             {TABS.map((t) => (
               <button
@@ -345,12 +345,12 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
                       </div>
                     </div>
                     <Button onClick={() => goReview(folder.id)} disabled={!dueCards} className="shrink-0 rounded-full">
-                      <Play className="fill-current" /> Ôn môn này
+                      <Play className="fill-current" /> Ôn không gian này
                     </Button>
                   </div>
                 ) : (
                   <EmptyLine onClick={() => setTabUrl('cards')}>
-                    {cards ? 'Chưa có thẻ nào. Gõ “/thẻ” trong một trang của môn để tạo thẻ.' : 'Đang đếm thẻ…'}
+                    {cards ? 'Chưa có thẻ nào. Gõ “/thẻ” trong một trang của không gian để tạo thẻ.' : 'Đang đếm thẻ…'}
                   </EmptyLine>
                 )}
               </Card>
@@ -365,7 +365,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
                       .map((t) => (
                         <TaskRow key={t.id} t={t} page={t.pageId && t.pageId !== folder.id ? pageById.get(t.pageId) : null} pomos={pomos.get(t.id)?.count} onOpen={(x) => setOpenTask(x.id)} />
                       ))}
-                    {stats.open === 0 && <p className="px-2 py-3 text-center text-sm text-muted-foreground">Đã xong hết việc của môn.</p>}
+                    {stats.open === 0 && <p className="px-2 py-3 text-center text-sm text-muted-foreground">Đã xong hết việc của không gian.</p>}
                   </div>
                 ) : (
                   <EmptyLine onClick={addTask}>Chưa có việc nào. <span className="text-ink">Thêm việc đầu tiên →</span></EmptyLine>
@@ -415,7 +415,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
             <div className="space-y-3">
               <DeckPanel place={folder} kind="subject" />
               <div className="flex items-center justify-between gap-3 px-1 pt-2">
-                <p className="text-xs text-muted-foreground">Bộ thẻ của môn gồm mọi thẻ trong các trang của môn và các bộ liên kết. Giới hạn mỗi ngày chỉnh ở trang Ôn tập.</p>
+                <p className="text-xs text-muted-foreground">Bộ thẻ của không gian gồm mọi thẻ trong các trang của không gian và các bộ liên kết. Giới hạn mỗi ngày chỉnh ở trang Ôn tập.</p>
                 <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => navigate(`/review/browse?deck=${folder.id}`)}>
                   Duyệt thẻ
                 </Button>
@@ -441,7 +441,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
                 </ul>
               ) : (
                 cards?.decks.length === 0 && (
-                  <p className="px-1 text-sm text-muted-foreground">Trong trang ghi chú của môn, gõ “/thẻ” để tạo thẻ hỏi–đáp — thẻ gom về đây và ôn chung một bộ. Hoặc liên kết một bộ có sẵn ở trên.</p>
+                  <p className="px-1 text-sm text-muted-foreground">Trong trang ghi chú của không gian, gõ “/thẻ” để tạo thẻ hỏi–đáp — thẻ gom về đây và ôn chung một bộ. Hoặc liên kết một bộ có sẵn ở trên.</p>
                 )
               )}
             </div>
@@ -450,9 +450,9 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
           {tab === 'audio' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <p className="text-sm text-muted-foreground">Bản ghi âm gắn với môn hoặc các trang của môn.</p>
+                <p className="text-sm text-muted-foreground">Bản ghi âm gắn với không gian hoặc các trang của không gian.</p>
                 <Button size="sm" onClick={record}>
-                  <Mic /> Ghi âm cho môn
+                  <Mic /> Ghi âm cho không gian
                 </Button>
               </div>
               {data.memos.length ? (
@@ -479,7 +479,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
                 </ul>
               ) : (
                 <Empty icon={<Mic />} title="Chưa có bản ghi âm" action={<Button size="sm" onClick={record}><Mic /> Ghi âm bài giảng</Button>}>
-                  Ghi lại bài giảng hoặc tự giảng lại kiến thức. Bản ghi tự gắn vào môn, nghe lại ở đây hoặc ở mục Ghi âm.
+                  Ghi lại bài giảng hoặc tự giảng lại kiến thức. Bản ghi tự gắn vào không gian, nghe lại ở đây hoặc ở mục Ghi âm.
                 </Empty>
               )}
             </div>
@@ -562,7 +562,7 @@ function NotesTab({ folder, pages, pageById, cards }: { folder: PageMeta; pages:
         </div>
       ) : (
         <Empty icon={<NotebookPen />} title={filter === 'notebook' ? 'Chưa có sổ viết tay hay PDF' : 'Chưa có ghi chú nào'} action={<Button size="sm" onClick={() => newPage(filter === 'notebook' ? 'notebook' : 'doc', folder.id)}><Plus /> Tạo mới</Button>}>
-          Ghi chú tạo ở đây nằm trong thư mục “{pageTitle(folder)}”. Kéo trang từ thanh bên hoặc tệp PDF, ảnh, âm thanh từ máy thả vào đây; hoặc chọn “Chuyển vào môn…” trong menu của trang.
+          Ghi chú tạo ở đây nằm trong thư mục “{pageTitle(folder)}”. Kéo trang từ thanh bên hoặc tệp PDF, ảnh, âm thanh từ máy thả vào đây; hoặc chọn “Chuyển vào không gian…” trong menu của trang.
         </Empty>
       )}
     </div>
@@ -598,8 +598,8 @@ function TasksTab({
       {open.length ? (
         <div className="rounded-2xl border bg-card p-1.5 shadow-card">{open.map(row)}</div>
       ) : (
-        <Empty icon={<CheckCheck />} title={done.length ? 'Đã xong hết việc của môn' : 'Chưa có việc nào'}>
-          Gõ ở ô trên, ví dụ “Làm bài tập chương 2 thứ 6 !1”. Việc thêm ở đây nằm trong danh sách “{lists.find((l) => l.id === listId)?.name ?? 'của môn'}”.
+        <Empty icon={<CheckCheck />} title={done.length ? 'Đã xong hết việc của không gian' : 'Chưa có việc nào'}>
+          Gõ ở ô trên, ví dụ “Làm bài tập chương 2 thứ 6 !1”. Việc thêm ở đây nằm trong danh sách “{lists.find((l) => l.id === listId)?.name ?? 'của không gian'}”.
         </Empty>
       )}
       {done.length > 0 && (
@@ -668,7 +668,7 @@ function CalendarTab({ events, now, onAdd, onOpen }: { events: StudyEvent[]; now
         </div>
       ) : (
         <Empty icon={<CalendarDays />} title="Chưa có lịch trong 4 tuần tới" action={<Button size="sm" onClick={() => onAdd('class')}><CalendarPlus /> Thêm buổi học</Button>}>
-          Thêm buổi học lặp hằng tuần và lịch thi. Lịch của môn mang màu môn trên trang Lịch học, có nhắc trước giờ học.
+          Thêm buổi học lặp hằng tuần và lịch thi. Lịch của không gian mang màu của không gian trên trang Lịch học, có nhắc trước giờ học.
         </Empty>
       )}
     </div>
@@ -779,8 +779,8 @@ function NotFound() {
   return (
     <div className="grid h-full place-items-center p-6 text-center">
       <div>
-        <p className="font-heading text-2xl font-semibold">Không tìm thấy môn này</p>
-        <p className="mt-2 text-sm text-muted-foreground">Thư mục của môn có thể đã bị chuyển vào thùng rác.</p>
+        <p className="font-heading text-2xl font-semibold">Không tìm thấy không gian này</p>
+        <p className="mt-2 text-sm text-muted-foreground">Thư mục của không gian có thể đã bị chuyển vào thùng rác.</p>
       </div>
     </div>
   )
@@ -795,8 +795,8 @@ function NotSubject({ folder }: { folder: PageMeta }) {
         <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
           <GraduationCap className="size-6" />
         </span>
-        <p className="mt-3 font-heading text-2xl font-semibold">“{pageTitle(folder)}” chưa là môn học</p>
-        <p className="mt-2 text-sm text-muted-foreground">Biến thư mục thành môn để gom ghi chú, thẻ, việc, lịch và thời gian tập trung về một chỗ.</p>
+        <p className="mt-3 font-heading text-2xl font-semibold">“{pageTitle(folder)}” chưa là không gian</p>
+        <p className="mt-2 text-sm text-muted-foreground">Biến thư mục thành không gian để gom ghi chú, thẻ, việc, lịch và thời gian tập trung về một chỗ.</p>
         <div className="mt-5 flex justify-center gap-2">
           <Button variant="outline" onClick={() => openPage(folder.id)}>
             Mở thư mục
@@ -809,7 +809,7 @@ function NotSubject({ folder }: { folder: PageMeta }) {
               goSubject(folder.id)
             }}
           >
-            <GraduationCap /> Biến thành môn học
+            <GraduationCap /> Biến thành không gian
           </Button>
         </div>
       </div>

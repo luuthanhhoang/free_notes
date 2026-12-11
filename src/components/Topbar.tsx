@@ -133,7 +133,7 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
         {right}
         <span className="hidden px-2 text-xs text-muted-foreground lg:inline">Sửa {relativeTime(meta.updatedAt)}</span>
         {meta.kind !== 'folder' && <FocusHere meta={meta} />}
-        {meta.kind !== 'folder' && <SharePopover meta={meta} />}
+        <SharePopover meta={meta} />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

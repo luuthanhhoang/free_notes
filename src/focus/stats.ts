@@ -283,7 +283,7 @@ export function breakdown(sessions: FocusSession[], by: GroupBy, from: number, t
       else add({ key: '-', name: 'Không có thẻ', min })
     } else if (by === 'subject') {
       const sub = look.subjectOf?.(s)
-      add(sub ? { key: sub.folderId, name: sub.name, color: sub.color, min, subjectId: sub.folderId } : { key: '-', name: 'Không thuộc môn nào', min })
+      add(sub ? { key: sub.folderId, name: sub.name, color: sub.color, min, subjectId: sub.folderId } : { key: '-', name: 'Không thuộc không gian nào', min })
     } else {
       const pid = s.pageId ?? t?.pageId ?? null
       const p = pid ? page.get(pid) : undefined

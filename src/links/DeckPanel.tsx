@@ -63,7 +63,7 @@ export default function DeckPanel({ place, kind = 'folder', className }: { place
                 ? 'Đang đếm thẻ…'
                 : empty
                   ? kind === 'subject'
-                    ? 'Môn này chưa có bộ thẻ nào.'
+                    ? 'Không gian này chưa có bộ thẻ nào.'
                     : 'Chưa có bộ thẻ nào ở đây.'
                   : `${due ? `${due} cần ôn hôm nay` : 'Đã ôn xong hôm nay'} · ${cards.total} thẻ trong ${decks.length} bộ`}
             </p>

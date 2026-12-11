@@ -191,7 +191,7 @@ function SubjectButton({ folderId }: { folderId: string }) {
       }}
     >
       {isSubject ? <span className="size-2 rounded-full" style={{ background: rec.data.color as string }} /> : <GraduationCap />}
-      {isSubject ? 'Trang môn học' : 'Biến thành môn học'}
+      {isSubject ? 'Trang không gian' : 'Biến thành không gian'}
     </Button>
   )
 }

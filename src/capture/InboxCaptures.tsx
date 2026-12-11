@@ -149,7 +149,7 @@ function CaptureRow({
   const toSubject = (s: Subject) =>
     run(async () => {
       const pageId = await insertIntoSubject(c, s.folderId)
-      toast(`Đã chèn vào trang Ghi nhanh của ${folderTitle.get(s.folderId) ?? 'môn'}.`, { label: 'Mở trang', run: () => openPage(pageId) })
+      toast(`Đã chèn vào trang Ghi nhanh của ${folderTitle.get(s.folderId) ?? 'không gian'}.`, { label: 'Mở trang', run: () => openPage(pageId) })
     })
   const remove = () =>
     run(async () => {
@@ -212,13 +212,13 @@ function CaptureRow({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button className={chip} disabled={busy}>
-                <GraduationCap /> Vào môn…
+                <GraduationCap /> Vào không gian…
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-52">
               {subjects.map((s) => (
                 <DropdownMenuItem key={s.id} onSelect={() => toSubject(s)}>
-                  <span className="size-2 rounded-full" style={{ background: s.color }} /> {folderTitle.get(s.folderId) || 'Môn học'}
+                  <span className="size-2 rounded-full" style={{ background: s.color }} /> {folderTitle.get(s.folderId) || 'Không gian'}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -376,7 +376,7 @@ function CardDialog({ c, subjects, folderTitle, onClose }: { c: Capture; subject
           <div className="grid min-w-0 gap-1.5 text-xs font-medium text-muted-foreground">
             Lưu vào
             <div className="flex flex-wrap gap-1.5">
-              {[{ id: null as string | null, name: 'Thẻ ghi nhanh', color: '' }, ...subjects.map((s) => ({ id: s.folderId, name: folderTitle.get(s.folderId) || 'Môn học', color: s.color }))].map((o) => (
+              {[{ id: null as string | null, name: 'Thẻ ghi nhanh', color: '' }, ...subjects.map((s) => ({ id: s.folderId, name: folderTitle.get(s.folderId) || 'Không gian', color: s.color }))].map((o) => (
                 <button
                   key={o.id ?? 'root'}
                   onClick={() => setFolder(o.id)}

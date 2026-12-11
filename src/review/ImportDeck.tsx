@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { db } from '@/db'
 import { openPage, pickFile, toast } from '@/lib/app'
 import { importDeck, parseDeckFile, type ParsedDeck } from './deckImport'
+import { htmlText } from '@/importer/html'
 import { STARTER_DECKS } from './starterDecks'
 
 /* “Nhập bộ thẻ”: từ tệp Anki (.apkg → bộ nhập Anki), CSV / TSV / JSON (xem trước rồi mới tạo), hoặc một bộ có sẵn của Mực.
@@ -75,12 +76,17 @@ export function ImportDeckDialog({ onClose, parentId = null, placeTitle }: { onC
               <ul className="thin-scroll max-h-52 divide-y overflow-y-auto text-[13px]">
                 {parsed.cards.slice(0, 50).map((c, i) => (
                   <li key={i} className="grid grid-cols-2 gap-3 px-3 py-1.5">
-                    <span className="truncate font-medium">{c.front}</span>
-                    <span className="truncate text-muted-foreground">{c.back}</span>
+                    <span className="truncate font-medium">{c.html ? htmlText(c.front) : c.front}</span>
+                    <span className="truncate text-muted-foreground">{c.html ? htmlText(c.back) : c.back}</span>
                   </li>
                 ))}
               </ul>
             </div>
+            {parsed.missingMedia ? (
+              <p className="text-xs text-muted-foreground">
+                Thẻ nhắc tới {parsed.missingMedia} ảnh / âm thanh nhưng tệp văn bản không chứa các tệp này nên sẽ bỏ qua. Muốn giữ, trong Anki chọn Xuất → “Anki Deck Package (.apkg)” kèm media rồi nhập tệp đó.
+              </p>
+            ) : null}
             <DialogFooter>
               <Button variant="ghost" onClick={() => setParsed(null)}>
                 Chọn tệp khác
@@ -101,7 +107,7 @@ export function ImportDeckDialog({ onClose, parentId = null, placeTitle }: { onC
               </span>
               <span className="min-w-0">
                 <span className="block text-sm font-medium">Chọn tệp Anki (.apkg), CSV, TSV hoặc JSON</span>
-                <span className="block text-xs text-muted-foreground">Anki: giữ deck con, kiểu thẻ, lịch ôn. Excel / Google Sheets: Tải xuống → CSV; cột 1 mặt trước, cột 2 mặt sau, cột 4 ví dụ.</span>
+                <span className="block text-xs text-muted-foreground">Anki: .apkg giữ deck con, ảnh, âm thanh, lịch ôn; tệp .txt xuất từ Anki cũng đọc được. Excel / Google Sheets: Tải xuống → CSV; cột 1 mặt trước, cột 2 mặt sau, cột 4 ví dụ.</span>
               </span>
             </button>
             {err && <p className="text-sm text-destructive">Không đọc được tệp: {err}</p>}

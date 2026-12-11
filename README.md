@@ -35,7 +35,7 @@ Thư xác nhận / đặt lại mật khẩu khi chạy local xem ở Mailpit: h
 Mực là ứng dụng tĩnh (không có hàm phía máy chủ), nên chạy được trên bất kỳ dịch vụ trang tĩnh nào. Khuyên dùng **Cloudflare Pages**: gói miễn phí không giới hạn băng thông và lượt truy cập cho trang tĩnh.
 
 1. **Supabase** → tạo project mới (chọn vùng Singapore cho nhanh ở Việt Nam).
-   - *SQL Editor* → lần lượt dán và chạy từng tệp trong `supabase/migrations/` theo thứ tự tên. (Hoặc `npx supabase link --project-ref <ref> && npx supabase db push`.) Đã cài từ trước thì chỉ cần chạy các tệp mới — vd `20261210000000_items.sql` để đồng bộ việc cần làm, lịch học và phiên tập trung (chưa chạy thì các dữ liệu này chỉ lưu trên từng máy).
+   - *SQL Editor* → lần lượt dán và chạy từng tệp trong `supabase/migrations/` theo thứ tự tên. (Hoặc `npx supabase link --project-ref <ref> && npx supabase db push`.) Đã cài từ trước thì chỉ cần chạy các tệp mới — vd `20261210000000_items.sql` để đồng bộ việc cần làm, lịch học và phiên tập trung (chưa chạy thì các dữ liệu này chỉ lưu trên từng máy), hay `20261219000000_share_tree.sql` để chia sẻ được cả thư mục / không gian / bộ thẻ.
    - *Authentication → Sign In / Providers*: bật Email (nên bật *Confirm email*). Muốn đăng nhập Google: bật Google, dán Client ID/Secret tạo ở Google Cloud Console (redirect URI: `https://<ref>.supabase.co/auth/v1/callback`).
    - *Project Settings → API*: chép **Project URL** và **anon / publishable key** (KHÔNG dùng service_role).
 2. **Cloudflare Pages** → *Workers & Pages → Create → Pages → Connect to Git* → chọn repo này.

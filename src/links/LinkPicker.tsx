@@ -87,15 +87,15 @@ export default function LinkPicker({ mode, id, onClose }: { mode: PickMode; id: 
           <DialogDescription className="text-xs">
             {mode === 'deck'
               ? 'Thẻ của bộ được tính vào đây và ôn cùng. Trang vẫn ở chỗ cũ; một bộ dùng được ở nhiều nơi.'
-              : 'Chọn thư mục hoặc môn học. Trang vẫn ở chỗ cũ — muốn đổi chỗ thật thì dùng “Chuyển vào…”.'}
+              : 'Chọn thư mục hoặc không gian. Trang vẫn ở chỗ cũ — muốn đổi chỗ thật thì dùng “Chuyển vào…”.'}
           </DialogDescription>
         </DialogHeader>
         <Command shouldFilter={false}>
-          <CommandInput value={q} onValueChange={setQ} placeholder={mode === 'deck' ? 'Tìm bộ thẻ…' : 'Tìm thư mục, môn học…'} />
+          <CommandInput value={q} onValueChange={setQ} placeholder={mode === 'deck' ? 'Tìm bộ thẻ…' : 'Tìm thư mục, không gian…'} />
           <CommandList className="thin-scroll max-h-[min(55vh,24rem)]">
             <CommandEmpty>{!rows ? 'Đang tải…' : mode === 'deck' ? 'Không có bộ thẻ nào khớp.' : 'Không có thư mục nào khớp.'}</CommandEmpty>
             {rows && rows.length > 0 && (
-              <CommandGroup heading={mode === 'deck' ? 'Bộ thẻ' : 'Thư mục và môn học'}>
+              <CommandGroup heading={mode === 'deck' ? 'Bộ thẻ' : 'Thư mục và không gian'}>
                 {rows.map(({ p, state, from, to }) => (
                   <CommandItem
                     key={p.id}
@@ -111,11 +111,11 @@ export default function LinkPicker({ mode, id, onClose }: { mode: PickMode; id: 
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <span className="truncate">{pageTitle(p)}</span>
-                        {color.has(p.id) && <span className="size-2 shrink-0 rounded-full" style={{ background: color.get(p.id) }} title="Môn học" />}
+                        {color.has(p.id) && <span className="size-2 shrink-0 rounded-full" style={{ background: color.get(p.id) }} title="Không gian" />}
                       </span>
                       {p.parentId && <span className="block truncate text-xs text-muted-foreground">{where(p)}</span>}
                     </span>
-                    <CommandShortcut className="tracking-normal">{state === 'ok' ? (mode === 'deck' ? `${totals.get(p.id)} thẻ` : color.has(p.id) ? 'Môn học' : '') : note[state]}</CommandShortcut>
+                    <CommandShortcut className="tracking-normal">{state === 'ok' ? (mode === 'deck' ? `${totals.get(p.id)} thẻ` : color.has(p.id) ? 'Không gian' : '') : note[state]}</CommandShortcut>
                   </CommandItem>
                 ))}
               </CommandGroup>

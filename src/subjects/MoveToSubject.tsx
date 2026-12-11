@@ -9,7 +9,7 @@ export function MoveToSubjectSub({ pageId }: { pageId: string }) {
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
-        <GraduationCap /> Chuyển vào môn…
+        <GraduationCap /> Chuyển vào không gian…
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-56">
         {/* chỉ mở mới đọc danh sách môn → menu mỗi dòng cây không tốn truy vấn */}
@@ -25,7 +25,7 @@ function Choices({ pageId }: { pageId: string }) {
   if (!subjects || !pages) return null
   const byId = new Map(pages.map((p) => [p.id, p]))
   const list = subjects.filter((s) => s.folderId !== pageId)
-  if (!list.length) return <DropdownMenuItem disabled>Chưa có môn học nào</DropdownMenuItem>
+  if (!list.length) return <DropdownMenuItem disabled>Chưa có không gian nào</DropdownMenuItem>
   return (
     <>
       {list.map((s) => {
