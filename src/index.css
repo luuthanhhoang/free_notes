@@ -1127,3 +1127,96 @@
     animation: none !important;
   }
 }
+
+/* ---------- Nền màu (Cài đặt → Giao diện → Nền) ----------
+ * Ba vệt màu loang rất nhạt trên nền giấy; bản tối dùng cùng sắc, trầm và tối hơn.
+ * `data-bg` đặt trên <html> (áp trước khi React chạy, xem index.html) hoặc trên ô xem trước trong Cài đặt. */
+[data-bg='plain'],
+.dark [data-bg='plain'] {
+  --bg-a: transparent;
+  --bg-b: transparent;
+  --bg-c: transparent;
+}
+[data-bg='dawn'] {
+  --bg-a: oklch(0.925 0.05 55);
+  --bg-b: oklch(0.955 0.055 92);
+  --bg-c: oklch(0.95 0.035 18);
+}
+[data-bg='dusk'] {
+  --bg-a: oklch(0.9 0.065 48);
+  --bg-b: oklch(0.925 0.05 12);
+  --bg-c: oklch(0.945 0.05 78);
+}
+[data-bg='lavender'] {
+  --bg-a: oklch(0.92 0.045 295);
+  --bg-b: oklch(0.935 0.04 252);
+  --bg-c: oklch(0.95 0.03 330);
+}
+[data-bg='mist'] {
+  --bg-a: oklch(0.93 0.035 232);
+  --bg-b: oklch(0.945 0.04 176);
+  --bg-c: oklch(0.96 0.02 205);
+}
+[data-bg='sage'] {
+  --bg-a: oklch(0.93 0.04 138);
+  --bg-b: oklch(0.955 0.04 96);
+  --bg-c: oklch(0.955 0.02 165);
+}
+[data-bg='blossom'] {
+  --bg-a: oklch(0.93 0.045 8);
+  --bg-b: oklch(0.955 0.035 62);
+  --bg-c: oklch(0.95 0.03 342);
+}
+.dark [data-bg='dawn'],
+.dark[data-bg='dawn'] {
+  --bg-a: oklch(0.29 0.05 55);
+  --bg-b: oklch(0.26 0.04 92);
+  --bg-c: oklch(0.25 0.035 18);
+}
+.dark [data-bg='dusk'],
+.dark[data-bg='dusk'] {
+  --bg-a: oklch(0.3 0.06 45);
+  --bg-b: oklch(0.26 0.05 12);
+  --bg-c: oklch(0.25 0.04 75);
+}
+.dark [data-bg='lavender'],
+.dark[data-bg='lavender'] {
+  --bg-a: oklch(0.28 0.055 295);
+  --bg-b: oklch(0.26 0.05 255);
+  --bg-c: oklch(0.25 0.035 330);
+}
+.dark [data-bg='mist'],
+.dark[data-bg='mist'] {
+  --bg-a: oklch(0.28 0.045 235);
+  --bg-b: oklch(0.26 0.04 180);
+  --bg-c: oklch(0.24 0.025 205);
+}
+.dark [data-bg='sage'],
+.dark[data-bg='sage'] {
+  --bg-a: oklch(0.28 0.04 140);
+  --bg-b: oklch(0.26 0.035 96);
+  --bg-c: oklch(0.24 0.025 165);
+}
+.dark [data-bg='blossom'],
+.dark[data-bg='blossom'] {
+  --bg-a: oklch(0.28 0.05 8);
+  --bg-b: oklch(0.26 0.035 60);
+  --bg-c: oklch(0.25 0.04 342);
+}
+
+/* Lớp nền: chỉ tô khi có cảnh (nền "Giấy" không có biến --bg-a → giữ màu nền thường) */
+.bg-scene {
+  background-color: var(--background);
+}
+[data-bg]:not([data-bg='plain']) .bg-scene,
+.bg-scene[data-bg] {
+  background:
+    radial-gradient(110% 75% at 0% 0%, var(--bg-a) 0%, transparent 62%),
+    radial-gradient(95% 85% at 100% 100%, var(--bg-b) 0%, transparent 60%),
+    radial-gradient(70% 55% at 100% 0%, var(--bg-c) 0%, transparent 58%),
+    var(--background);
+}
+/* Thanh trên dính đỉnh: trong hơn để không thành dải xám đè lên nền màu (vẫn làm mờ để chữ dễ đọc) */
+[data-bg]:not([data-bg='plain']) .bg-scene header.sticky {
+  background-color: color-mix(in oklch, var(--background) 30%, transparent);
+}

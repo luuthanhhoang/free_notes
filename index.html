@@ -119,6 +119,15 @@
         if (d) document.documentElement.classList.add('dark')
         document.documentElement.style.colorScheme = d ? 'dark' : 'light'
         document.querySelector('meta[name="theme-color"]').setAttribute('content', d ? '#12110f' : '#fcfbf9')
+        // Nền màu (src/lib/theme.tsx): ngẫu nhiên → mỗi lần mở một cảnh khác cảnh vừa dùng
+        var bg = localStorage.getItem('fn:bg') || 'random'
+        if (bg === 'random') {
+          var all = ['dawn', 'dusk', 'lavender', 'mist', 'sage', 'blossom'], last = localStorage.getItem('fn:bg-last')
+          var pool = all.filter(function (x) { return x !== last })
+          bg = pool[Math.floor(Math.random() * pool.length)]
+        }
+        if (bg !== 'plain') localStorage.setItem('fn:bg-last', bg)
+        document.documentElement.setAttribute('data-bg', bg)
       } catch (e) {}
     </script>
     <title>Mực — sổ ghi chú</title>

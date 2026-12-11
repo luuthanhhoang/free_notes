@@ -144,7 +144,7 @@ export default function FolderView({ meta }: { meta: PageMeta }) {
               </p>
             </div>
           ) : (
-            <div className="mt-8 grid gap-x-5 gap-y-7" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${CARD_W - 24}px, 1fr))` }}>
+            <div className="mt-8 grid gap-x-4 gap-y-6" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${CARD_W + 32}px, 1fr))` }}>
               {kids.map((p) => (
                 <Card
                   key={p.id}
@@ -298,24 +298,33 @@ const Card = memo(function Card({
         className="block w-full text-left outline-none"
         aria-label={`Mở ${pageTitle(meta)}`}
       >
+        {/* Khung kiểu “Mẫu ghi chú”: nền nhạt, tờ giấy nhô lên khi rê chuột, đáy mờ dần */}
         <div
           className={cn(
-            'relative aspect-[3/4] overflow-hidden rounded-xl transition-[transform,box-shadow] duration-200 group-hover/card:-translate-y-0.5 group-focus-within/card:ring-2 group-focus-within/card:ring-ring',
-            meta.kind === 'folder' ? '' : 'border bg-paper shadow-sm group-hover/card:shadow-md',
+            'relative aspect-[4/3] overflow-hidden rounded-xl border bg-muted/60 transition-[border-color,box-shadow] duration-200 group-hover/card:border-foreground/15 group-hover/card:shadow-pop group-focus-within/card:ring-2 group-focus-within/card:ring-ring',
             dropTarget && 'ring-2 ring-ink',
           )}
         >
-          <Preview meta={meta} childCount={childCount} />
+          {meta.kind === 'folder' ? (
+            <div className="absolute inset-x-[22%] top-[10%] bottom-[6%] transition-transform duration-300 ease-out group-hover/card:-translate-y-1">
+              <FolderArt meta={meta} count={childCount} />
+            </div>
+          ) : (
+            <div className="absolute inset-x-[9%] top-[11%] -bottom-2 overflow-hidden rounded-t-[7px] bg-paper shadow-[0_1px_3px_rgb(0_0_0/0.08),0_0_0_1px_rgb(0_0_0/0.05)] transition-transform duration-300 ease-out group-hover/card:-translate-y-1">
+              <Preview meta={meta} childCount={childCount} />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-paper to-transparent" />
+            </div>
+          )}
         </div>
       </button>
-      <div className="mt-2 flex items-start gap-1">
-        <PageIcon meta={meta} size={15} className="mt-0.5" />
+      <div className="mt-2.5 flex items-start gap-1.5 px-0.5">
+        <PageIcon meta={meta} size={15} className="mt-0.5 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium" title={pageTitle(meta)}>
             {pageTitle(meta)}
           </div>
-          <div className="truncate text-xs text-muted-foreground">
-            {meta.kind === 'folder' ? kindLabel : `Sửa ${relativeTime(meta.updatedAt)}`}
+          <div className="mt-0.5 truncate text-xs text-muted-foreground">
+            {meta.kind === 'folder' ? kindLabel : `${meta.kind === 'notebook' ? 'Sổ viết tay · ' : ''}Sửa ${relativeTime(meta.updatedAt)}`}
           </div>
         </div>
         <CardMenu meta={meta} folders={folders.filter((f) => f.id !== meta.id)} onMoveInto={onMoveInto} />
@@ -480,14 +489,12 @@ function DocPreview({ meta }: { meta: PageMeta }) {
     }
   }, [visible, meta.id, meta.updatedAt])
   return (
-    <div ref={ref} className="size-full p-3 text-zinc-800">
-      <div className="mb-1.5 flex items-center gap-1">
-        {meta.icon && <span className="text-sm leading-none">{meta.icon}</span>}
-        <span className="truncate font-heading text-[12px] font-semibold">{pageTitle(meta)}</span>
-      </div>
-      <div className="space-y-1 text-[9px] leading-snug">
+    <div ref={ref} className="flex size-full flex-col gap-[5px] px-3 pt-3 text-zinc-700 *:shrink-0">
+      {meta.icon && <span className="text-[17px] leading-none">{meta.icon}</span>}
+      <div className="truncate font-heading text-[11.5px] leading-tight font-semibold text-zinc-900">{pageTitle(meta)}</div>
+      <div className="space-y-[3px] text-[8.5px] leading-snug">
         {lines?.map((l, i) => (
-          <p key={i} className={cn('line-clamp-2', l.h ? 'pt-0.5 font-semibold text-zinc-700' : 'text-zinc-500')}>
+          <p key={i} className={cn('line-clamp-2', l.h ? 'pt-0.5 font-semibold text-zinc-800' : 'text-zinc-500')}>
             {l.text}
           </p>
         ))}

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import Dexie from 'dexie'
-import { Cloud, Download, FileInput, HardDrive, Laptop, Loader2, LogOut, Moon, Palette, RefreshCw, Search, Sun, Trash2, Upload, UserRound } from 'lucide-react'
+import { Cloud, Download, FileInput, HardDrive, Laptop, Loader2, LogOut, Moon, Palette, RefreshCw, Search, Shuffle, Sun, Trash2, Upload, UserRound } from 'lucide-react'
 import { GUEST_DB, copyAllFrom, db, exportBackup, importBackup, openStandalone } from '@/db'
 import { ocrEnabled, setOcrEnabled } from '@/ink/ocr'
 import { deleteOrphans, orphanBytes, orphanCount, scanOrphans, type OrphanScan } from '@/lib/cleanup'
@@ -8,7 +8,7 @@ import { Switch } from '@/components/ui/switch'
 import { authErrorText, cloudEnabled } from '@/lib/supabase'
 import { navigate } from '@/lib/router'
 import { pickFile, relativeTime, toast } from '@/lib/app'
-import { useTheme } from '@/lib/theme'
+import { SCENES, useBackdrop, useTheme, type Backdrop } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -491,6 +491,7 @@ function AppearanceTab() {
     { id: 'system', label: 'Theo hệ thống', Icon: Laptop },
   ]
   return (
+    <>
     <Section title="Chủ đề" desc="Trang giấy luôn giữ màu trắng để nét mực hiển thị đúng như khi in.">
       <div className="grid grid-cols-3 gap-3">
         {opts.map(({ id, label, Icon }) => (
@@ -505,6 +506,50 @@ function AppearanceTab() {
           >
             <Icon className="size-5" />
             {label}
+          </button>
+        ))}
+      </div>
+    </Section>
+    <BackdropSection />
+    </>
+  )
+}
+
+/** Nền màu loang nhẹ cho vùng nội dung; có bản sáng và tối, hoặc mỗi lần mở một cảnh khác */
+function BackdropSection() {
+  const { choice, scene, setBackdrop } = useBackdrop()
+  const opts: { id: Backdrop; label: string; preview: string }[] = [
+    { id: 'plain', label: 'Giấy', preview: 'plain' },
+    { id: 'random', label: 'Ngẫu nhiên', preview: scene },
+    ...SCENES.map((s) => ({ id: s.id as Backdrop, label: s.label, preview: s.id })),
+  ]
+  return (
+    <Section title="Nền" desc="Màu loang rất nhạt sau trang, tự đổi theo chế độ sáng / tối. Ngẫu nhiên: mỗi lần mở app một màu khác.">
+      <div className="grid grid-cols-4 gap-2.5" role="radiogroup" aria-label="Nền">
+        {opts.map((o) => (
+          <button
+            key={o.id}
+            role="radio"
+            aria-checked={choice === o.id}
+            onClick={() => setBackdrop(o.id)}
+            className="group text-left outline-none"
+          >
+            <span
+              data-bg={o.preview}
+              className={cn(
+                'bg-scene relative grid aspect-[4/3] place-items-center overflow-hidden rounded-lg border transition-[box-shadow,border-color] group-hover:border-foreground/20 group-focus-visible:ring-2 group-focus-visible:ring-ring',
+                choice === o.id && 'border-ink ring-2 ring-ink/30',
+              )}
+            >
+              {/* tờ giấy nhỏ: thấy được nền phía sau trang trông thế nào */}
+              <span className="absolute inset-x-[22%] top-[24%] -bottom-1 rounded-t-[4px] bg-card shadow-[0_1px_2px_rgb(0_0_0/0.08),0_0_0_1px_rgb(0_0_0/0.04)]" />
+              {o.id === 'random' && (
+                <span className="relative grid size-6 place-items-center rounded-full bg-background/85 text-foreground shadow-sm">
+                  <Shuffle className="size-3.5" />
+                </span>
+              )}
+            </span>
+            <span className={cn('mt-1.5 block truncate text-xs', choice === o.id ? 'font-medium text-foreground' : 'text-muted-foreground')}>{o.label}</span>
           </button>
         ))}
       </div>
