@@ -1,4 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient, User } from '@supabase/supabase-js'
 
 /** Chỉ giữ phần gốc https://<ref>.supabase.co — phòng khi dán nhầm địa chỉ "API URL" có đuôi /rest/v1/ */
 function projectOrigin(raw: string | undefined) {
@@ -27,12 +27,30 @@ export function loadSupabase(): Promise<SupabaseClient | null> {
   return (loading ??= import('./supabaseClient').then((m) => (supabase = m.createSupabase(url!, key!))))
 }
 
+const authCallback = () => /[?&](code|error|error_description)=/.test(location.search) || /(access_token|error|type)=/.test(location.hash)
+
+/** Người dùng của phiên đã lưu trên máy, đọc thẳng localStorage (khoá mặc định của supabase-js), không cần nạp Supabase.
+ *  Chỉ khi máy này đã đồng bộ tài khoản đó ít nhất một lần (`fn:synced:<id>`): kho trên máy đã có dữ liệu,
+ *  nên vẽ app ngay được mà không lo tạo trang chào mừng trùng trước lần đồng bộ đầu.
+ *  null → phải chờ Supabase (khách, vừa bấm liên kết đăng nhập, máy mới). Phiên hết hạn / bị thu hồi: Supabase nạp xong sẽ báo và app chuyển về khách như cũ. */
+export function cachedUser(): User | null {
+  if (!cloudEnabled) return null
+  try {
+    if (authCallback()) return null
+    const raw = localStorage.getItem(`sb-${new URL(url!).hostname.split('.')[0]}-auth-token`)
+    const u = raw ? (JSON.parse(raw) as { user?: User } | null)?.user : null
+    return u?.id && localStorage.getItem(`fn:synced:${u.id}`) ? u : null
+  } catch {
+    return null
+  }
+}
+
 /** Có thể đang đăng nhập (còn phiên lưu trên máy) hoặc vừa quay về từ liên kết đăng nhập / đặt lại mật khẩu.
  *  false → chắc chắn là khách, không cần chờ Supabase mới vẽ app. */
 export function maybeSignedIn(): boolean {
   if (!cloudEnabled) return false
   try {
-    if (/[?&](code|error|error_description)=/.test(location.search) || /(access_token|error|type)=/.test(location.hash)) return true
+    if (authCallback()) return true
     for (let i = 0; i < localStorage.length; i++) if (/^sb-.+-auth-token$/.test(localStorage.key(i) ?? '')) return true
     return false
   } catch {

@@ -1,6 +1,6 @@
 import type { FocusSession, StudyEvent, Task } from '@/lib/planner'
 import { DAY, LIST_COLORS, occurrences, startOfDay, startOfWeek } from '@/lib/planner'
-import { sessionMinutes } from '@/focus/stats'
+import { sessionMinutes } from '@/focus/minutes'
 
 /* Môn học (hoặc dự án) — thuần, không đụng DB nên dễ test.
  *

@@ -1,9 +1,7 @@
 import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Copy, FolderInput, History, MoreHorizontal, Sprout, PanelLeft, Star, Trash2 } from 'lucide-react'
+import { ChevronRight, Copy, FolderInput, History, MoreHorizontal, Sprout, Star, Trash2 } from 'lucide-react'
 import { db, duplicatePage, trashPage, type PageMeta } from '@/db'
-import { goFocus, goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages, useRoute } from '@/lib/app'
-import { canGoBack, goBack } from '@/lib/router'
-import { isStandalone, isTouch } from '@/pwa/env'
+import { goFocus, goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages } from '@/lib/app'
 import { startFocus, useFocus } from '@/focus/store'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -16,7 +14,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { PageIcon, useShell } from './shell'
+import { PageIcon } from './shell'
+import { SidebarToggle } from './SidebarToggle'
 import { SharePopover } from './SharePopover'
 import { ItemDialogs, type ItemDialog } from './ItemActions'
 import { LinkMenuItems } from '@/links/LinkMenu'
@@ -47,30 +46,7 @@ function FocusHere({ meta }: { meta: PageMeta }) {
   )
 }
 
-/** Khi mở từ màn hình chính không có nút Back của trình duyệt → tự có nút quay lại */
-function BackButton() {
-  const route = useRoute()
-  if (route.name === 'home' || !isStandalone() || !isTouch()) return null
-  return (
-    <Button variant="ghost" size="icon-sm" onClick={goBack} aria-label={canGoBack() ? 'Quay lại' : 'Về trang chủ'}>
-      <ChevronLeft />
-    </Button>
-  )
-}
-
-export function SidebarToggle() {
-  const { sidebarOpen, toggleSidebar, isMobile } = useShell()
-  return (
-    <>
-      <BackButton />
-      {(!sidebarOpen || isMobile) && (
-        <Button variant="ghost" size="icon-sm" onClick={toggleSidebar} aria-label="Mở thanh bên">
-          <PanelLeft />
-        </Button>
-      )}
-    </>
-  )
-}
+export { SidebarToggle }
 
 export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: ReactNode; menuItems?: ReactNode }) {
   const pages = usePages()
@@ -103,7 +79,8 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
       <SidebarToggle />
       {/* Trang văn bản có h1 riêng (ô tiêu đề); sổ viết tay và thư mục thì đặt h1 ẩn cho trình đọc màn hình */}
       {meta.kind !== 'doc' && <h1 className="sr-only">{pageTitle(meta)}</h1>}
-      <nav aria-label="Vị trí trang" className="flex min-w-0 flex-1 items-center gap-0.5 text-sm">
+      {/* min-w: màn hẹp vẫn còn thấy tên trang, không bị các nút bên phải ép còn mỗi biểu tượng */}
+      <nav aria-label="Vị trí trang" className="flex min-w-20 flex-1 items-center gap-0.5 text-sm">
         {shown.map((c, i) => (
           <Fragment key={c ? c.id : 'ellipsis'}>
             {i > 0 && <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/60', 'hidden sm:block')} />}
@@ -129,12 +106,16 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
         </span>
       </nav>
 
-      {/* Màn hẹp (điện thoại dọc): nhiều nút hơn chỗ → cuộn ngang thay vì tràn khỏi màn hình */}
-      <div className="flex min-w-0 items-center gap-1 overflow-x-auto py-1">
+      {/* Màn hẹp (điện thoại dọc): nhiều nút hơn chỗ → nhóm nút riêng của trang cuộn ngang thay vì tràn khỏi màn hình;
+          Yêu thích và "Thêm thao tác" nằm ngoài, luôn thấy */}
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none]">
         {right}
         <span className="hidden px-2 text-xs text-muted-foreground lg:inline">Sửa {relativeTime(meta.updatedAt)}</span>
         {meta.kind !== 'folder' && <FocusHere meta={meta} />}
         <SharePopover meta={meta} />
+      </div>
+      {/* -ml-1: bù gap-2 của header → cách nhóm trên đúng gap-1 như khi còn chung một nhóm */}
+      <div className="-ml-1 flex shrink-0 items-center gap-1">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

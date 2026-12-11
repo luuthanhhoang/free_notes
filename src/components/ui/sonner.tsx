@@ -1,11 +1,15 @@
 "use client"
 
+import { useEffect } from "react"
 import { useTheme } from "@/lib/theme"
+import { toasterMounted } from "@/lib/toast"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
+  // hiệu ứng của cha chạy sau của con: lúc này sonner đã đăng ký nhận thông báo
+  useEffect(() => toasterMounted(), [])
 
   return (
     <Sonner

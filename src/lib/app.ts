@@ -1,4 +1,4 @@
-import { toast as sonnerToast } from 'sonner'
+import { toast as sonnerToast } from './toast'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, restorePage, type PageMeta } from '@/db'
 

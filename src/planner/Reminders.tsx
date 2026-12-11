@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { toast as sonner } from 'sonner'
+import { toast as sonner } from '@/lib/toast'
 import { chime, notify } from '@/focus/alerts'
 import { getFocus, startFocus } from '@/focus/store'
 import { goTasks, openPage, readLocal, toast, writeLocal } from '@/lib/app'

@@ -73,3 +73,35 @@ html[data-standalone] body {
     display: none;
   }
 }
+
+/* ---------- Màn cảm ứng: vùng chạm đủ lớn (≥ 40px), máy tính giữ nguyên ---------- */
+/* Không đặt trong @layer: phải thắng lớp tiện ích h-8 của Tailwind */
+@media (pointer: coarse) {
+  /* Mục điều hướng và dòng cây trang ở thanh bên: 32px → 40px (lớp h-8 chỉ dùng cho các dòng này trong thanh bên) */
+  aside[aria-label='Thanh bên'] .h-8 {
+    height: 2.5rem;
+  }
+
+  /* Mục menu (Tạo mới, menu "…" của trang…): ~28px → tối thiểu 40px; mục dài vẫn xuống dòng được */
+  [data-slot='dropdown-menu-item'],
+  [data-slot='dropdown-menu-checkbox-item'],
+  [data-slot='dropdown-menu-radio-item'],
+  [data-slot='dropdown-menu-sub-trigger'] {
+    min-height: 2.5rem;
+  }
+
+  /* Ô tích trong danh sách việc của trang văn bản (~17px): nới vùng chạm bằng giả phần tử của nhãn bọc ô tích,
+   * lệch trái để không lấn vào chữ ngay bên phải */
+  .doc-prose ul[data-type='taskList'] li > label {
+    position: relative;
+  }
+  .doc-prose ul[data-type='taskList'] li > label::before {
+    content: '';
+    position: absolute;
+    left: -14px;
+    right: -4px;
+    top: 50%;
+    height: 40px;
+    transform: translateY(-50%);
+  }
+}

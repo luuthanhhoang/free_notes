@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { SidebarToggle } from '@/components/Topbar'
+import { SidebarToggle } from '@/components/SidebarToggle'
 
 /** Trang cuộn không có thanh trên: trang chủ, thùng rác… không có gì để đặt lên đó.
  *  Nút mở thanh bên / quay lại (chỉ hiện khi cần: thanh bên đang thu, điện thoại, app ngoài màn hình chính)

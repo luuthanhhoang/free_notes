@@ -2,7 +2,6 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { nanoid } from 'nanoid'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import { A4, createPage, db, type Sheet } from '@/db'
-import { fetchRemoteFile } from '@/sync/engine'
 
 /* pdf.js chỉ được tải khi người dùng thực sự mở/nhập PDF → trang đầu nhẹ */
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null
@@ -30,7 +29,8 @@ export function loadPdf(fileId: string, ownerId?: string) {
   if (!p) {
     p = (async () => {
       const [lib, rec] = await Promise.all([pdfjs(), db.files.get(fileId).catch(() => undefined)])
-      const blob = rec?.blob ?? (await fetchRemoteFile(fileId, ownerId))
+      // bộ máy đồng bộ nạp lười: tệp này nằm trong gói chính (thanh bên nhập PDF)
+      const blob = rec?.blob ?? (await (await import('@/sync/engine')).fetchRemoteFile(fileId, ownerId))
       if (!blob) throw new Error('Không tìm thấy tệp PDF')
       const data = new Uint8Array(await blob.arrayBuffer())
       return lib.getDocument({ data }).promise

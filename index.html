@@ -2,8 +2,10 @@
 <html lang="vi">
   <head>
     <meta charset="UTF-8" />
-    <!-- viewport-fit=cover: vẽ tới sát tai thỏ / thanh home, phần đệm do env(safe-area-inset-*) lo -->
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- viewport-fit=cover: vẽ tới sát tai thỏ / thanh home, phần đệm do env(safe-area-inset-*) lo.
+         interactive-widget=resizes-content: Chrome Android thu nhỏ khung khi bàn phím ảo hiện (thanh đáy nổi lên trên bàn phím);
+         iOS bỏ qua thuộc tính này, phần đó do src/lib/keyboard.ts lo -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#fcfbf9" />
     <meta name="color-scheme" content="light dark" />
     <meta name="description" content="Sổ ghi chú miễn phí: viết tay, chú thích PDF và soạn văn bản theo khối trong cùng một nơi." />

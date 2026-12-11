@@ -5,8 +5,9 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 /** Gợi ý tải sớm cho lần mở đầu (docs/hieu-nang.md):
- *  client Supabase là gói lười; ai còn phiên đăng nhập (hoặc vừa bấm liên kết đăng nhập) thì app phải chờ nó
- *    trước khi vẽ → modulepreload song song với gói chính. Khách không tải sớm, để băng thông cho gói chính. */
+ *  client Supabase là gói lười; app chỉ phải chờ nó trước khi vẽ khi vừa bấm liên kết đăng nhập, hoặc còn phiên
+ *    mà máy này chưa từng đồng bộ tài khoản đó (cachedUser() trong src/lib/supabase.ts) → modulepreload song song với gói chính.
+ *  Khách và người đã đồng bộ trên máy này không tải sớm, để băng thông cho gói chính (Supabase nạp sau lần vẽ đầu). */
 function startupHints(): Plugin {
   return {
     name: 'muc-startup-hints',
@@ -22,7 +23,7 @@ function startupHints(): Plugin {
         if (supabaseChunk)
           tags.push({
             tag: 'script',
-            children: `try{var s=/[?&](code|error)=/.test(location.search)||/(access_token|error|type)=/.test(location.hash);for(var i=0;!s&&i<localStorage.length;i++)s=/^sb-.+-auth-token$/.test(localStorage.key(i)||'');if(s){var l=document.createElement('link');l.rel='modulepreload';l.crossOrigin='';l.href='/${supabaseChunk}';document.head.appendChild(l)}}catch(e){}`,
+            children: `try{var s=/[?&](code|error)=/.test(location.search)||/(access_token|error|type)=/.test(location.hash);for(var i=0;!s&&i<localStorage.length;i++){var k=localStorage.key(i)||'';if(/^sb-.+-auth-token$/.test(k)){var u=(JSON.parse(localStorage.getItem(k)||'null')||{}).user;s=!(u&&u.id&&localStorage.getItem('fn:synced:'+u.id))}}if(s){var l=document.createElement('link');l.rel='modulepreload';l.crossOrigin='';l.href='/${supabaseChunk}';document.head.appendChild(l)}}catch(e){}`,
             injectTo: 'head',
           })
         return tags

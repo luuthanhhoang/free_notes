@@ -405,7 +405,7 @@ function Palette({ tools, compact, colors, sizes, curColor, curSize, setColor, s
   )
 }
 
-const Sep = () => <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-border" />
+const Sep = ({ className }: { className?: string }) => <span aria-hidden className={cn('mx-1 h-6 w-px shrink-0 bg-border', className)} />
 
 /** Bút yêu thích: chạm để dùng, nhấn giữ để bỏ */
 function Favorites({ tools, btn }: { tools: InkTools; btn: string }) {
@@ -572,7 +572,9 @@ export function ToolDock({
       aria-label="Công cụ vẽ"
       onPointerDown={(e) => e.stopPropagation()}
       className={cn(
-        'flex max-w-full items-center gap-0.5 overflow-x-auto thin-scroll',
+        // màn cảm ứng không đủ chỗ (điện thoại dọc, iPad dọc có thanh bên): xuống hàng thay vì cuộn ngang — Hoàn tác / Làm lại
+        // không bị giấu ngoài mép. Máy tính (chuột) giữ như cũ: một hàng, cuộn ngang khi hẹp.
+        'flex max-w-full items-center gap-0.5 overflow-x-auto thin-scroll pointer-coarse:flex-wrap pointer-coarse:justify-center',
         compact
           ? 'rounded-lg border bg-card/90 p-1 backdrop-blur'
           : 'rounded-2xl border border-border/70 bg-card/85 p-1.5 shadow-dock backdrop-blur-xl supports-[backdrop-filter]:bg-card/70',
@@ -630,7 +632,8 @@ export function ToolDock({
       </div>
       {/* Màn hình hẹp / khung vẽ nhúng: gộp vào một nút */}
       <div className={cn('items-center', hidePalette ? 'hidden' : compact || narrow ? 'flex' : 'flex sm:hidden')}>
-        <Sep />
+        {/* điện thoại dọc: thanh xuống hàng ngay đây → vạch ngăn đứng đầu hàng thì thừa */}
+        <Sep className="max-sm:pointer-coarse:hidden" />
         <Popover>
           <PopoverTrigger asChild>
             <button aria-label="Màu và cỡ nét" className={cn('flex shrink-0 items-center gap-1.5 rounded-xl px-2 hover:bg-accent', compact ? 'h-8' : 'h-10')}>

@@ -24,7 +24,7 @@ import {
 import { nanoid } from 'nanoid'
 import { db, type PageMeta } from '@/db'
 import { goCalendar, normalize, openPage, pageTitle, toast, usePages } from '@/lib/app'
-import { toast as sonner } from 'sonner'
+import { toast as sonner } from '@/lib/toast'
 import { SHEET, timeWords, WhenPanel, whenLabel } from './WhenPicker'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
