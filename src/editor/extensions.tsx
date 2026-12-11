@@ -5,9 +5,12 @@ import {
   NodeViewWrapper,
   ReactNodeViewRenderer,
   mergeAttributes,
+  Extension,
+  type Editor,
   type JSONContent,
   type NodeViewProps,
 } from '@tiptap/react'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
 import { BlockKeys } from './blockKeys'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
@@ -20,26 +23,7 @@ import { CardMarks } from './cardMarks'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { BlockMath, InlineMath } from '@tiptap/extension-mathematics'
-import { createLowlight } from 'lowlight'
-import bash from 'highlight.js/lib/languages/bash'
-import c from 'highlight.js/lib/languages/c'
-import cpp from 'highlight.js/lib/languages/cpp'
-import csharp from 'highlight.js/lib/languages/csharp'
-import css from 'highlight.js/lib/languages/css'
-import go from 'highlight.js/lib/languages/go'
-import java from 'highlight.js/lib/languages/java'
-import javascript from 'highlight.js/lib/languages/javascript'
-import json from 'highlight.js/lib/languages/json'
-import kotlin from 'highlight.js/lib/languages/kotlin'
-import markdown from 'highlight.js/lib/languages/markdown'
-import php from 'highlight.js/lib/languages/php'
-import python from 'highlight.js/lib/languages/python'
-import rust from 'highlight.js/lib/languages/rust'
-import sql from 'highlight.js/lib/languages/sql'
-import swift from 'highlight.js/lib/languages/swift'
-import typescript from 'highlight.js/lib/languages/typescript'
-import xml from 'highlight.js/lib/languages/xml'
-import yaml from 'highlight.js/lib/languages/yaml'
+import type { createLowlight } from 'lowlight'
 import { db } from '@/db'
 import { katexReady, loadKatex } from './katex'
 import { openPage, pageTitle } from '@/lib/app'
@@ -73,10 +57,70 @@ export const CODE_LANGS: { id: string; label: string }[] = [
   { id: 'yaml', label: 'YAML' },
 ]
 
-const lowlight = createLowlight({
-  bash, c, cpp, csharp, css, go, java, javascript, json, kotlin, markdown, php, python, rust, sql, swift, typescript, xml, yaml,
+/* Tô màu code: lowlight rỗng lúc đầu; ngữ pháp (~120 kB) chỉ nạp khi trang có khối code.
+ * Nạp xong thì "chạm" lại các khối code (đặt lại đúng thuộc tính cũ) để plugin tô màu tính lại —
+ * không đổi nội dung nên không tạo thay đổi Yjs, không vào lịch sử hoàn tác. */
+type Lowlight = ReturnType<typeof createLowlight>
+let real: Lowlight | null = null
+// Thay thế tạm cho lowlight tới khi nạp xong: chưa tô màu, chỉ trả lại chữ thường
+const lowlight = {
+  listLanguages: () => real?.listLanguages() ?? [],
+  registered: (l: string) => real?.registered(l) ?? false,
+  highlight: (l: string, t: string) => (real ? real.highlight(l, t) : plain(t)),
+  highlightAuto: (t: string) => (real ? real.highlightAuto(t) : plain(t)),
+} as unknown as Lowlight
+const plain = (t: string) => ({ type: 'root' as const, children: [{ type: 'text' as const, value: t }], data: { language: undefined, relevance: 0 } })
+let hl: 'idle' | 'loading' | 'ready' = 'idle'
+const hlWaiting = new Set<Editor>()
+
+const hasCodeBlock = (doc: PMNode) => {
+  let found = false
+  doc.descendants((n) => {
+    if (found) return false
+    if (n.type.name === 'codeBlock') found = true
+    return !found
+  })
+  return found
+}
+
+function refreshCodeBlocks(editor: Editor) {
+  if (editor.isDestroyed) return
+  const { state } = editor
+  const tr = state.tr
+  state.doc.descendants((n, pos) => {
+    if (n.type.name === 'codeBlock') tr.setNodeMarkup(pos, undefined, n.attrs)
+  })
+  if (!tr.docChanged) return
+  tr.setMeta('addToHistory', false)
+  editor.view.dispatch(tr)
+}
+
+function ensureHighlight(editor: Editor) {
+  if (hl === 'ready') return
+  hlWaiting.add(editor)
+  if (hl === 'loading') return
+  hl = 'loading'
+  import('./hlLanguages')
+    .then(({ makeLowlight }) => {
+      real = makeLowlight()
+      hl = 'ready'
+      for (const e of hlWaiting) refreshCodeBlocks(e)
+    })
+    .catch(() => {
+      hl = 'idle' // ngoại tuyến lần đầu: thử lại ở lần sửa sau
+    })
+    .finally(() => hlWaiting.clear())
+}
+
+const CodeHighlightLoader = Extension.create({
+  name: 'codeHighlightLoader',
+  onCreate() {
+    if (hasCodeBlock(this.editor.state.doc)) ensureHighlight(this.editor)
+  },
+  onTransaction({ transaction }) {
+    if (hl !== 'ready' && transaction.docChanged && hasCodeBlock(this.editor.state.doc)) ensureHighlight(this.editor)
+  },
 })
-lowlight.registerAlias({ javascript: ['js', 'jsx'], typescript: ['ts', 'tsx'], python: ['py'], bash: ['sh', 'shell', 'zsh'], xml: ['html'], yaml: ['yml'] })
 
 function CodeBlockView({ node, updateAttributes, editor }: NodeViewProps) {
   const lang = (node.attrs.language as string | null) ?? 'plaintext'
@@ -359,6 +403,7 @@ export function buildExtensions(editable = true, opts: { history?: boolean } = {
         return ReactNodeViewRenderer(CodeBlockView)
       },
     }).configure({ lowlight, defaultLanguage: null }),
+    CodeHighlightLoader,
     InlineMath.extend({ addNodeView: () => lazyMathView('inline', editable ? openMath('inline') : undefined) }),
     BlockMath.extend({ addNodeView: () => lazyMathView('block', editable ? openMath('block') : undefined) }),
     ...(editable
