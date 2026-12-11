@@ -1,10 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { BarChart3, ChevronRight, Download, FileUp, Layers, ListFilter, MoreHorizontal, Play, Repeat2, Settings2, Tag } from 'lucide-react'
+import { BarChart3, ChevronRight, Download, FileUp, Layers, Link2, ListFilter, MoreHorizontal, Play, Repeat2, Settings2, Tag, Unlink } from 'lucide-react'
 import type { PageMeta } from '@/db'
 import { navigate, openPage, pageTitle, toast } from '@/lib/app'
 import { canGoBack, goBack, type Route } from '@/lib/router'
 import { cn } from '@/lib/utils'
 import { goSubject, useSubjects } from '@/subjects/store'
+import type { DeckGraph } from '@/links/model'
+import { unlinkDeck, useDeckGraph } from '@/links/store'
+import { openLinkPicker } from '@/links/open'
 import { SidebarToggle } from '@/components/Topbar'
 import { PageIcon } from '@/components/shell'
 import { Button } from '@/components/ui/button'
@@ -12,7 +15,7 @@ import { Kbd } from '@/components/ui/kbd'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { DEFAULT_LIMITS, ALL, CRAM_LABEL, buildQueue, countsOf, cramPick, type Counts as C, type CramFilter, type Item } from './model'
+import { DEFAULT_LIMITS, ALL, CRAM_LABEL, buildQueue, countsOf, cramPick, inDeck as inDeckOf, type Counts as C, type CramFilter, type Item } from './model'
 import { addBonus, limitsFor, parentMap, setSettings, useSettings } from './store'
 import { Session, type CramOpts } from './Session'
 import { Counts, useDeckName, useReviewData } from './ui'
@@ -102,11 +105,15 @@ interface DeckNode {
   /** số thẻ (lượt ôn) trong bộ và các bộ con */
   total: number
   counts: C
+  /** hiện ở đây nhờ liên kết từ nút cha (`via`) — trang thật nằm chỗ khác */
+  via?: string
+  /** những nơi liên kết tới bộ này ("Dùng trong") */
+  usedIn: string[]
 }
 
-function useDeckTree(items: Item[] | null, pages: PageMeta[] | undefined, limits: ReturnType<typeof limitsFor>, now: number) {
+function useDeckTree(items: Item[] | null, pages: PageMeta[] | undefined, graph: DeckGraph | undefined, limits: ReturnType<typeof limitsFor>, now: number) {
   return useMemo(() => {
-    if (!items || !pages) return null
+    if (!items || !pages || !graph) return null
     const byId = new Map(pages.map((p) => [p.id, p]))
     const parentOf = parentMap(pages)
     const live = (id: string) => {
@@ -114,27 +121,35 @@ function useDeckTree(items: Item[] | null, pages: PageMeta[] | undefined, limits
       return !!p && !p.trashed && !p.deleted
     }
     const valid = items.filter((it) => live(it.pageId))
-    const totals = new Map<string, number>()
-    for (const it of valid) {
-      let cur: string | null = it.pageId
-      const seen = new Set<string>()
-      while (cur && !seen.has(cur) && byId.has(cur)) {
-        seen.add(cur)
-        totals.set(cur, (totals.get(cur) ?? 0) + 1)
-        cur = parentOf(cur)
+    // tổng theo đồ thị (cây + liên kết): mỗi thẻ cộng một lần vào mỗi nơi chứa nó — kể cả thư mục chỉ có bộ liên kết
+    const ups = new Map<string, string[]>()
+    const ancestors = (pageId: string) => {
+      const hit = ups.get(pageId)
+      if (hit) return hit
+      const seen = new Set<string>([pageId])
+      const queue = [pageId]
+      for (let i = 0; i < queue.length; i++) {
+        const cur = queue[i]
+        const p = parentOf(cur)
+        for (const u of p ? [p, ...graph.usedIn(cur)] : graph.usedIn(cur)) if (!seen.has(u) && byId.has(u)) seen.add(u), queue.push(u)
       }
+      ups.set(pageId, queue)
+      return queue
     }
-    const make = (id: string): DeckNode => {
-      const children = pages
-        .filter((p) => p.parentId === id && totals.has(p.id))
-        .sort((a, b) => a.order - b.order)
-        .map((p) => make(p.id))
-      return { id, meta: byId.get(id)!, children, total: totals.get(id) ?? 0, counts: countsOf(buildQueue(valid, { now, deck: id, parentOf, limits })) }
+    const totals = new Map<string, number>()
+    for (const it of valid) for (const id of ancestors(it.pageId)) totals.set(id, (totals.get(id) ?? 0) + 1)
+    const make = (id: string, trail: Set<string>, via?: string): DeckNode => {
+      const next = new Set(trail).add(id)
+      const own = pages.filter((p) => p.parentId === id && totals.has(p.id) && live(p.id)).sort((a, b) => a.order - b.order)
+      // bộ liên kết vào đây: hiện như bộ con (có dấu liên kết), không mở tiếp để khỏi lặp vô hạn
+      const linked = via ? [] : graph.linked(id).filter((to) => totals.has(to) && !next.has(to) && byId.get(to)?.parentId !== id)
+      const children = [...own.map((p) => make(p.id, next)), ...linked.map((to) => make(to, next, id))]
+      return { id, meta: byId.get(id)!, children: via ? [] : children, total: totals.get(id) ?? 0, counts: countsOf(buildQueue(valid, { now, deck: id, parentOf, graph, limits })), via, usedIn: graph.usedIn(id) }
     }
     const roots = pages
       .filter((p) => (!p.parentId || !byId.has(p.parentId)) && totals.has(p.id))
       .sort((a, b) => a.order - b.order)
-      .map((p) => make(p.id))
+      .map((p) => make(p.id, new Set()))
     const all = countsOf(buildQueue(valid, { now, deck: ALL, parentOf, limits }))
     const tagCount = new Map<string, number>()
     for (const it of valid) for (const t of it.tags) tagCount.set(t, (tagCount.get(t) ?? 0) + 1)
@@ -143,7 +158,7 @@ function useDeckTree(items: Item[] | null, pages: PageMeta[] | undefined, limits
       .slice(0, 40)
       .map(([t, n]) => ({ tag: t, total: n, counts: countsOf(buildQueue(valid, { now, deck: '#' + t, parentOf, limits })) }))
     return { roots, all, tags, valid }
-  }, [items, pages, limits, now])
+  }, [items, pages, graph, limits, now])
 }
 
 function Overview() {
@@ -154,7 +169,8 @@ function Overview() {
   const settings = useSettings()
   const now = useMemo(() => Date.now(), [items]) // eslint-disable-line react-hooks/exhaustive-deps
   const limits = useMemo(() => limitsFor(settings, now), [settings, now])
-  const tree = useDeckTree(items, pages, limits, now)
+  const graph = useDeckGraph(pages)
+  const tree = useDeckTree(items, pages, graph, limits, now)
   const [options, setOptions] = useState<string | null>(null)
   const [cramFor, setCramFor] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
@@ -208,7 +224,7 @@ function Overview() {
         <div className="mb-2 flex items-end justify-between gap-3 px-1">
           <div>
             <h3 className="font-heading text-lg font-semibold">Bộ thẻ</h3>
-            <p className="text-xs text-muted-foreground">Mỗi trang có thẻ là một bộ; trang con là bộ con.</p>
+            <p className="text-xs text-muted-foreground">Mỗi trang có thẻ là một bộ; trang con là bộ con. Bộ <Link2 className="inline size-3 align-[-1px]" /> liên kết được tính ở nhiều nơi nhưng chỉ ôn một lần.</p>
           </div>
           <div className="flex items-center gap-4">
             <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground" onClick={() => setImporting(true)}>
@@ -223,7 +239,7 @@ function Overview() {
         </div>
         <div className="overflow-hidden rounded-2xl border bg-card shadow-card">
           {tree.roots.map((n, i) => (
-            <DeckRow key={n.id} node={n} depth={0} first={i === 0} onOptions={setOptions} onCram={setCramFor} colors={colors} />
+            <DeckRow key={n.id} node={n} depth={0} first={i === 0} onOptions={setOptions} onCram={setCramFor} colors={colors} pages={pages} />
           ))}
         </div>
       </section>
@@ -297,8 +313,9 @@ function Mini({ n, label }: { n: number; label: string }) {
   )
 }
 
-function DeckRow({ node, depth, first, onOptions, onCram, colors }: { node: DeckNode; depth: number; first: boolean; onOptions: (id: string) => void; onCram: (id: string) => void; colors?: Map<string, string> }) {
+function DeckRow({ node, depth, first, onOptions, onCram, colors, pages }: { node: DeckNode; depth: number; first: boolean; onOptions: (id: string) => void; onCram: (id: string) => void; colors?: Map<string, string>; pages?: PageMeta[] }) {
   const color = colors?.get(node.id)
+  const title = (id: string) => pageTitle(pages?.find((p) => p.id === id))
   const [open, setOpen] = useState(() => depth < 1)
   const has = node.children.length > 0
   return (
@@ -314,9 +331,23 @@ function DeckRow({ node, depth, first, onOptions, onCram, colors }: { node: Deck
         <button onClick={() => studyDeck(node.id)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
           <PageIcon meta={node.meta} size={15} />
           <span className="truncate text-sm font-medium">{pageTitle(node.meta)}</span>
+          {node.via && <Link2 className="size-3.5 shrink-0 text-muted-foreground" aria-label="liên kết" />}
           {color && <span className="size-2 shrink-0 rounded-full" style={{ background: color }} title="Môn học" />}
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{node.total}</span>
         </button>
+        {!node.via && node.usedIn.length > 0 && (
+          <span className="mr-2 hidden min-w-0 shrink items-center gap-1 truncate text-xs text-muted-foreground md:inline-flex" title="Bộ này được liên kết vào các nơi này">
+            <Link2 className="size-3 shrink-0" /> Dùng trong:
+            {node.usedIn.map((id, i) => (
+              <span key={id} className="truncate">
+                {i > 0 && <span aria-hidden> · </span>}
+                <button onClick={() => (colors?.has(id) ? goSubject(id) : openPage(id))} className="hover:text-foreground hover:underline">
+                  {title(id)}
+                </button>
+              </span>
+            ))}
+          </span>
+        )}
         <Counts {...node.counts} className="shrink-0 max-sm:gap-2 max-sm:text-xs" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -341,12 +372,21 @@ function DeckRow({ node, depth, first, onOptions, onCram, colors }: { node: Deck
               <Download /> Xuất CSV
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => void openLinkPicker('place', node.id)}>
+              <Link2 /> Liên kết vào…
+            </DropdownMenuItem>
+            {node.via && (
+              <DropdownMenuItem onSelect={() => void unlinkDeck(node.via!, node.id)}>
+                <Unlink /> Bỏ liên kết khỏi “{title(node.via)}”
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
             {color && <DropdownMenuItem onSelect={() => goSubject(node.id)}>Mở trang môn học</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => openPage(node.id)}>Mở trang</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {open && node.children.map((c) => <DeckRow key={c.id} node={c} depth={depth + 1} first={false} onOptions={onOptions} onCram={onCram} colors={colors} />)}
+      {open && node.children.map((c) => <DeckRow key={(c.via ?? '') + c.id} node={c} depth={depth + 1} first={false} onOptions={onOptions} onCram={onCram} colors={colors} pages={pages} />)}
     </>
   )
 }
@@ -469,16 +509,8 @@ function CramDialog({ deck: initial, items, pages, onClose }: { deck: string; it
   const [resched, setResched] = useState(false)
   const name = useDeckName(pages)(deck)
   const parentOf = useMemo(() => parentMap(pages), [pages])
-  const inDeck = useMemo(() => {
-    const tag = deck.startsWith('#') ? deck.slice(1) : null
-    return items.filter((it) => {
-      if (tag) return it.tags.includes(tag)
-      if (deck === ALL) return true
-      let cur: string | null = it.pageId
-      for (let i = 0; cur && i < 50; i++, cur = parentOf(cur)) if (cur === deck) return true
-      return false
-    })
-  }, [items, deck, parentOf])
+  const graph = useDeckGraph(pages)
+  const inDeck = useMemo(() => items.filter((it) => inDeckOf(it, deck, parentOf, graph)), [items, deck, parentOf, graph])
   const avail = useMemo(() => Object.fromEntries((Object.keys(CRAM_LABEL) as CramFilter[]).map((f) => [f, cramPick(inDeck, f, Date.now(), 9999).length])), [inDeck])
   useEffect(() => {
     if (!avail.lapses) setFilter('all')

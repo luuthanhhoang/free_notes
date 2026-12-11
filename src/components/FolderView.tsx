@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownAZ,
   Clock,
@@ -23,6 +23,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { subjectIdFor } from '@/subjects/model'
 import { goSubject, markSubject } from '@/subjects/store'
 import { PAGE_MIME } from '@/subjects/move'
+import { LinkMenuItems } from '@/links/LinkMenu'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -41,6 +42,8 @@ import { EmojiPicker } from './EmojiPicker'
 import { PageIcon, useShell } from './shell'
 import { newPage, newPdf } from './Sidebar'
 import { Topbar } from './Topbar'
+
+const DeckPanel = lazy(() => import('@/links/DeckPanel'))
 
 type Sort = 'updated' | 'title' | 'manual'
 const CARD_W = 168
@@ -128,6 +131,10 @@ export default function FolderView({ meta }: { meta: PageMeta }) {
             </DropdownMenu>
           </div>
 
+          <Suspense fallback={<div className="mt-6 h-[7.5rem] rounded-2xl border bg-card/60" />}>
+            <DeckPanel place={meta} className="mt-6" />
+          </Suspense>
+
           {pages && kids.length === 0 ? (
             <div className="mt-10 grid place-items-center rounded-2xl border-2 border-dashed px-6 py-16 text-center">
               <FolderClosed className="size-10 text-muted-foreground/50" strokeWidth={1.4} />
@@ -153,10 +160,12 @@ export default function FolderView({ meta }: { meta: PageMeta }) {
                   }}
                   onDragOver={p.kind === 'folder' ? () => dragId.current && dragId.current !== p.id && setDropOn(p.id) : undefined}
                   onDragLeave={() => setDropOn((d) => (d === p.id ? null : d))}
-                  onDrop={() => {
+                  onDrop={(link) => {
                     const id = dragId.current
                     setDropOn(null)
-                    if (id && p.kind === 'folder') moveInto(id, p.id)
+                    if (!id || p.kind !== 'folder') return
+                    if (link) void import('@/links/store').then((m) => m.linkDeck(p.id, id))
+                    else moveInto(id, p.id)
                   }}
                 />
               ))}
@@ -257,7 +266,8 @@ const Card = memo(function Card({
   onDragEnd: () => void
   onDragOver?: () => void
   onDragLeave: () => void
-  onDrop: () => void
+  /** link: đang giữ ⌥/Alt → liên kết thay vì chuyển */
+  onDrop: (link: boolean) => void
 }) {
   const kindLabel = meta.kind === 'notebook' ? 'Sổ viết tay' : meta.kind === 'folder' ? `${childCount} mục` : 'Trang'
   return (
@@ -265,7 +275,7 @@ const Card = memo(function Card({
       className="group/card relative"
       draggable
       onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.effectAllowed = 'linkMove'
         e.dataTransfer.setData('text/plain', meta.id)
         e.dataTransfer.setData(PAGE_MIME, meta.id)
         onDragStart()
@@ -274,12 +284,13 @@ const Card = memo(function Card({
       onDragOver={(e) => {
         if (!onDragOver) return
         e.preventDefault()
+        e.dataTransfer.dropEffect = e.altKey ? 'link' : 'move'
         onDragOver()
       }}
       onDragLeave={onDragLeave}
       onDrop={(e) => {
         e.preventDefault()
-        onDrop()
+        onDrop(e.altKey)
       }}
     >
       <button
@@ -337,6 +348,7 @@ function CardMenu({ meta, folders, onMoveInto }: { meta: PageMeta; folders: Page
         >
           <Copy /> Nhân bản
         </DropdownMenuItem>
+        <LinkMenuItems meta={meta} />
         {folders.length > 0 && (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>

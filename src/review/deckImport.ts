@@ -59,6 +59,23 @@ export async function importDeck(d: ParsedDeck & { icon?: string; description?: 
   return id
 }
 
+/** Bộ thẻ trống trong một thư mục: một thẻ chưa có chữ để người dùng gõ ngay */
+export async function createEmptyDeck(title: string, parentId: string | null): Promise<string> {
+  const id = await createPage('doc', parentId, {
+    title,
+    icon: '🗂️',
+    doc: {
+      type: 'doc',
+      content: [
+        { type: 'details', attrs: { open: true, card: newCard() }, content: [{ type: 'detailsSummary' }, { type: 'detailsContent', content: [para()] }] },
+        para(),
+      ],
+    },
+  })
+  notifyCardsChanged()
+  return id
+}
+
 /* ---------- Đọc tệp ---------- */
 
 type Row = Record<string, unknown>

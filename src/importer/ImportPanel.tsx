@@ -36,12 +36,24 @@ function pickFiles(accept: string, opts: { multiple?: boolean; dir?: boolean } =
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError'
 const nf = (n: number) => n.toLocaleString('vi-VN')
 
-export default function ImportPanel({ onFinish }: { onFinish?: () => void }) {
+export interface ImportTarget {
+  /** nơi đích (thư mục / môn): trang gốc của bản nhập nằm trong đây thay vì ở gốc */
+  parentId?: string | null
+  /** chỉ hiện một nguồn (vd 'anki' khi nhập bộ thẻ vào thư mục) */
+  only?: ImportSource
+  /** tệp đã chọn sẵn → đọc ngay */
+  files?: File[]
+}
+
+export default function ImportPanel({ onFinish, parentId = null, only, files: initial }: { onFinish?: () => void } & ImportTarget) {
   const [step, setStep] = useState<Step>({ name: 'pick' })
   const [error, setError] = useState<string | null>(null)
   const [drag, setDrag] = useState(false)
   const ctl = useRef<AbortController | null>(null)
   useEffect(() => () => ctl.current?.abort(), [])
+  useEffect(() => {
+    if (initial?.length) void read(initial.some((f) => /\.(apkg|colpkg)$/i.test(f.name)) ? 'anki' : (only ?? 'markdown'), initial)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const read = async (source: ImportSource, files: File[]) => {
     if (!files.length) return
@@ -69,7 +81,7 @@ export default function ImportPanel({ onFinish }: { onFinish?: () => void }) {
     setStep({ name: 'writing', plan, done: 0, total: plan.pages.length })
     try {
       const { writePlan } = await import('./write')
-      const r = await writePlan(plan, { signal: ac.signal, onProgress: (done, total) => setStep({ name: 'writing', plan, done, total }) })
+      const r = await writePlan(plan, { parentId, signal: ac.signal, onProgress: (done, total) => setStep({ name: 'writing', plan, done, total }) })
       if (r.cancelled) {
         toast(`Đã huỷ. ${nf(r.created)} trang đã tạo được chuyển vào thùng rác.`)
         setStep({ name: 'preview', plan })
@@ -169,7 +181,7 @@ export default function ImportPanel({ onFinish }: { onFinish?: () => void }) {
           <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {error}
         </p>
       )}
-      {SOURCES.map(({ id, title, desc, Icon }) => (
+      {SOURCES.filter((s) => !only || s.id === only).map(({ id, title, desc, Icon }) => (
         <div key={id} className="flex items-start gap-3 rounded-xl border bg-card p-4">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-background text-foreground/75">
             <Icon className="size-[18px]" strokeWidth={1.7} />

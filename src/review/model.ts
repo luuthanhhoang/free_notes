@@ -1,10 +1,11 @@
 import type { JSONContent } from '@tiptap/react'
 import type { CardKind, CardState, Flashcard } from '@/lib/flashcards'
 import { DAY, dayNum, dayStart, migrate, type Sched } from './fsrs'
+import type { DeckGraph } from '@/links/model'
 
 /* Mô hình ôn tập (thuần, không đụng DB — dễ test):
  *  - một thẻ trong trang (note) sinh ra một hay nhiều "lượt ôn" (item): chiều thuận, chiều ngược, từng chỗ trống
- *  - bộ thẻ = cây trang/thư mục (trang con là bộ con), hoặc một nhãn
+ *  - bộ thẻ = cây trang/thư mục (trang con là bộ con) ∪ các bộ được liên kết vào (src/links), hoặc một nhãn
  *  - hàng đợi mỗi ngày theo giới hạn thẻ mới / thẻ ôn của bộ đang chọn và mọi bộ con trên đường đi (như Anki v3) */
 
 export interface Item {
@@ -267,6 +268,8 @@ export interface QueueOpts {
   /** bộ đang chọn: ALL, id trang/thư mục, hoặc '#nhãn' */
   deck: string
   parentOf: (id: string) => string | null
+  /** đồ thị có liên kết (src/links/model deckGraph) — không có thì chỉ theo cây trang */
+  graph?: DeckGraph
   limits: (deckId: string) => Limits
   newOrder?: 'mix' | 'after' | 'before'
 }
@@ -288,7 +291,8 @@ export function buildQueue(items: Item[], o: QueueOpts): Queue {
   const start = dayStart(today)
   const end = dayStart(today + 1)
   const tag = o.deck.startsWith('#') ? o.deck.slice(1) : null
-  const pathOf = (it: Item) => (tag ? (it.tags.includes(tag) ? [o.deck] : []) : deckPath(o.deck, it.pageId, o.parentOf))
+  const pathOf = (it: Item) =>
+    tag ? (it.tags.includes(tag) ? [o.deck] : []) : o.graph && o.deck !== ALL ? o.graph.pathTo(o.deck, it.pageId) : deckPath(o.deck, it.pageId, o.parentOf)
 
   const used = new Map<string, { n: number; r: number }>()
   const use = (id: string) => used.get(id) ?? (used.set(id, { n: 0, r: 0 }), used.get(id)!)
@@ -360,6 +364,13 @@ export interface Counts {
   learning: number
   review: number
 }
+/** Lượt ôn thuộc một bộ (ALL, '#nhãn', hay id trang/thư mục — tính cả bộ liên kết nếu có đồ thị) */
+export function inDeck(it: Pick<Item, 'pageId' | 'tags'>, deck: string, parentOf: (id: string) => string | null, graph?: DeckGraph): boolean {
+  if (deck === ALL) return true
+  if (deck.startsWith('#')) return it.tags.includes(deck.slice(1))
+  return graph ? graph.contains(deck, it.pageId) : deckPath(deck, it.pageId, parentOf).length > 0
+}
+
 export const countsOf = (q: Queue): Counts => ({ fresh: q.fresh.length, learning: q.learning.length, review: q.review.length })
 
 /* ---------- Ôn ngoài lịch ---------- */

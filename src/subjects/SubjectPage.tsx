@@ -11,6 +11,7 @@ import {
   FolderOpen,
   GraduationCap,
   Layers,
+  Link2,
   MapPin,
   Mic,
   NotebookPen,
@@ -42,6 +43,7 @@ import { goSubject, markSubject, useSubjects } from './store'
 import { dropOnSubject, isFileDrag, isPageDrag, PAGE_MIME } from './move'
 import { SubjectDialog } from './SubjectDialog'
 import { useSubjectCards } from './useSubjectCards'
+import DeckPanel from '@/links/DeckPanel'
 
 type Tab = 'overview' | 'notes' | 'cards' | 'audio' | 'tasks' | 'calendar'
 const TABS: { id: Tab; label: string }[] = [
@@ -133,7 +135,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
   const counts: Partial<Record<Tab, number>> = { notes: data.pages.filter((p) => p.kind !== 'folder').length, cards: cards?.total, audio: data.memos.length, tasks: stats.open }
 
   // Thả trang (từ thanh bên, thư mục) hoặc tệp từ máy lên trang môn → đưa vào môn
-  const [dropKind, setDropKind] = useState<'page' | 'file' | null>(null)
+  const [dropKind, setDropKind] = useState<'page' | 'link' | 'file' | null>(null)
   const dragDepth = useRef(0)
   const kindOf = (dt: DataTransfer) => (isPageDrag(dt) ? 'page' : isFileDrag(dt) ? 'file' : null)
 
@@ -151,7 +153,8 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
         const k = kindOf(e.dataTransfer)
         if (!k) return
         e.preventDefault()
-        e.dataTransfer.dropEffect = k === 'page' ? 'move' : 'copy'
+        e.dataTransfer.dropEffect = k === 'page' ? (e.altKey ? 'link' : 'move') : 'copy'
+        if (k === 'page' && (dropKind === 'link') !== e.altKey) setDropKind(e.altKey ? 'link' : 'page')
       }}
       onDragLeave={() => {
         if (--dragDepth.current <= 0) {
@@ -164,7 +167,7 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
         e.preventDefault()
         dragDepth.current = 0
         setDropKind(null)
-        void dropOnSubject(e.dataTransfer, folder.id)
+        void dropOnSubject(e.dataTransfer, folder.id, e.altKey)
       }}
     >
       {dropKind && (
@@ -172,10 +175,16 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
           <div className="absolute inset-x-0 top-0 grid h-[100dvh] place-items-center p-6">
           <div className="grid place-items-center rounded-2xl border-2 border-dashed bg-background/85 px-10 py-8 text-center shadow-float backdrop-blur-sm" style={{ borderColor: subject.color }}>
             <span className="grid size-11 place-items-center rounded-2xl text-white" style={{ background: subject.color }}>
-              {dropKind === 'page' ? <FolderOpen className="size-5" /> : <FileUp className="size-5" />}
+              {dropKind === 'link' ? <Link2 className="size-5" /> : dropKind === 'page' ? <FolderOpen className="size-5" /> : <FileUp className="size-5" />}
             </span>
-            <p className="mt-3 font-medium">{dropKind === 'page' ? `Thả để chuyển vào môn ${name}` : `Thả để nhập vào môn ${name}`}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{dropKind === 'page' ? 'Trang được chuyển vào thư mục của môn. Có thể hoàn tác.' : 'PDF, Markdown, ảnh và tệp âm thanh.'}</p>
+            <p className="mt-3 font-medium">{dropKind === 'link' ? `Thả để liên kết vào môn ${name}` : dropKind === 'page' ? `Thả để chuyển vào môn ${name}` : `Thả để nhập vào môn ${name}`}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {dropKind === 'link'
+                ? 'Trang vẫn ở chỗ cũ; thẻ của nó được tính vào môn.'
+                : dropKind === 'page'
+                  ? 'Trang được chuyển vào thư mục của môn. Giữ ⌥/Alt để liên kết thay vì chuyển.'
+                  : 'PDF, Markdown, ảnh và tệp âm thanh.'}
+            </p>
           </div>
           </div>
         </div>
@@ -404,17 +413,11 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
 
           {tab === 'cards' && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card p-4 shadow-card">
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium">Bộ thẻ “{name}”</div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">Gồm mọi thẻ trong các trang của môn. Giới hạn mỗi ngày chỉnh ở trang Ôn tập.</div>
-                </div>
-                {cards && <Counts {...cards.counts} />}
-                <Button variant="outline" size="sm" onClick={() => navigate(`/review/browse?deck=${folder.id}`)}>
+              <DeckPanel place={folder} kind="subject" />
+              <div className="flex items-center justify-between gap-3 px-1 pt-2">
+                <p className="text-xs text-muted-foreground">Bộ thẻ của môn gồm mọi thẻ trong các trang của môn và các bộ liên kết. Giới hạn mỗi ngày chỉnh ở trang Ôn tập.</p>
+                <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => navigate(`/review/browse?deck=${folder.id}`)}>
                   Duyệt thẻ
-                </Button>
-                <Button size="sm" onClick={() => goReview(folder.id)} disabled={!dueCards}>
-                  <Play className="fill-current" /> Ôn môn này
                 </Button>
               </div>
               {cards && cards.byPage.size > 0 ? (
@@ -437,9 +440,9 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
                     ))}
                 </ul>
               ) : (
-                <Empty icon={<Layers />} title="Môn này chưa có thẻ ghi nhớ" action={<Button size="sm" onClick={() => newPage('doc', folder.id)}><FilePlus2 /> Trang mới</Button>}>
-                  Trong trang ghi chú, gõ “/thẻ” để tạo thẻ hỏi–đáp. Thẻ của mọi trang trong môn gom về đây và ôn chung một bộ.
-                </Empty>
+                cards?.decks.length === 0 && (
+                  <p className="px-1 text-sm text-muted-foreground">Trong trang ghi chú của môn, gõ “/thẻ” để tạo thẻ hỏi–đáp — thẻ gom về đây và ôn chung một bộ. Hoặc liên kết một bộ có sẵn ở trên.</p>
+                )
               )}
             </div>
           )}
@@ -712,7 +715,7 @@ function NoteRow({ p, parent, cards }: { p: PageMeta; parent?: PageMeta; cards?:
       draggable
       onDragStart={(e) => {
         // kéo sang môn khác ở thanh bên
-        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.effectAllowed = 'linkMove'
         e.dataTransfer.setData('text/plain', p.id)
         e.dataTransfer.setData(PAGE_MIME, p.id)
       }}

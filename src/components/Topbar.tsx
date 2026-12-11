@@ -19,6 +19,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { PageIcon, useShell } from './shell'
 import { SharePopover } from './SharePopover'
 import { MoveToSubjectSub } from '@/subjects/MoveToSubject'
+import { LinkMenuItems } from '@/links/LinkMenu'
+import { UsedIn } from '@/links/UsedIn'
 
 const VersionHistory = lazy(() => import('./VersionHistory'))
 
@@ -121,6 +123,9 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
             )}
           </Fragment>
         ))}
+        <span className="ml-1.5 flex min-w-0 shrink">
+          <UsedIn meta={meta} pages={pages} />
+        </span>
       </nav>
 
       {/* Màn hẹp (điện thoại dọc): nhiều nút hơn chỗ → cuộn ngang thay vì tràn khỏi màn hình */}
@@ -167,6 +172,7 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
               </DropdownMenuItem>
             )}
             <MoveToSubjectSub pageId={meta.id} />
+            <LinkMenuItems meta={meta} />
             {menuItems}
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={onTrash}>

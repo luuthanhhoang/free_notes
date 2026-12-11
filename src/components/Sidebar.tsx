@@ -18,6 +18,7 @@ import {
   FolderPlus,
   LayoutTemplate,
   Layers,
+  Link2,
   CalendarDays,
   AudioLines,
   Mic,
@@ -61,8 +62,10 @@ import { SidebarSubjects } from '@/subjects/SidebarSubjects'
 import { goSubject, markSubject, useSubjects } from '@/subjects/store'
 import { PAGE_MIME } from '@/subjects/move'
 import { MoveToSubjectSub } from '@/subjects/MoveToSubject'
+import { LinkMenuItems } from '@/links/LinkMenu'
 
-type DropZone = 'before' | 'inside' | 'after'
+/** 'link': giữ ⌥/Alt khi thả lên thư mục / trang → liên kết (trang không di chuyển) */
+type DropZone = 'before' | 'inside' | 'after' | 'link'
 
 export async function newPage(kind: PageKind, parentId: string | null = null) {
   const id = await createPage(kind, parentId)
@@ -136,6 +139,7 @@ export function Sidebar({ route }: { route: Route }) {
   const onDrop = async (targetId: string, zone: DropZone) => {
     const dragged = drag?.id
     setDrag(null)
+    if (dragged && zone === 'link') return void (dragged !== targetId && (await import('@/links/store')).linkDeck(targetId, dragged))
     if (dragged) await movePage(dragged, targetId, zone)
   }
   /** Bàn phím thay kéo thả: Alt + ↑/↓ đổi thứ tự, Alt + → lồng vào trang phía trên, Alt + ← đưa ra ngoài một cấp */
@@ -156,6 +160,7 @@ export function Sidebar({ route }: { route: Route }) {
     if (collectDescendants(dragged, pages).includes(targetId)) return // không thả vào chính con của nó
     const target = pages.find((p) => p.id === targetId)
     if (!target) return
+    if (zone === 'link') return
     if (zone === 'inside') {
       await db.pages.update(dragged, { parentId: targetId, order: Date.now() })
       toggle(targetId, true)
@@ -634,6 +639,7 @@ const Row = memo(function Row({
   onDrop?: (z: DropZone) => void
 }) {
   const zoneOf = (e: DragEvent<HTMLDivElement>): DropZone => {
+    if (e.altKey && meta.kind !== 'notebook') return 'link'
     const r = e.currentTarget.getBoundingClientRect()
     const y = (e.clientY - r.top) / r.height
     return y < 0.28 ? 'before' : y > 0.72 ? 'after' : 'inside'
@@ -643,7 +649,7 @@ const Row = memo(function Row({
       data-tree-row
       draggable={!!onDragStart}
       onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.effectAllowed = 'linkMove'
         e.dataTransfer.setData('text/plain', meta.id)
         e.dataTransfer.setData(PAGE_MIME, meta.id)
         onDragStart?.()
@@ -651,7 +657,9 @@ const Row = memo(function Row({
       onDragOver={(e) => {
         if (!onDragOver) return
         e.preventDefault()
-        onDragOver(zoneOf(e))
+        const z = zoneOf(e)
+        e.dataTransfer.dropEffect = z === 'link' ? 'link' : 'move'
+        onDragOver(z)
       }}
       onDrop={(e) => {
         e.preventDefault()
@@ -667,6 +675,7 @@ const Row = memo(function Row({
         active ? 'bg-sidebar-accent font-medium text-foreground' : 'text-sidebar-foreground/85 hover:bg-sidebar-accent/70',
         dragging && 'opacity-40',
         dropZone === 'inside' && 'bg-ink-soft ring-1 ring-ink/40',
+        dropZone === 'link' && 'bg-ink-soft outline-1 outline-offset-[-1px] outline-dashed outline-ink/60',
       )}
       style={{ paddingLeft: 4 + depth * 14 }}
     >
@@ -688,6 +697,11 @@ const Row = memo(function Row({
       </button>
       <PageIcon meta={meta} size={15} open={expanded} />
       <span className="ml-1 min-w-0 flex-1 truncate">{pageTitle(meta)}</span>
+      {dropZone === 'link' && (
+        <span className="pointer-events-none inline-flex shrink-0 items-center gap-1 rounded-full bg-background px-1.5 text-[11px] text-ink shadow-card">
+          <Link2 className="size-3" /> Liên kết
+        </span>
+      )}
       <div className="flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
         <RowMenu meta={meta} />
         {onAddChild && (
@@ -761,6 +775,7 @@ function RowMenu({ meta }: { meta: PageMeta }) {
           </DropdownMenuItem>
         )}
         <MoveToSubjectSub pageId={meta.id} />
+        <LinkMenuItems meta={meta} />
         <DropdownMenuItem
           onSelect={async () => {
             const id = await duplicatePage(meta.id)

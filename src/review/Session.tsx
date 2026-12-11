@@ -35,7 +35,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { PageIcon } from '@/components/shell'
 import { MIN, dayNum, dayStart, gradeLabel, previewAll, review, type Grade, type Sched } from './fsrs'
-import { buildQueue, checkTyped, cramPick, expectedAnswer, plain, type CramFilter, type DiffPart, type Item } from './model'
+import { getDeckGraph } from '@/links/store'
+import { buildQueue, checkTyped, cramPick, expectedAnswer, inDeck as inDeckOf, plain, type CramFilter, type DiffPart, type Item } from './model'
 import { addLog, flush, limitsFor, loadItems, paramsOf, parentMap, queueSched, removeLog, setSettings, speak, canSpeak, useSettings } from './store'
 import { Counts, FLAGS, Face, faces, flagCls, fmtMinutes, fmtPct, useDeckName } from './ui'
 
@@ -118,14 +119,14 @@ export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: C
       const t = Date.now()
       const live = new Set(metas.filter((p) => !p.trashed && !p.deleted).map((p) => p.id))
       const parentOf = parentMap(metas)
+      const graph = await getDeckGraph(metas)
       let main: Item[]
       let learning: Item[] = []
       if (cram) {
-        const tag = deck.startsWith('#') ? deck.slice(1) : null
-        const inDeck = items.filter((it) => live.has(it.pageId) && (tag ? it.tags.includes(tag) : deck === 'all' || isUnder(it.pageId, deck, parentOf)))
+        const inDeck = items.filter((it) => live.has(it.pageId) && inDeckOf(it, deck, parentOf, graph))
         main = cramPick(inDeck, cram.filter, t, cram.limit, t)
       } else {
-        const q = buildQueue(items, { now: t, deck, parentOf, limits: limitsFor(settings), newOrder: settings.newOrder })
+        const q = buildQueue(items, { now: t, deck, parentOf, graph, limits: limitsFor(settings), newOrder: settings.newOrder })
         main = q.main
         learning = q.learning
       }
@@ -571,17 +572,6 @@ export function Session({ deck, cram, onExit, onMore }: { deck: string; cram?: C
       <ShortcutHelp open={help} onOpenChange={setHelp} />
     </div>
   )
-}
-
-function isUnder(pageId: string, deck: string, parentOf: (id: string) => string | null) {
-  let cur: string | null = pageId
-  const seen = new Set<string>()
-  while (cur && !seen.has(cur)) {
-    if (cur === deck) return true
-    seen.add(cur)
-    cur = parentOf(cur)
-  }
-  return false
 }
 
 const isField = (t: EventTarget | null) => {

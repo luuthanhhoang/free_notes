@@ -124,9 +124,10 @@ export async function importIntoSubject(files: File[], folderId: string): Promis
   return n
 }
 
-/** Đọc mọi thứ được thả lên một môn: trang trong Mực hoặc tệp từ máy */
-export async function dropOnSubject(dt: DataTransfer, folderId: string) {
+/** Đọc mọi thứ được thả lên một môn: trang trong Mực (giữ ⌥/Alt → liên kết thay vì chuyển) hoặc tệp từ máy */
+export async function dropOnSubject(dt: DataTransfer, folderId: string, link = false) {
   const id = draggedPageId(dt)
+  if (id && link) return void (await import('@/links/store')).linkDeck(folderId, id)
   if (id) return void (await moveIntoSubject(id, folderId))
   const files = [...dt.files]
   if (files.length) await importIntoSubject(files, folderId)
