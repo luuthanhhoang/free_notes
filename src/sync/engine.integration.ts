@@ -201,6 +201,25 @@ describe.skipIf(!up)('đồng bộ với Supabase cục bộ', () => {
     expect(list).toMatchObject({ kind: 'tasklist', data: { name: 'Giải tích 1', color: '#2f80ed' } })
   })
 
+  it('liên kết bộ thẻ (items kind link) đi từ máy 1 sang máy 2, bỏ liên kết cũng đồng bộ', async () => {
+    const { addLink, getLinks, removeLink } = await import('@/links/store')
+    const a1 = await Device.of(alice)
+    const a2 = await Device.of(alice)
+    await use(a1)
+    const family = await dbm.createPage('folder', null, { title: 'Family' })
+    const vocab = await dbm.createPage('doc', null, { title: 'Từ vựng Family', doc: docOf('x') })
+    await addLink(family, vocab)
+    await sync(a1)
+    expect(await engine.countPending()).toBe(0)
+
+    await sync(a2)
+    expect((await getLinks()).map((l) => [l.from, l.to])).toEqual([[family, vocab]])
+    await removeLink(family, vocab)
+    await sync(a2)
+    await sync(a1)
+    expect(await getLinks()).toEqual([])
+  })
+
   it('RLS: người khác không thấy, không ghi đè được dữ liệu của mình', async () => {
     const a1 = await Device.of(alice)
     await use(a1)

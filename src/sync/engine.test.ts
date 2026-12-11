@@ -256,6 +256,9 @@ describe('kéo về giữa hai thiết bị', () => {
     const ids: string[] = []
     for (let i = 0; i < 45; i++) ids.push(await dbm.createPage('doc', null, { doc: docOf(`trang ${i}`) }))
     await sync(a)
+    // máy bận (nhiều tệp test chạy song song): 45 trang có thể cần thêm lượt mới đẩy hết → đẩy tới khi không còn gì chờ
+    for (let i = 0; i < 5 && (await engine.countPending()); i++) await engine.syncNow()
+    expect(await engine.countPending()).toBe(0)
 
     await sync(b)
     const got = await dbm.db.contents.bulkGet(ids)
@@ -353,6 +356,66 @@ describe('bản ghi âm (items kind memo/prompt)', () => {
     // Đã chạy migration → lượt sau đẩy nốt
     await engine.syncNow()
     expect(server.get('items', 'memo-1')).toMatchObject({ kind: 'memo', data: { title: 'Speaking' } })
+    expect(await engine.countPending()).toBe(0)
+  })
+})
+
+describe('liên kết (items kind link)', () => {
+  it('liên kết bộ thẻ đi giữa hai máy; cùng liên kết một cặp không sinh trùng; bỏ liên kết, thùng rác đồng bộ', async () => {
+    const { addLink, getLinks, removeLink } = await import('@/links/store')
+    const { linkIdFor } = await import('@/links/model')
+    const a = new Device()
+    const b = new Device()
+    await use(a)
+    const family = await dbm.createPage('folder', null, { title: 'Family' })
+    const vocab = await dbm.createPage('doc', null, { title: 'Từ vựng', doc: docOf('x') })
+    await sync(a)
+    await sync(b)
+
+    // cả hai máy cùng liên kết (ngoại tuyến) → một bản ghi theo id cố định
+    await use(a)
+    expect(await addLink(family, vocab)).toBe(true)
+    expect(await addLink(family, vocab)).toBe(false)
+    await use(b)
+    await addLink(family, vocab)
+    await sync(a)
+    await sync(b)
+    await sync(a)
+    expect(server.rows('items').filter((r) => r.kind === 'link')).toHaveLength(1)
+    expect(server.get('items', linkIdFor('deck', family, vocab))).toMatchObject({ kind: 'link', deleted: false, data: { rel: 'deck', from: family, to: vocab } })
+    expect((await getLinks()).map((l) => [l.from, l.to])).toEqual([[family, vocab]])
+    expect(await engine.countPending()).toBe(0)
+
+    // đầu kia vào thùng rác ở A → B thấy liên kết ẩn; khôi phục → hiện lại (bản ghi không đổi)
+    await use(a)
+    await dbm.trashPage(vocab)
+    await sync(a)
+    await sync(b)
+    expect(await getLinks()).toEqual([])
+    await use(a)
+    await dbm.restorePage(vocab)
+    await sync(a)
+    await sync(b)
+    expect(await getLinks()).toHaveLength(1)
+
+    // bỏ liên kết ở B → A cũng mất
+    await removeLink(family, vocab)
+    await sync(b)
+    await sync(a)
+    expect(await getLinks()).toEqual([])
+  })
+
+  it('máy chủ chưa chạy migration liên kết → liên kết giữ trên máy, lên sau khi chạy', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { addLink } = await import('@/links/store')
+    const a = new Device()
+    await use(a)
+    await addLink('f1', 'd1')
+    server.failNext('items', 'upsert', { code: '23514', message: 'new row for relation "items" violates check constraint "items_kind_check"' })
+    await engine.syncNow()
+    expect(engine.getSyncState().status).toBe('idle')
+    expect(await engine.countPending()).toBe(1)
+    await engine.syncNow()
     expect(await engine.countPending()).toBe(0)
   })
 })

@@ -196,7 +196,7 @@ function SubjectRow({
           if (!kind) return
           e.preventDefault()
           e.stopPropagation()
-          e.dataTransfer.dropEffect = kind === 'page' ? 'move' : 'copy'
+          e.dataTransfer.dropEffect = kind === 'page' ? (e.altKey ? 'link' : 'move') : 'copy'
           if (over !== kind) setOver(kind)
         }}
         onDragLeave={(e) => {
@@ -208,7 +208,7 @@ function SubjectRow({
           e.stopPropagation()
           setOver(null)
           onDropped()
-          void dropOnSubject(e.dataTransfer, s.folderId).then(() => toggle(s.folderId, true))
+          void dropOnSubject(e.dataTransfer, s.folderId, e.altKey).then(() => toggle(s.folderId, true))
         }}
         className={cn(
           'relative flex h-8 w-full cursor-pointer items-center gap-1 rounded-md pr-2 text-left text-sm transition-[background-color,box-shadow] select-none hover:bg-sidebar-accent',

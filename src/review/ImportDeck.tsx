@@ -8,9 +8,10 @@ import { openPage, pickFile, toast } from '@/lib/app'
 import { importDeck, parseDeckFile, type ParsedDeck } from './deckImport'
 import { STARTER_DECKS } from './starterDecks'
 
-/* “Nhập bộ thẻ”: từ tệp CSV / TSV / JSON (xem trước rồi mới tạo), hoặc thêm một bộ có sẵn của Mực. */
+/* “Nhập bộ thẻ”: từ tệp Anki (.apkg → bộ nhập Anki), CSV / TSV / JSON (xem trước rồi mới tạo), hoặc một bộ có sẵn của Mực.
+ * Có `parentId` → bộ thẻ được tạo ngay trong thư mục / môn đó thay vì ở gốc. */
 
-export function ImportDeckDialog({ onClose }: { onClose: () => void }) {
+export function ImportDeckDialog({ onClose, parentId = null, placeTitle }: { onClose: () => void; parentId?: string | null; placeTitle?: string }) {
   const [parsed, setParsed] = useState<(ParsedDeck & { file: string }) | null>(null)
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -19,8 +20,13 @@ export function ImportDeckDialog({ onClose }: { onClose: () => void }) {
   const existing = useLiveQuery(async () => new Set((await db.pages.filter((p) => !p.trashed && !p.deleted).toArray()).map((p) => p.title)), [])
 
   const choose = async () => {
-    const f = await pickFile('.csv,.tsv,.txt,.json')
+    const f = await pickFile('.csv,.tsv,.txt,.json,.apkg,.colpkg')
     if (!f) return
+    if (/\.(apkg|colpkg)$/i.test(f.name)) {
+      onClose()
+      void import('@/importer/open').then((m) => m.openImporter({ parentId, only: 'anki', files: [f], title: placeTitle }))
+      return
+    }
     setErr(null)
     try {
       const d = await parseDeckFile(f)
@@ -35,7 +41,7 @@ export function ImportDeckDialog({ onClose }: { onClose: () => void }) {
   const create = async (d: ParsedDeck & { icon?: string; description?: string }, key: string) => {
     setBusy(key)
     try {
-      const id = await importDeck(d)
+      const id = await importDeck(d, parentId)
       onClose()
       toast(`Đã thêm ${d.cards.length} thẻ vào “${d.title}”`, { label: 'Mở trang', run: () => openPage(id) })
     } finally {
@@ -47,7 +53,7 @@ export function ImportDeckDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Nhập bộ thẻ</DialogTitle>
+          <DialogTitle>{placeTitle ? `Nhập bộ thẻ vào “${placeTitle}”` : 'Nhập bộ thẻ'}</DialogTitle>
           <DialogDescription>Mỗi bộ là một trang thẻ ghi nhớ, tự vào lịch ôn. Sửa thẻ ngay trong trang như ghi chú bình thường.</DialogDescription>
         </DialogHeader>
 
@@ -94,8 +100,8 @@ export function ImportDeckDialog({ onClose }: { onClose: () => void }) {
                 <FileUp className="size-[18px]" />
               </span>
               <span className="min-w-0">
-                <span className="block text-sm font-medium">Chọn tệp CSV, TSV hoặc JSON</span>
-                <span className="block text-xs text-muted-foreground">Từ Excel / Google Sheets: Tải xuống → CSV. Cột 1 mặt trước, cột 2 mặt sau, cột 4 ví dụ.</span>
+                <span className="block text-sm font-medium">Chọn tệp Anki (.apkg), CSV, TSV hoặc JSON</span>
+                <span className="block text-xs text-muted-foreground">Anki: giữ deck con, kiểu thẻ, lịch ôn. Excel / Google Sheets: Tải xuống → CSV; cột 1 mặt trước, cột 2 mặt sau, cột 4 ví dụ.</span>
               </span>
             </button>
             {err && <p className="text-sm text-destructive">Không đọc được tệp: {err}</p>}

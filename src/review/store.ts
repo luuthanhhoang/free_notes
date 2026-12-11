@@ -258,7 +258,8 @@ export const logsSince = (t: number) =>
 export async function dueCounts(deck = ALL, pages?: PageMeta[]): Promise<Counts> {
   const [items, metas] = await Promise.all([loadItems(), pages ? Promise.resolve(pages) : db.pages.toArray()])
   const s = getSettings()
-  return countsOf(buildQueue(items, { now: Date.now(), deck, parentOf: parentMap(metas), limits: limitsFor(s) }))
+  const graph = deck === ALL ? undefined : await (await import('@/links/store')).getDeckGraph(metas)
+  return countsOf(buildQueue(items, { now: Date.now(), deck, parentOf: parentMap(metas), graph, limits: limitsFor(s) }))
 }
 
 /* Một lượt đếm dùng chung cho mọi nơi hiện số (thanh bên, Tập trung, Hôm nay): trước đây mỗi nơi tự đọc lại

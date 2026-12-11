@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { PageIcon } from '@/components/shell'
 import { DAY, forget, retrievability, type Sched } from './fsrs'
-import { bucketOf, isBuried, isLeechy, type Item } from './model'
+import { useDeckGraph } from '@/links/store'
+import { bucketOf, inDeck, isBuried, isLeechy, type Item } from './model'
 import { flush, parentMap, queueSched } from './store'
 import { FLAGS, Face, StateBadge, backText, dueLabel, faces, flagCls, fmtPct, summaryText, useReviewData } from './ui'
 import { KINDS } from './EditCard'
@@ -53,6 +54,7 @@ export default function Browse() {
   const now = Date.now()
 
   const parentOf = useMemo(() => parentMap(pages), [pages])
+  const graph = useDeckGraph(pages)
   const byPage = useMemo(() => new Map((pages ?? []).map((p) => [p.id, p])), [pages])
   const live = useMemo(() => (items ?? []).filter((it) => byPage.get(it.pageId) && !byPage.get(it.pageId)!.trashed && !byPage.get(it.pageId)!.deleted), [items, byPage])
   const deckOptions = useMemo(() => {
@@ -61,19 +63,16 @@ export default function Browse() {
       let cur: string | null = it.pageId
       for (let i = 0; cur && i < 30; i++, cur = parentOf(cur)) ids.add(cur)
     }
+    // nơi chỉ có bộ liên kết (vd thư mục chủ đề) cũng chọn được
+    for (const id of [...ids]) for (const from of graph?.usedIn(id) ?? []) for (let cur: string | null = from, i = 0; cur && i < 30; i++, cur = parentOf(cur)) ids.add(cur)
     const tags = [...new Set(live.flatMap((it) => it.tags))].sort()
     return { pages: [...ids].map((id) => byPage.get(id)!).filter(Boolean), tags }
-  }, [live, parentOf, byPage])
+  }, [live, parentOf, byPage, graph])
 
   const rows = useMemo(() => {
     const words = norm(q.trim()).split(/\s+/).filter(Boolean)
-    const under = (pageId: string) => {
-      let cur: string | null = pageId
-      for (let i = 0; cur && i < 30; i++, cur = parentOf(cur)) if (cur === deck) return true
-      return false
-    }
     const out = live.filter((it) => {
-      if (deck.startsWith('#') ? !it.tags.includes(deck.slice(1)) : deck !== 'all' && !under(it.pageId)) return false
+      if (!inDeck(it, deck, parentOf, graph)) return false
       const s = it.sched
       const b = bucketOf(s)
       if (state === 'due' && (s.susp || !s.st || s.due > now)) return false
@@ -96,7 +95,7 @@ export default function Browse() {
     else if (sort === 'difficulty') out.sort((a, b) => (b.sched.d ?? 0) - (a.sched.d ?? 0))
     else if (sort === 'interval') out.sort((a, b) => b.sched.ivl - a.sched.ivl)
     return out
-  }, [live, q, deck, state, sort, parentOf, now])
+  }, [live, q, deck, state, sort, parentOf, graph, now])
 
   const selected = rows.filter((r) => sel.has(r.key))
   const apply = async (list: Item[], fn: (s: Sched) => Sched) => {
