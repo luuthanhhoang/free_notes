@@ -151,19 +151,33 @@ export function htmlToBlocks(html: string): HtmlResult {
   return { blocks, images, sounds }
 }
 
-/** Mặt trước của thẻ là một dòng (tiêu đề khối thu gọn): nối đoạn bằng xuống dòng mềm; ảnh/âm thanh tách ra để đặt ở mặt sau */
+/** Mặt trước của thẻ là tiêu đề khối thu gọn: lược đồ chỉ cho chữ (text*), không có xuống dòng
+ *  → các dòng / đoạn nối bằng “ · ”; ảnh / âm thanh tách ra để đặt ở mặt sau */
 export function toInline(blocks: JSONContent[]): { inline: JSONContent[]; media: JSONContent[] } {
   const inline: JSONContent[] = []
   const media: JSONContent[] = []
+  let gap = false
+  const push = (n: JSONContent) => {
+    if (n.type === 'hardBreak') return void (gap = inline.length > 0)
+    if (n.type !== 'text' || !n.text) return
+    if (gap) {
+      const last = inline[inline.length - 1]
+      if (last) inline[inline.length - 1] = { ...last, text: last.text!.replace(/\s+$/, '') }
+      inline.push(txt(' · '))
+      n = { ...n, text: n.text.replace(/^\s+/, '') }
+      gap = false
+    }
+    inline.push(n)
+  }
   for (const b of blocks) {
     if (b.type !== 'paragraph') {
       media.push(b)
       continue
     }
-    if (inline.length && b.content?.length) inline.push({ type: 'hardBreak' })
-    inline.push(...(b.content ?? []))
+    if (inline.length && b.content?.length) gap = true
+    for (const n of b.content ?? []) push(n)
   }
-  return { inline, media }
+  return { inline: inline.filter((n) => n.text), media }
 }
 
 /** Chữ thuần (để đếm, đặt tên) */

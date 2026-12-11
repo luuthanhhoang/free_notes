@@ -43,7 +43,10 @@ export function docToJSON(doc: Y.Doc, schema: Schema): JSONContent {
 
 function nodeFromJSON(schema: Schema, json: JSONContent | undefined) {
   try {
-    return schema.nodeFromJSON(json ?? EMPTY_DOC)
+    const node = schema.nodeFromJSON(json ?? EMPTY_DOC)
+    // nodeFromJSON không kiểm nội dung; nút sai chỗ lọt vào Y.Doc sẽ bị y-prosemirror lặng lẽ bỏ cả khối khi đọc ra
+    node.check()
+    return node
   } catch (err) {
     // Có nút lạ (bản app khác) → bỏ phần không hợp lệ thay vì hỏng cả trang; JSON gốc vẫn còn trong Lịch sử phiên bản
     console.warn('Nội dung trang có phần không hợp lệ, bỏ qua phần đó', err)
@@ -55,6 +58,12 @@ function stripInvalid(schema: Schema, n: JSONContent): JSONContent | null {
   const out: JSONContent = { ...n }
   if (n.marks) out.marks = n.marks.filter((m) => schema.marks[m.type])
   if (n.content) out.content = n.content.map((c) => stripInvalid(schema, c)).filter(Boolean) as JSONContent[]
+  // khối chỉ nhận chữ (vd tiêu đề khối thu gọn: text*) mà có nút khác (xuống dòng…) → đổi thành khoảng trắng
+  const type = schema.nodes[n.type]
+  if (type?.inlineContent && out.content)
+    out.content = out.content
+      .map((c) => (c.type === 'text' || type.contentMatch.matchType(schema.nodes[c.type!]) ? c : { type: 'text', text: ' ' }))
+      .filter((c, i, a) => c.type !== 'text' || c.text !== ' ' || (i > 0 && a[i - 1].text !== ' '))
   return out
 }
 

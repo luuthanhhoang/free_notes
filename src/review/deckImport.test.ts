@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { getSchema } from '@tiptap/core'
+import { buildExtensions } from '@/editor/extensions'
 import { cardNode, deckToCsv, htmlCardNode, parseDeckFile } from './deckImport'
 import { STARTER_DECKS } from './starterDecks'
 
@@ -126,6 +128,15 @@ describe('tệp .txt xuất từ Anki (Notes in Plain Text)', () => {
     expect(summary.find((n) => n.text === 'họ hàng, người thân')?.marks).toEqual([{ type: 'bold' }])
     expect(node.attrs!.card.tags).toEqual(['week01_family', 'vocab'])
     expect(JSON.stringify(htmlCardNode(d.cards[2]))).not.toMatch(/muc-media:/)
+  })
+
+  it('thẻ dựng ra hợp lệ với lược đồ thật của trình soạn (tiêu đề thẻ chỉ nhận chữ, không xuống dòng)', async () => {
+    const schema = getSchema(buildExtensions(false))
+    const d = await parseDeckFile(file('a.txt', anki))
+    const doc = { type: 'doc', content: [...d.cards.map(htmlCardNode), { type: 'paragraph' }] }
+    expect(() => schema.nodeFromJSON(doc).check()).not.toThrow()
+    const summary = htmlCardNode(d.cards[0]).content![0].content!
+    expect(summary.map((n) => n.text).join('')).toBe('[Từ vựng] Nói từ tiếng Anh · họ hàng, người thân')
   })
 
   it('CSV có HTML nhưng không có tiêu đề Anki vẫn nhận ra', async () => {
