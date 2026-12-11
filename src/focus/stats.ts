@@ -6,8 +6,8 @@ import { addDays, dayKey, startOfDay, startOfWeek, WEEKDAYS, type FocusSession, 
 const MIN = 60_000
 
 /** Số phút thực sự tập trung của một phiên (trừ lúc tạm dừng nếu có ghi lại) */
-export const sessionMinutes = (s: Pick<FocusSession, 'start' | 'end' | 'focused'>) =>
-  Math.max(0, Math.round((s.focused ?? s.end - s.start) / MIN))
+import { sessionMinutes } from './minutes'
+export { sessionMinutes }
 
 const grownIn = (sessions: FocusSession[], from: number, to: number) => sessions.filter((s) => s.result === 'grown' && s.end >= from && s.end < to)
 

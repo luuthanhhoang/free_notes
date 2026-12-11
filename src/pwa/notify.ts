@@ -1,4 +1,4 @@
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { askNotifications } from '@/focus/alerts'
 import { isIOS, isStandalone } from './env'
 

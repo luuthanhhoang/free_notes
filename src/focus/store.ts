@@ -4,8 +4,6 @@ import { db } from '@/db'
 import { getItems, patchItem, putItem, type PlantKind, type Task } from '@/lib/planner'
 import { chime, notify } from './alerts'
 import { ambientPlaying, playAmbient, setAmbientVolume, stopAmbient, type Ambient } from './sounds'
-import { newlyUnlocked, totals } from './stats'
-import { PLANTS } from './Plant'
 
 /* Hẹn giờ tập trung: một kho dùng chung cho cả ứng dụng, lưu vào localStorage
  * → chuyển trang, tải lại, mở lại vẫn chạy tiếp đúng giờ (tính theo đồng hồ, không đếm nhịp). */
@@ -292,7 +290,8 @@ async function complete() {
   if (localStorage.getItem('fn:focus-done') === String(s.startedAt)) return set({ ...IDLE, streak: s.streak + 1 })
   localStorage.setItem('fn:focus-done', String(s.startedAt))
   const end = s.mode === 'timer' ? s.startedAt + s.pausedTotal + s.planned : Date.now()
-  const before = await getItems('focus').catch(() => [])
+  // thống kê + tên loài cây chỉ cần lúc xong phiên: nạp lười, không nằm trong gói chính (thanh bên dùng store này)
+  const [before, { newlyUnlocked, totals }, { PLANTS }] = await Promise.all([getItems('focus').catch(() => []), import('./stats'), import('./Plant')])
   const { id, session } = await record('grown', end, s.mode === 'timer' ? s.planned : elapsed(s, end))
   const unlocked = newlyUnlocked(totals(before, prefs.goal), totals([...before, { ...session, id }], prefs.goal))
   const streak = s.streak + 1

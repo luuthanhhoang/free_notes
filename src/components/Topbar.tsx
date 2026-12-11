@@ -1,9 +1,7 @@
 import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Copy, History, MoreHorizontal, Sprout, PanelLeft, Star, Trash2 } from 'lucide-react'
+import { ChevronRight, Copy, History, MoreHorizontal, Sprout, Star, Trash2 } from 'lucide-react'
 import { db, duplicatePage, trashPage, type PageMeta } from '@/db'
-import { goFocus, goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages, useRoute } from '@/lib/app'
-import { canGoBack, goBack } from '@/lib/router'
-import { isStandalone, isTouch } from '@/pwa/env'
+import { goFocus, goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages } from '@/lib/app'
 import { startFocus, useFocus } from '@/focus/store'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -16,7 +14,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { PageIcon, useShell } from './shell'
+import { PageIcon } from './shell'
+import { SidebarToggle } from './SidebarToggle'
 import { SharePopover } from './SharePopover'
 import { MoveToSubjectSub } from '@/subjects/MoveToSubject'
 import { LinkMenuItems } from '@/links/LinkMenu'
@@ -47,30 +46,7 @@ function FocusHere({ meta }: { meta: PageMeta }) {
   )
 }
 
-/** Khi mở từ màn hình chính không có nút Back của trình duyệt → tự có nút quay lại */
-function BackButton() {
-  const route = useRoute()
-  if (route.name === 'home' || !isStandalone() || !isTouch()) return null
-  return (
-    <Button variant="ghost" size="icon-sm" onClick={goBack} aria-label={canGoBack() ? 'Quay lại' : 'Về trang chủ'}>
-      <ChevronLeft />
-    </Button>
-  )
-}
-
-export function SidebarToggle() {
-  const { sidebarOpen, toggleSidebar, isMobile } = useShell()
-  return (
-    <>
-      <BackButton />
-      {(!sidebarOpen || isMobile) && (
-        <Button variant="ghost" size="icon-sm" onClick={toggleSidebar} aria-label="Mở thanh bên">
-          <PanelLeft />
-        </Button>
-      )}
-    </>
-  )
-}
+export { SidebarToggle }
 
 export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: ReactNode; menuItems?: ReactNode }) {
   const pages = usePages()

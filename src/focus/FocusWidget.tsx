@@ -22,13 +22,8 @@ import { addMinutes, elapsed, giveUp, pauseFocus, progress, remaining, resumeFoc
 /* Hẹn giờ nổi: đi theo bạn qua mọi trang, kéo đặt ở đâu cũng được (nhớ vị trí),
  * thu gọn thành viên thuốc nhỏ hoặc mở rộng để điều khiển. */
 
-export const fmtClock = (ms: number) => {
-  const s = Math.max(0, Math.round(ms / 1000))
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const ss = String(s % 60).padStart(2, '0')
-  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${String(m).padStart(2, '0')}:${ss}`
-}
+import { fmtClock } from './fmt'
+export { fmtClock }
 
 type Pos = { right: number; bottom: number }
 const POS_KEY = 'fn:focus-pos'

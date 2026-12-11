@@ -8,6 +8,7 @@ import { loadSupabase, supabase } from '@/lib/supabase'
 import { snapshotBeforeRemote } from '@/lib/versions'
 import { db, remoteTx, type ItemKind, type MucDB, type PageContent, type PageKind, type PageMeta } from '@/db'
 import { onLocalYUpdate, yServer, ySyncOn, yjsEnabled } from './yflags'
+import { beginFirstSync, endFirstSync, setSyncState } from './state'
 
 /** Phần Yjs của bộ máy đồng bộ — nạp lười (kéo theo yjs + ProseMirror), chỉ khi có trang văn bản cần đồng bộ */
 const loadY = () => import('./yengine')
@@ -24,27 +25,8 @@ async function needY(store: MucDB) {
  * - Kích hoạt: thay đổi cục bộ (debounce), sự kiện thời gian thực, mở lại tab, có mạng trở lại, mỗi phút.
  */
 
-export type SyncStatus = 'off' | 'idle' | 'syncing' | 'offline' | 'error'
-export interface SyncState {
-  status: SyncStatus
-  pending: number
-  lastSyncedAt: number
-  error: string
-}
-
-let state: SyncState = { status: 'off', pending: 0, lastSyncedAt: 0, error: '' }
-const stateListeners = new Set<() => void>()
-const setState = (patch: Partial<SyncState>) => {
-  state = { ...state, ...patch }
-  stateListeners.forEach((l) => l())
-}
-export const getSyncState = () => state
-export const subscribeSync = (l: () => void) => {
-  stateListeners.add(l)
-  return () => {
-    stateListeners.delete(l)
-  }
-}
+export { getSyncState, subscribeSync, firstSync, type SyncState, type SyncStatus } from './state'
+const setState = setSyncState
 
 /** Báo cho trang đang mở biết nội dung vừa được thiết bị khác cập nhật */
 const remoteListeners = new Set<(ids: Set<string>) => void>()
@@ -67,8 +49,6 @@ let interval: number | undefined
 let pendingSub: Subscription | null = null
 let offLocalY: (() => void) | null = null
 let timerAt = 0
-let firstSyncResolve: (() => void) | null = null
-export let firstSync: Promise<void> = Promise.resolve()
 
 const onFocus = () => document.visibilityState === 'visible' && scheduleSync(0)
 const onOnline = () => scheduleSync(0)
@@ -84,7 +64,7 @@ export function startSync(uid: string) {
   resetServerGaps()
   // kiểm nhẹ máy chủ thiếu migration (chỉ đọc) → hiện trong Cài đặt → Đồng bộ
   void probeServer(supabase)
-  firstSync = new Promise((r) => (firstSyncResolve = r))
+  beginFirstSync()
   setState({ status: navigator.onLine ? 'idle' : 'offline', error: '', lastSyncedAt: Number(localStorage.getItem(`fn:synced:${uid}`)) || 0 })
 
   channel = supabase
@@ -135,8 +115,7 @@ export function stopSync(): Promise<void> {
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
   userId = null
-  firstSyncResolve?.()
-  firstSyncResolve = null
+  endFirstSync()
   setState({ status: 'off', pending: 0, error: '' })
   return inflight ?? Promise.resolve()
 }
@@ -196,8 +175,7 @@ async function runOnce(): Promise<boolean> {
     localStorage.setItem(`fn:synced:${uid}`, String(now))
     retryDelay = 5000
     setState({ status: 'idle', lastSyncedAt: now, error: '' })
-    firstSyncResolve?.()
-    firstSyncResolve = null
+    endFirstSync()
     return true
   } catch (err) {
     if (uid !== userId) return false
@@ -207,8 +185,7 @@ async function runOnce(): Promise<boolean> {
     // Thử lại với thời gian chờ tăng dần, tối đa 2 phút
     scheduleSync(retryDelay)
     retryDelay = Math.min(retryDelay * 2, 120_000)
-    firstSyncResolve?.()
-    firstSyncResolve = null
+    endFirstSync()
     return false
   }
 }

@@ -8,7 +8,8 @@ import { useAuth, useSync } from '@/sync/auth'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Switch } from '@/components/ui/switch'
+// chỉ nằm trong nội dung popover / hộp thoại → dùng bản nạp cùng Radix
+import { SwitchInContent as Switch } from '@/components/ui/lazy'
 
 /* Chia sẻ bằng đường dẫn công khai, chỉ xem. Bật ở một thư mục / không gian / bộ thẻ → mọi trang bên trong
    (kể cả trang thêm sau) cũng xem được. Máy chủ tính theo cả cây: xem supabase/migrations/…_share_tree.sql */

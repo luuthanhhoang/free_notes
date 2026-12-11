@@ -3,7 +3,7 @@ import { validDoc } from '@/editor/validate'
 import Dexie, { type Table } from 'dexie'
 import type { JSONContent } from '@tiptap/react'
 import { currentDbName, db, onDatabaseChange, type PageMeta } from '@/db'
-import { collectCards, notifyCardsChanged, onCardsChanged, walkCards, type CardState, type CardKind } from '@/lib/flashcards'
+import { collectCards, notifyCardsChanged, walkCards, type CardState, type CardKind } from '@/lib/flashcards'
 import { notifyReplaced } from '@/lib/versions'
 import { loadYdoc, yjsEnabled } from '@/sync/yflags'
 import type { CardPatch } from '@/sync/ydoc'
@@ -263,68 +263,7 @@ export async function dueCounts(deck = ALL, pages?: PageMeta[]): Promise<Counts>
   return countsOf(buildQueue(items, { now: Date.now(), deck, parentOf: parentMap(metas), graph, limits: limitsFor(s) }))
 }
 
-/* Một lượt đếm dùng chung cho mọi nơi hiện số (thanh bên, Tập trung, Hôm nay): trước đây mỗi nơi tự đọc lại
- * mọi trang — mở app là đọc cả kho thẻ hai, ba lần cùng lúc. Lượt đang chạy thì gộp yêu cầu mới vào một lượt sau. */
-let dueValue = 0
-let dueRunning = false
-let dueAgain = false
-const dueSubs = new Set<() => void>()
-function refreshDue() {
-  if (dueRunning) {
-    dueAgain = true
-    return
-  }
-  dueRunning = true
-  dueCounts()
-    .then((c) => {
-      const n = c.fresh + c.learning + c.review
-      if (n !== dueValue) {
-        dueValue = n
-        dueSubs.forEach((l) => l())
-      }
-    })
-    .catch(() => {})
-    .finally(() => {
-      dueRunning = false
-      if (dueAgain) {
-        dueAgain = false
-        refreshDue()
-      }
-    })
-}
-let offDueWatch: (() => void) | null = null
-function subscribeDue(l: () => void) {
-  dueSubs.add(l)
-  if (!offDueWatch) {
-    const off = onCardsChanged(refreshDue)
-    const t = window.setInterval(refreshDue, 5 * 60_000)
-    const onVis = () => document.visibilityState === 'visible' && refreshDue()
-    document.addEventListener('visibilitychange', onVis)
-    offDueWatch = () => {
-      off()
-      clearInterval(t)
-      document.removeEventListener('visibilitychange', onVis)
-    }
-  }
-  // như trước: nơi nào mới hiện số thì đếm lại (gộp nếu nhiều nơi cùng lúc)
-  refreshDue()
-  return () => {
-    dueSubs.delete(l)
-    if (!dueSubs.size) {
-      offDueWatch?.()
-      offDueWatch = null
-    }
-  }
-}
-onDatabaseChange(() => {
-  dueValue = 0
-  dueSubs.forEach((l) => l())
-})
-
-/** Tổng số lượt cần ôn hôm nay (mới + đang học + ôn), tự cập nhật */
-export function useDueCount() {
-  return useSyncExternalStore(subscribeDue, () => dueValue)
-}
+export { useDueCount } from './due'
 
 /* ---------- Phát âm (Web Speech, miễn phí, có sẵn trong trình duyệt) ---------- */
 

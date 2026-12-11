@@ -1,11 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import Dexie from 'dexie'
 import type { Session, User } from '@supabase/supabase-js'
-import { cloudEnabled, loadSupabase, maybeSignedIn, type OAuthProvider } from '@/lib/supabase'
+import { cachedUser, cloudEnabled, loadSupabase, maybeSignedIn, type OAuthProvider } from '@/lib/supabase'
 import { GUEST_DB, currentDbName, dbNameFor, switchDatabase } from '@/db'
 import { navigate } from '@/lib/router'
 import { afterLoad } from '@/lib/idle'
-import { countPending, firstSync, getSyncState, startSync, stopSync, subscribeSync, syncNow } from './engine'
+import { beginFirstSync, firstSync, getSyncState, subscribeSync } from './state'
+
+/** Bộ máy đồng bộ: nạp lười (chỉ cần khi đã có Supabase) */
+const engine = () => import('./engine')
 
 export interface Profile {
   display_name: string
@@ -38,19 +41,32 @@ export const useAuth = () => useContext(Ctx)
 export const useSync = () => useSyncExternalStore(subscribeSync, getSyncState)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  // Khách (không còn phiên trên máy, không vừa bấm liên kết đăng nhập) → vẽ app ngay, Supabase nạp sau ở nền
-  const [ready, setReady] = useState(() => !maybeSignedIn())
-  const [user, setUser] = useState<User | null>(null)
-  const [profile, setProfile] = useState<Profile | null>(null)
+  // Vẽ app ngay, không chờ Supabase (~57 kB gzip):
+  //  - khách (không còn phiên trên máy, không vừa bấm liên kết đăng nhập): Supabase nạp sau ở nền;
+  //  - đã đăng nhập và máy này từng đồng bộ (cachedUser): mở kho của tài khoản ngay, Supabase nạp sau lần vẽ đầu rồi mới bắt đầu đồng bộ.
+  // Còn lại (vừa bấm liên kết đăng nhập, máy mới đăng nhập) vẫn chờ phiên như trước.
+  const [cached] = useState(() => {
+    const u = cachedUser()
+    if (u) {
+      switchDatabase(dbNameFor(u.id))
+      // ai chờ lần đồng bộ đầu (trang chào mừng, chuyển trang sang Yjs) vẫn chờ như khi phải đợi phiên
+      beginFirstSync()
+    }
+    return u
+  })
+  const [ready, setReady] = useState(() => !!cached || !maybeSignedIn())
+  const [user, setUser] = useState<User | null>(cached)
+  const [profile, setProfile] = useState<Profile | null>(() => (cached ? metaProfile(cached) : null))
   const [dbName, setDbName] = useState(currentDbName)
   const [recovering, setRecovering] = useState(false)
-  const uidRef = useRef<string | null>(null)
+  const uidRef = useRef<string | null>(cached?.id ?? null)
+  /** đã nhận phiên thật từ Supabase (lần đầu thì phải bắt đầu đồng bộ dù tài khoản trùng với phiên đọc từ máy) */
+  const confirmed = useRef(false)
 
   const loadProfile = useCallback(async (u: User | null) => {
     if (!cloudEnabled || !u) return setProfile(null)
-    const meta = u.user_metadata ?? {}
     // Hiện ngay thông tin có sẵn trong phiên, rồi cập nhật từ bảng profiles
-    setProfile((p) => p ?? { display_name: meta.full_name ?? meta.name ?? u.email?.split('@')[0] ?? '', avatar_url: meta.avatar_url ?? meta.picture ?? '' })
+    setProfile((p) => p ?? metaProfile(u))
     const supabase = (await loadSupabase())!
     const { data } = await supabase.from('profiles').select('display_name, avatar_url').eq('id', u.id).maybeSingle()
     if (data) setProfile(data)
@@ -60,13 +76,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (session: Session | null) => {
       const u = session?.user ?? null
       const uid = u?.id ?? null
+      // Không làm mới được phiên vì mất mạng: supabase-js vẫn giữ phiên trên máy → giữ kho của tài khoản (ghi chú vẫn mở được),
+      // chưa đồng bộ; có mạng lại supabase-js tự làm mới phiên và báo về đây. Phiên bị thu hồi / đăng xuất thì đã bị xoá khỏi máy.
+      if (!u && uidRef.current && cachedUser()?.id === uidRef.current) return
       setUser(u)
-      if (uid === uidRef.current) return
+      const first = !confirmed.current
+      confirmed.current = true
+      if (uid === uidRef.current) {
+        // phiên đọc từ máy được Supabase xác nhận → giờ mới đồng bộ được
+        if (first && uid) void engine().then((e) => e.startSync(uid))
+        return
+      }
       uidRef.current = uid
+      // bộ máy đồng bộ nạp lười → đặt "đang chờ lần đồng bộ đầu" ngay, trước khi không gian làm việc mới kịp đọc firstSync
+      if (uid) beginFirstSync()
       switchDatabase(dbNameFor(uid))
       setDbName(dbNameFor(uid))
-      if (uid) startSync(uid)
-      else stopSync()
+      void engine().then((e) => (uid ? e.startSync(uid) : e.stopSync()))
       void loadProfile(u)
     },
     [loadProfile],
@@ -94,21 +120,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       unsub = () => sub.subscription.unsubscribe()
     })
+    // Đã vẽ bằng phiên trên máy → nạp Supabase ngay sau khi trang tải xong để bắt đầu đồng bộ.
     // Có thể đang đăng nhập → cần phiên ngay (app đang chờ). Khách → nạp Supabase vài giây sau khi trang tải xong,
     // không tranh băng thông với gói chính và các gói lười của trang đang mở (đăng nhập / trang chia sẻ tự nạp khi cần)
-    const cancel = maybeSignedIn() ? (start(), () => {}) : afterLoad(start, 3000, 4000)
+    const cancel = cached ? afterLoad(start, 1000) : maybeSignedIn() ? (start(), () => {}) : afterLoad(start, 3000, 4000)
     return () => {
       alive = false
       cancel()
       unsub()
     }
-  }, [apply, loadProfile])
+  }, [apply, loadProfile, cached])
+
+  // Tên / ảnh có sẵn trong phiên trên máy đã hiện ngay; bảng profiles đọc sau khi trang tải xong
+  useEffect(() => (cached ? afterLoad(() => void loadProfile(cached), 1000) : undefined), [cached, loadProfile])
 
   const signOut = useCallback(async (opts: { force?: boolean } = {}) => {
     const supabase = await loadSupabase()
     if (!supabase) return { ok: true }
     const uid = uidRef.current
     // Cố đẩy nốt thay đổi trước khi rời đi
+    const { syncNow, countPending } = await engine()
     await syncNow()
     const pending = await countPending()
     if (pending > 0 && !opts.force) return { ok: false, pending }
@@ -128,6 +159,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {ready ? children : <Splash />}
     </Ctx.Provider>
   )
+}
+
+function metaProfile(u: User): Profile {
+  const meta = u.user_metadata ?? {}
+  return { display_name: meta.full_name ?? meta.name ?? u.email?.split('@')[0] ?? '', avatar_url: meta.avatar_url ?? meta.picture ?? '' }
 }
 
 function Splash() {
@@ -204,7 +240,7 @@ export async function deleteAccount(uid: string) {
   }
   const { error } = await sb.rpc('delete_my_account')
   if (error) throw error
-  stopSync()
+  ;(await engine()).stopSync()
   await sb.auth.signOut({ scope: 'local' })
   switchDatabase(GUEST_DB)
   await Dexie.delete(dbNameFor(uid)).catch(() => {})

@@ -7,22 +7,10 @@ import { cn } from '@/lib/utils'
 import { afterLoad } from '@/lib/idle'
 import { Sidebar } from '@/components/Sidebar'
 import { Home } from '@/components/Home'
-import { Trash } from '@/components/Trash'
 import type { SettingsTab } from '@/components/Settings'
 import { ShellContext } from '@/components/shell'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { firstSync, useAuth } from '@/sync/auth'
-import { seedIfFirstRun } from '@/seed'
-import { FocusWidget } from '@/focus/FocusWidget'
+import { useFocus } from '@/focus/store'
 import { PwaLayer } from '@/pwa/PwaLayer'
 
 // Tách gói: chỉ tải khi cần
@@ -30,6 +18,11 @@ const DocView = lazy(() => import('@/editor/DocView').then((m) => ({ default: m.
 const NotebookView = lazy(() => import('@/components/Notebook').then((m) => ({ default: m.NotebookView })))
 const AuthPage = lazy(() => import('@/components/auth/AuthPage').then((m) => ({ default: m.AuthPage })))
 const PublicPage = lazy(() => import('@/components/PublicPage').then((m) => ({ default: m.PublicPage })))
+const Trash = lazy(() => import('@/components/Trash').then((m) => ({ default: m.Trash })))
+const FocusWidget = lazy(() => import('@/focus/FocusWidget').then((m) => ({ default: m.FocusWidget })))
+const GuestOffer = lazy(() => import('@/components/GuestOffer'))
+/** Trang chào mừng cho lần mở đầu — chỉ cần một lần, không nằm trong gói chính */
+const seedIfFirstRun = () => void import('@/seed').then((m) => m.seedIfFirstRun())
 const FolderView = lazy(() => import('@/components/FolderView'))
 const TemplateGallery = lazy(() => import('@/components/TemplateGallery'))
 const FocusPage = lazy(() => import('@/focus/FocusPage'))
@@ -110,6 +103,9 @@ function Workspace() {
   const paletteMounted = useLatch(paletteOpen)
   const settingsMounted = useLatch(settings.open)
   const [idle, setIdle] = useState(false)
+  const guestOfferMounted = useLatch(guestOffer > 0)
+  // Ô hẹn giờ nổi nạp lười: gắn ngay nếu đang có phiên tập trung, không thì sau lần vẽ đầu
+  const focusActive = useFocus().s.phase !== 'idle'
 
   // Sau lần vẽ đầu: gắn lớp tra cứu + nhắc hẹn, nạp sẵn gói bảng lệnh và Cài đặt để mở lần đầu vẫn tức thì
   useEffect(
@@ -263,7 +259,11 @@ function Workspace() {
           <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
         </Suspense>
       )}
-      <FocusWidget hidden={route.name === 'focus'} />
+      {(idle || focusActive) && (
+        <Suspense fallback={null}>
+          <FocusWidget hidden={route.name === 'focus'} />
+        </Suspense>
+      )}
       {idle && (
         <Suspense fallback={null}>
           <LookupLayer />
@@ -294,28 +294,19 @@ function Workspace() {
         </Suspense>
       )}
 
-      <AlertDialog open={guestOffer > 0}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Đưa {guestOffer} trang trên máy này vào tài khoản?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Đây là các ghi chú bạn tạo trước khi đăng nhập. Đưa vào tài khoản để chúng được đồng bộ và có mặt trên mọi thiết bị.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              onClick={() => {
-                if (user) localStorage.setItem(`fn:guest-offer:${user.id}`, '1')
-                setGuestOffer(0)
-                seedIfFirstRun()
-              }}
-            >
-              Để sau
-            </AlertDialogCancel>
-            <AlertDialogAction onClick={acceptGuest}>Đưa vào tài khoản</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {guestOfferMounted && (
+        <Suspense fallback={null}>
+          <GuestOffer
+            count={guestOffer}
+            onLater={() => {
+              if (user) localStorage.setItem(`fn:guest-offer:${user.id}`, '1')
+              setGuestOffer(0)
+              seedIfFirstRun()
+            }}
+            onAccept={acceptGuest}
+          />
+        </Suspense>
+      )}
     </ShellContext.Provider>
   )
 }
