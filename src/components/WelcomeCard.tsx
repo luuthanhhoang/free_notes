@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useSubjects } from '@/subjects/store'
 import { SubjectDialog } from '@/subjects/SubjectDialog'
 import { CONCEPTS, DeckIcon, SpaceIcon } from './concepts'
-import { allDone, isFreshVault, seedIds, seedKey, welcomeKey, welcomeSteps, welcomeVisibility, type WelcomeState } from './welcome'
+import { allDone, isFreshVault, readSeedIds, seedIds, seedKey, welcomeKey, welcomeSteps, welcomeVisibility, type WelcomeState } from './welcome'
 
 const ImportDeckDialog = lazy(() => import('@/review/ImportDeck').then((m) => ({ default: m.ImportDeckDialog })))
 
@@ -26,7 +26,7 @@ export function WelcomeCard() {
       return n
     })
 
-  const seeds = useMemo(() => seedIds(pages ?? [], readLocal<string[]>(seedKey(dbName), [])), [pages, dbName])
+  const seeds = useMemo(() => seedIds(pages ?? [], readSeedIds(localStorage.getItem(seedKey(dbName)))), [pages, dbName])
   const fresh = !!pages && isFreshVault(pages, seeds)
   const vis = welcomeVisibility(state, fresh)
   useEffect(() => {

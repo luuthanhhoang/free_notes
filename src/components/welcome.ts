@@ -83,3 +83,13 @@ export const allDone = (s: WelcomeSteps) => s.space && s.deck && s.notebook
 
 export const welcomeKey = (dbName: string) => `fn:welcome:${dbName}`
 export const seedKey = (dbName: string) => `fn:seed-ids:${dbName}`
+
+/** Id trang hướng dẫn đã lưu. Không dùng readLocal (chỉ hợp với đối tượng: nó gộp mảng thành {0:…,1:…}) */
+export function readSeedIds(raw: string | null): string[] {
+  try {
+    const v: unknown = raw ? JSON.parse(raw) : []
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}

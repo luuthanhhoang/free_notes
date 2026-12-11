@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allDone, isFreshVault, seedIds, userPages, welcomeSteps, welcomeVisibility, type PageFact } from './welcome'
+import { allDone, isFreshVault, readSeedIds, seedIds, userPages, welcomeSteps, welcomeVisibility, type PageFact } from './welcome'
 
 const pg = (id: string, parentId: string | null, kind = 'doc', title = id, extra: Partial<PageFact> = {}): PageFact => ({ id, parentId, kind, title, ...extra })
 const seed = [pg('w', null, 'doc', 'Bắt đầu với Mực'), pg('nb', 'w', 'notebook', 'Sổ nháp')]
@@ -73,5 +73,14 @@ describe('bước đã xong', () => {
   })
   it('đã mở sổ từ thẻ chào → bước sổ xong', () => {
     expect(welcomeSteps({ spaces: 0, cards: 0, pages: seed, seeds }, { notebook: 5 }).notebook).toBe(true)
+  })
+})
+
+describe('readSeedIds', () => {
+  it('đọc mảng id đã lưu (readLocal làm hỏng mảng nên không dùng được)', () => {
+    expect(readSeedIds(JSON.stringify(['a', 'b']))).toEqual(['a', 'b'])
+    expect(readSeedIds(null)).toEqual([])
+    expect(readSeedIds('{"0":"a"}')).toEqual([])
+    expect(readSeedIds('hỏng')).toEqual([])
   })
 })

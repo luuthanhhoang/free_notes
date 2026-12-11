@@ -1,17 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Check, House } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { db, trashPage, type PageMeta } from '@/db'
-import { goHome, pageTitle, restoreAndOpen, toast, usePages } from '@/lib/app'
+import { goHome, pageTitle, restoreAndOpen, toast } from '@/lib/app'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { subjectIdFor, type Subject } from '@/subjects/model'
-import { renameSubject, useSubjects } from '@/subjects/store'
-import { moveTargets } from './moveTargets'
-import { PageIcon } from './shell'
+import { renameSubject } from '@/subjects/store'
 import { ShareDialog } from './SharePopover'
-import { SpaceIcon } from './concepts'
 
 /* Thao tác dùng chung cho mọi loại mục (dòng cây ở thanh bên, Yêu thích, không gian, thẻ trong thư mục, bộ thẻ ở Ôn tập):
  * mở, đổi tên, yêu thích, chuyển đến, chia sẻ, chuyển vào thùng rác (có Hoàn tác). */
@@ -53,6 +48,9 @@ export async function trashWithUndo(meta: Pick<PageMeta, 'id' | 'title' | 'kind'
   toast(`Đã chuyển ${what}“${pageTitle(meta)}” vào thùng rác.`, { label: 'Hoàn tác', run: () => restoreAndOpen(meta.id) })
 }
 
+// “Chuyển đến…” dùng ô tìm (cmdk + Radix Dialog): chỉ nạp khi mở, giữ gói chính trong ngân sách
+const MoveDialog = lazy(() => import('./MoveDialog').then((m) => ({ default: m.MoveDialog })))
+
 export type ItemDialog = 'rename' | 'move' | 'share' | null
 
 /** Hộp thoại của một mục. Đặt trong dòng (cây React) → chặn click/phím lan lên dòng để không mở trang. */
@@ -62,7 +60,11 @@ export function ItemDialogs({ meta, open, onClose }: { meta: PageMeta; open: Ite
   return (
     <span className="contents" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
       {open === 'rename' && <RenameDialog meta={meta} open onOpenChange={set} />}
-      {open === 'move' && <MoveDialog meta={meta} open onOpenChange={set} />}
+      {open === 'move' && (
+        <Suspense fallback={null}>
+          <MoveDialog meta={meta} open onOpenChange={set} />
+        </Suspense>
+      )}
       {open === 'share' && <ShareDialog meta={meta} open onOpenChange={set} />}
     </span>
   )
@@ -126,62 +128,3 @@ export async function moveTo(meta: Pick<PageMeta, 'id' | 'title' | 'kind'>, targ
   })
 }
 
-export function MoveDialog({ meta, open, onOpenChange }: { meta: PageMeta; open: boolean; onOpenChange: (o: boolean) => void }) {
-  const pages = usePages()
-  const subjects = useSubjects()
-  const colors = useMemo(() => new Map((subjects ?? []).map((s) => [s.folderId, s.color])), [subjects])
-  const byId = useMemo(() => new Map((pages ?? []).map((p) => [p.id, p])), [pages])
-  const targets = useMemo(() => (pages ? moveTargets(meta.id, pages, new Set(colors.keys()), pageTitle) : []), [pages, meta.id, colors])
-  const live = byId.get(meta.id) ?? meta
-  const go = async (id: string | null) => {
-    onOpenChange(false)
-    await moveTo(live, id ? (byId.get(id) ?? null) : null)
-  }
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
-        <DialogHeader className="p-4 pb-2">
-          <DialogTitle className="truncate">Chuyển “{pageTitle(live)}” đến…</DialogTitle>
-          <DialogDescription>Đổi chỗ thật: mục chỉ nằm ở một nơi. Muốn dùng một bộ thẻ ở nhiều nơi thì chọn Liên kết vào.</DialogDescription>
-        </DialogHeader>
-        <Command className="rounded-none! border-t">
-          <CommandInput placeholder="Tìm thư mục hoặc không gian…" autoFocus />
-          <CommandList className="max-h-80">
-            <CommandEmpty>Không có thư mục nào khớp.</CommandEmpty>
-            <CommandGroup>
-              <CommandItem value="Trang của tôi (ngoài cùng)" disabled={!live.parentId} onSelect={() => void go(null)}>
-                <House /> Trang của tôi (ngoài cùng)
-                {!live.parentId && <Here />}
-              </CommandItem>
-              {targets.map((t) => (
-                <CommandItem key={t.id} value={`${t.path.join(' / ')} ${t.id}`} disabled={t.here} onSelect={() => void go(t.id)}>
-                  {t.space ? (
-                    <span className="grid size-4 place-items-center">
-                      <span className="size-2.5 rounded-[3px]" style={{ background: colors.get(t.id) }} />
-                    </span>
-                  ) : (
-                    <PageIcon meta={byId.get(t.id)} size={15} />
-                  )}
-                  <span className="min-w-0 flex-1 truncate">
-                    {t.path.length > 1 && <span className="text-muted-foreground">{t.path.slice(0, -1).join(' / ')} / </span>}
-                    {t.path[t.path.length - 1]}
-                  </span>
-                  {t.space && !t.here && <SpaceIcon className="text-muted-foreground" aria-label="Không gian" />}
-                  {t.here && <Here />}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function Here() {
-  return (
-    <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-      <Check className="size-3" /> đang ở đây
-    </span>
-  )
-}

@@ -49,10 +49,18 @@ export function toast(text: string, action?: { label: string; run: () => void })
 
 /* ---------- Lưu trữ nhẹ ---------- */
 
+/** Đọc giá trị JSON đã lưu. Đối tượng: gộp lên giá trị mặc định (thêm khoá mới không vỡ dữ liệu cũ).
+ *  Mảng / số / chuỗi / boolean: trả nguyên giá trị nếu đúng kiểu, sai kiểu thì dùng mặc định.
+ *  (Trước đây luôn gộp kiểu đối tượng → mảng thành {0:…,1:…}, số thành {}.) */
 export function readLocal<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(key)
-    return v ? { ...fallback, ...JSON.parse(v) } : fallback
+    if (!v) return fallback
+    const parsed: unknown = JSON.parse(v)
+    if (Array.isArray(fallback)) return (Array.isArray(parsed) ? parsed : fallback) as T
+    if (fallback !== null && typeof fallback === 'object')
+      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? ({ ...fallback, ...parsed } as T) : fallback
+    return typeof parsed === typeof fallback ? (parsed as T) : fallback
   } catch {
     return fallback
   }
