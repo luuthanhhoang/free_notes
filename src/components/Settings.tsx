@@ -441,7 +441,7 @@ function CleanupSection() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Huỷ</AlertDialogCancel>
-            <AlertDialogAction onClick={clean} className="bg-destructive text-white hover:bg-destructive/90">
+            <AlertDialogAction onClick={clean} variant="destructive">
               {busy === 'clean' && <Loader2 className="animate-spin" />} Xoá {fmtBytes(scan ? orphanBytes(scan) : 0)}
             </AlertDialogAction>
           </AlertDialogFooter>

@@ -133,7 +133,7 @@
   --muted-foreground: oklch(0.68 0.007 70);
   --accent: oklch(0.262 0.006 60);
   --accent-foreground: oklch(0.95 0.005 80);
-  --destructive: oklch(0.67 0.18 24);
+  --destructive: oklch(0.74 0.15 24); /* đủ AA cho chữ đỏ trên nền đỏ nhạt (nút destructive) ở chế độ tối */
   --border: oklch(1 0 0 / 8%);
   --input: oklch(1 0 0 / 35%); /* 3.2:1 với nền — trước 12% (1.38:1) */
   --ring: oklch(0.7 0.11 285);

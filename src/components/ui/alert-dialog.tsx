@@ -153,10 +153,11 @@ function AlertDialogAction({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Action> &
   Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
   return (
-    <Button variant={variant} size={size} asChild>
+    // className cho Button (gộp bằng tailwind-merge): đặt ở phần tử con thì Slot chỉ nối chuỗi,
+    // lớp của variant (vd bg-primary) và lớp ghi đè (vd bg-destructive) cùng tồn tại → sai màu ở chế độ tối
+    <Button variant={variant} size={size} className={className} asChild>
       <AlertDialogPrimitive.Action
         data-slot="alert-dialog-action"
-        className={cn(className)}
         {...props}
       />
     </Button>
@@ -171,10 +172,11 @@ function AlertDialogCancel({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Cancel> &
   Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
   return (
-    <Button variant={variant} size={size} asChild>
+    // className cho Button (gộp bằng tailwind-merge): đặt ở phần tử con thì Slot chỉ nối chuỗi,
+    // lớp của variant (vd bg-primary) và lớp ghi đè (vd bg-destructive) cùng tồn tại → sai màu ở chế độ tối
+    <Button variant={variant} size={size} className={className} asChild>
       <AlertDialogPrimitive.Cancel
         data-slot="alert-dialog-cancel"
-        className={cn(className)}
         {...props}
       />
     </Button>

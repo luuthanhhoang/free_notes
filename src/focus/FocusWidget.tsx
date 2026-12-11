@@ -313,7 +313,7 @@ export function GiveUpDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Tiếp tục tập trung</AlertDialogCancel>
-          <AlertDialogAction onClick={() => giveUp()} className="bg-destructive text-white hover:bg-destructive/90">
+          <AlertDialogAction onClick={() => giveUp()} variant="destructive">
             Bỏ cuộc
           </AlertDialogAction>
         </AlertDialogFooter>
