@@ -58,7 +58,9 @@ import { Kbd } from '@/components/ui/kbd'
 import { PageIcon, useShell } from './shell'
 import { consumeLaunch } from '@/pwa/launch'
 import { SidebarSubjects } from '@/subjects/SidebarSubjects'
-import { goSubject, markSubject } from '@/subjects/store'
+import { goSubject, markSubject, useSubjects } from '@/subjects/store'
+import { PAGE_MIME } from '@/subjects/move'
+import { MoveToSubjectSub } from '@/subjects/MoveToSubject'
 
 type DropZone = 'before' | 'inside' | 'after'
 
@@ -118,6 +120,16 @@ export function Sidebar({ route }: { route: Route }) {
     return { children, favorites }
   }, [pages])
 
+  // Thư mục môn chỉ hiện ở mục "Môn học" (mở rộng ra cây trang con) → không lặp lại trong "Trang của tôi"
+  const subjects = useSubjects()
+  const treeChildren = useMemo(() => {
+    const marked = new Set((subjects ?? []).map((s) => s.folderId))
+    if (!marked.size) return children
+    const m = new Map<string | null, PageMeta[]>()
+    for (const [k, arr] of children) m.set(k, arr.filter((p) => !marked.has(p.id)))
+    return m
+  }, [children, subjects])
+
   /* ---------- Kéo thả ---------- */
   const [drag, setDrag] = useState<{ id: string; over?: string; zone?: DropZone } | null>(null)
 
@@ -125,6 +137,19 @@ export function Sidebar({ route }: { route: Route }) {
     const dragged = drag?.id
     setDrag(null)
     if (dragged) await movePage(dragged, targetId, zone)
+  }
+  /** Bàn phím thay kéo thả: Alt + ↑/↓ đổi thứ tự, Alt + → lồng vào trang phía trên, Alt + ← đưa ra ngoài một cấp */
+  const keyMove = (byParent: Map<string | null, PageMeta[]>) => async (id: string, dir: 'up' | 'down' | 'in' | 'out') => {
+    const me = pages?.find((p) => p.id === id)
+    if (!me || !pages) return
+    const sibs = byParent.get(me.parentId ?? null) ?? []
+    const i = sibs.findIndex((p) => p.id === id)
+    if (dir === 'up' && i > 0) await movePage(id, sibs[i - 1].id, 'before')
+    else if (dir === 'down' && i < sibs.length - 1) await movePage(id, sibs[i + 1].id, 'after')
+    else if (dir === 'in' && i > 0) await movePage(id, sibs[i - 1].id, 'inside')
+    else if (dir === 'out' && me.parentId && pages.some((p) => p.id === me.parentId)) await movePage(id, me.parentId, 'after')
+    else return
+    setTimeout(() => document.querySelector<HTMLElement>(`[role="treeitem"][data-page-id="${id}"]`)?.focus(), 60)
   }
   const movePage = async (dragged: string, targetId: string, zone: DropZone) => {
     if (!pages || dragged === targetId) return
@@ -200,7 +225,28 @@ export function Sidebar({ route }: { route: Route }) {
       </div>
 
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4" onDragEnd={() => setDrag(null)}>
-        <SidebarSubjects route={route} pages={pages} />
+        <SidebarSubjects
+          route={route}
+          pages={pages}
+          expanded={expanded}
+          toggle={toggle}
+          onDropped={() => setDrag(null)}
+          renderTree={(folderId) => (
+            <Tree
+              parentId={folderId}
+              depth={1}
+              byParent={children}
+              expanded={expanded}
+              toggle={toggle}
+              activeId={activeId}
+              drag={drag}
+              setDrag={setDrag}
+              onDrop={onDrop}
+              onKeyMove={keyMove(children)}
+              focusId={null}
+            />
+          )}
+        />
         {favorites.length > 0 && (
           <Section title="Yêu thích">
             <div role="tree" aria-label="Yêu thích">
@@ -233,33 +279,21 @@ export function Sidebar({ route }: { route: Route }) {
             </CreateMenu>
           }
         >
-          {pages && !children.get(null)?.length && (
+          {pages && !treeChildren.get(null)?.length && (
             <p className="px-2 py-1.5 text-sm text-muted-foreground">Chưa có trang nào. Tạo trang đầu tiên ở trên.</p>
           )}
           <Tree
             parentId={null}
             depth={0}
-            byParent={children}
+            byParent={treeChildren}
             expanded={expanded}
             toggle={toggle}
             activeId={activeId}
             drag={drag}
             setDrag={setDrag}
             onDrop={onDrop}
-            onKeyMove={async (id, dir) => {
-              // Bàn phím thay kéo thả: Alt + ↑/↓ đổi thứ tự, Alt + → lồng vào trang phía trên, Alt + ← đưa ra ngoài một cấp
-              const me = pages?.find((p) => p.id === id)
-              if (!me || !pages) return
-              const sibs = children.get(me.parentId ?? null) ?? []
-              const i = sibs.findIndex((p) => p.id === id)
-              if (dir === 'up' && i > 0) await movePage(id, sibs[i - 1].id, 'before')
-              else if (dir === 'down' && i < sibs.length - 1) await movePage(id, sibs[i + 1].id, 'after')
-              else if (dir === 'in' && i > 0) await movePage(id, sibs[i - 1].id, 'inside')
-              else if (dir === 'out' && me.parentId && pages.some((p) => p.id === me.parentId)) await movePage(id, me.parentId, 'after')
-              else return
-              setTimeout(() => document.querySelector<HTMLElement>(`[role="treeitem"][data-page-id="${id}"]`)?.focus(), 60)
-            }}
-            focusId={activeId && pages?.some((p) => p.id === activeId && !p.trashed) ? activeId : (children.get(null)?.[0]?.id ?? null)}
+            onKeyMove={keyMove(treeChildren)}
+            focusId={activeId && treeChildren.get(null)?.some((p) => p.id === activeId) ? activeId : (treeChildren.get(null)?.[0]?.id ?? null)}
           />
         </Section>
       </div>
@@ -611,6 +645,7 @@ const Row = memo(function Row({
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = 'move'
         e.dataTransfer.setData('text/plain', meta.id)
+        e.dataTransfer.setData(PAGE_MIME, meta.id)
         onDragStart?.()
       }}
       onDragOver={(e) => {
@@ -725,6 +760,7 @@ function RowMenu({ meta }: { meta: PageMeta }) {
             <GraduationCap /> Trang môn học
           </DropdownMenuItem>
         )}
+        <MoveToSubjectSub pageId={meta.id} />
         <DropdownMenuItem
           onSelect={async () => {
             const id = await duplicatePage(meta.id)

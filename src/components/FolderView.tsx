@@ -22,6 +22,7 @@ import { SheetThumb } from '@/ink/PagesPanel'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { subjectIdFor } from '@/subjects/model'
 import { goSubject, markSubject } from '@/subjects/store'
+import { PAGE_MIME } from '@/subjects/move'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -266,6 +267,7 @@ const Card = memo(function Card({
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = 'move'
         e.dataTransfer.setData('text/plain', meta.id)
+        e.dataTransfer.setData(PAGE_MIME, meta.id)
         onDragStart()
       }}
       onDragEnd={onDragEnd}
