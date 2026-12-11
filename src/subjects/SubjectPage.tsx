@@ -39,6 +39,7 @@ import { fmtTime } from '@/audio/logic'
 import type { Memo } from '@/audio/memos'
 import { exams, focusMinutes, gather, nextClass, openTasks, resolver, taskStats, upcoming, weekBars, whenLabel, type Subject } from './model'
 import { goSubject, markSubject, useSubjects } from './store'
+import { dropOnSubject, isFileDrag, isPageDrag, PAGE_MIME } from './move'
 import { SubjectDialog } from './SubjectDialog'
 import { useSubjectCards } from './useSubjectCards'
 
@@ -131,8 +132,54 @@ function SubjectView({ subject, folder, pages, subjects }: { subject: Subject; f
   const dueCards = cards ? cards.counts.fresh + cards.counts.learning + cards.counts.review : 0
   const counts: Partial<Record<Tab, number>> = { notes: data.pages.filter((p) => p.kind !== 'folder').length, cards: cards?.total, audio: data.memos.length, tasks: stats.open }
 
+  // Thả trang (từ thanh bên, thư mục) hoặc tệp từ máy lên trang môn → đưa vào môn
+  const [dropKind, setDropKind] = useState<'page' | 'file' | null>(null)
+  const dragDepth = useRef(0)
+  const kindOf = (dt: DataTransfer) => (isPageDrag(dt) ? 'page' : isFileDrag(dt) ? 'file' : null)
+
   return (
-    <div className="thin-scroll h-full overflow-y-auto" style={{ ['--subject' as string]: subject.color }}>
+    <div
+      className="thin-scroll relative h-full overflow-y-auto"
+      style={{ ['--subject' as string]: subject.color }}
+      onDragEnter={(e) => {
+        const k = kindOf(e.dataTransfer)
+        if (!k) return
+        dragDepth.current++
+        setDropKind(k)
+      }}
+      onDragOver={(e) => {
+        const k = kindOf(e.dataTransfer)
+        if (!k) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = k === 'page' ? 'move' : 'copy'
+      }}
+      onDragLeave={() => {
+        if (--dragDepth.current <= 0) {
+          dragDepth.current = 0
+          setDropKind(null)
+        }
+      }}
+      onDrop={(e) => {
+        if (!kindOf(e.dataTransfer)) return
+        e.preventDefault()
+        dragDepth.current = 0
+        setDropKind(null)
+        void dropOnSubject(e.dataTransfer, folder.id)
+      }}
+    >
+      {dropKind && (
+        <div className="pointer-events-none sticky top-0 z-40 h-0" aria-hidden>
+          <div className="absolute inset-x-0 top-0 grid h-[100dvh] place-items-center p-6">
+          <div className="grid place-items-center rounded-2xl border-2 border-dashed bg-background/85 px-10 py-8 text-center shadow-float backdrop-blur-sm" style={{ borderColor: subject.color }}>
+            <span className="grid size-11 place-items-center rounded-2xl text-white" style={{ background: subject.color }}>
+              {dropKind === 'page' ? <FolderOpen className="size-5" /> : <FileUp className="size-5" />}
+            </span>
+            <p className="mt-3 font-medium">{dropKind === 'page' ? `Thả để chuyển vào môn ${name}` : `Thả để nhập vào môn ${name}`}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{dropKind === 'page' ? 'Trang được chuyển vào thư mục của môn. Có thể hoàn tác.' : 'PDF, Markdown, ảnh và tệp âm thanh.'}</p>
+          </div>
+          </div>
+        </div>
+      )}
       <header className="sticky top-0 z-20 flex h-12 items-center gap-1 bg-background/80 px-3 backdrop-blur-md">
         <SidebarToggle />
         <span className="ml-1 truncate text-sm text-muted-foreground">Môn học</span>
@@ -512,7 +559,7 @@ function NotesTab({ folder, pages, pageById, cards }: { folder: PageMeta; pages:
         </div>
       ) : (
         <Empty icon={<NotebookPen />} title={filter === 'notebook' ? 'Chưa có sổ viết tay hay PDF' : 'Chưa có ghi chú nào'} action={<Button size="sm" onClick={() => newPage(filter === 'notebook' ? 'notebook' : 'doc', folder.id)}><Plus /> Tạo mới</Button>}>
-          Ghi chú tạo ở đây nằm trong thư mục “{pageTitle(folder)}”. Kéo trang có sẵn vào thư mục này ở thanh bên để gắn vào môn.
+          Ghi chú tạo ở đây nằm trong thư mục “{pageTitle(folder)}”. Kéo trang từ thanh bên hoặc tệp PDF, ảnh, âm thanh từ máy thả vào đây; hoặc chọn “Chuyển vào môn…” trong menu của trang.
         </Empty>
       )}
     </div>
@@ -660,7 +707,16 @@ function Card({ icon, title, count, onMore, children, className }: { icon: React
 
 function NoteRow({ p, parent, cards }: { p: PageMeta; parent?: PageMeta; cards?: { total: number; due: number } }) {
   return (
-    <button onClick={() => openPage(p.id)} className="flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent/60">
+    <button
+      onClick={() => openPage(p.id)}
+      draggable
+      onDragStart={(e) => {
+        // kéo sang môn khác ở thanh bên
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('text/plain', p.id)
+        e.dataTransfer.setData(PAGE_MIME, p.id)
+      }}
+      className="flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent/60">
       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted/70">
         <PageIcon meta={p} size={16} />
       </span>

@@ -54,7 +54,9 @@ export function SubjectDialog({ open, onOpenChange, subject, name: initialName =
         <DialogHeader>
           <DialogTitle>{subject ? 'Thông tin môn học' : 'Môn học mới'}</DialogTitle>
           <DialogDescription>
-            {subject ? 'Tên môn cũng là tên thư mục chứa ghi chú của môn.' : 'Một thư mục riêng cho môn, kèm danh sách việc và màu trên lịch.'}
+            {subject
+              ? 'Tên môn cũng là tên thư mục chứa ghi chú của môn.'
+              : 'Môn có một thư mục riêng để chứa ghi chú, sổ và PDF, hiện dưới tên môn ở mục Môn học (không lặp lại trong Trang của tôi). Kèm một danh sách việc và màu riêng trên lịch.'}
           </DialogDescription>
         </DialogHeader>
         <form

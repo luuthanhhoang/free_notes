@@ -18,6 +18,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PageIcon, useShell } from './shell'
 import { SharePopover } from './SharePopover'
+import { MoveToSubjectSub } from '@/subjects/MoveToSubject'
 
 const VersionHistory = lazy(() => import('./VersionHistory'))
 
@@ -165,6 +166,7 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
                 <History /> Lịch sử phiên bản
               </DropdownMenuItem>
             )}
+            <MoveToSubjectSub pageId={meta.id} />
             {menuItems}
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={onTrash}>
