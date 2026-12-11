@@ -53,8 +53,11 @@ function useDocSource(pageId: string) {
     ;(async () => {
       if (yjsEnabled()) {
         try {
-          // Trang chưa chuyển sang Yjs: chờ lượt đồng bộ đầu (tối đa 4 giây) để chuyển từ đúng bản mới nhất
-          if (navigator.onLine) await Promise.race([firstSync, new Promise((r) => setTimeout(r, 4000))])
+          // Trang đã có Y.Doc → mở ngay (thay đổi từ máy khác tự chảy vào khi đang mở).
+          // Chỉ trang chưa chuyển sang Yjs mới chờ lượt đồng bộ đầu (tối đa 1,5 giây) để chuyển từ bản mới nhất;
+          // chuyển sớm vẫn an toàn vì seed có trọng tài trên máy chủ (docs/yjs.md §6.2).
+          const converted = !!(await db.ydocs.get(pageId))
+          if (!converted && navigator.onLine) await Promise.race([firstSync, new Promise((r) => setTimeout(r, 1500))])
           if (alive && (await ensureY(pageId))) {
             const l = await acquire(pageId)
             if (!alive) return void release(l)
