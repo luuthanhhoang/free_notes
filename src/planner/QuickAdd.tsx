@@ -77,7 +77,14 @@ export function QuickAdd({ defaults, lists, className, autoFocus, inputId }: { d
 
   return (
     <div className={cn('mt-4 mb-3', className)}>
-      <div className={cn('rounded-2xl border bg-card shadow-card transition-shadow', expanded && 'shadow-pop ring-2 ring-ring/30')}>
+      <div
+        className={cn('rounded-2xl border bg-card shadow-card transition-shadow', expanded && 'shadow-pop ring-2 ring-ring/30')}
+        // Theo dõi focus của cả khung, không chỉ ô gõ: bấm chip/nút bên dưới không làm khung thu lại giữa chừng
+        onFocus={() => setFocused(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false)
+        }}
+      >
         <div className="flex items-center gap-3 px-4 py-2.5">
           <Plus className="size-5 shrink-0 text-ink" />
           <input
@@ -85,8 +92,6 @@ export function QuickAdd({ defaults, lists, className, autoFocus, inputId }: { d
             autoFocus={autoFocus}
             value={v}
             onChange={(e) => setV(e.target.value)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit(e.metaKey || e.ctrlKey)
               if (e.key === 'Escape') {
@@ -102,7 +107,13 @@ export function QuickAdd({ defaults, lists, className, autoFocus, inputId }: { d
         </div>
 
         {expanded && (
-          <div className="planner-in border-t px-3 pt-2.5 pb-3" onMouseDown={(e) => e.target === e.currentTarget && e.preventDefault()}>
+          <div
+            className="planner-in border-t px-3 pt-2.5 pb-3"
+            // Giữ focus ở ô gõ khi bấm chip/nút (Safari không focus nút khi bấm → khung sẽ thu lại và mất cú bấm)
+            onMouseDown={(e) => {
+              if (!(e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) e.preventDefault()
+            }}
+          >
             <div className="flex flex-wrap items-center gap-1.5">
               <Popover open={menu === 'when'} onOpenChange={open('when')}>
                 <PopoverTrigger asChild>
