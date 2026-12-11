@@ -40,7 +40,7 @@ function RecapInner({ recap, dueCards, onReview, className }: Props & { recap: R
   }
 
   return (
-    <div className={cn('focus-rise w-full max-w-lg rounded-xl border bg-background p-4 text-left shadow-card', className)} role="status">
+    <div className={cn('focus-rise w-full rounded-xl border p-4 text-left shadow-card', className)} role="status">
       <div className="flex items-start gap-3">
         <Plant kind={s.plant} p={1} ground={false} tight className="h-11 w-auto shrink-0" />
         <div className="min-w-0 flex-1">
