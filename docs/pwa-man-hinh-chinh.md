@@ -13,7 +13,7 @@
 | Nút quay lại khi chạy như app (mở thẳng một trang con thì nút đưa về trang chủ) | `src/components/Topbar.tsx`, `src/lib/router.ts` |
 | Liên kết ngoài mở bằng trình duyệt hệ thống; liên kết nội bộ đi bằng router | `src/pwa/setup.ts` |
 | Gợi ý cài đặt: Android dùng `beforeinstallprompt`, iOS hướng dẫn "Chia sẻ → Thêm vào MH chính"; chỉ ở trang chủ, từ lần mở thứ hai, đóng một lần là thôi | `src/pwa/PwaLayer.tsx` |
-| Bản mới: hỏi "Có bản mới — Tải lại" (lưu nốt chữ đang gõ rồi mới tải lại), tự kiểm tra mỗi giờ và mỗi lần quay lại app | `vite.config.ts` (`registerType: 'prompt'`), `src/pwa/setup.ts` |
+| Bản mới tự vào lúc không gián đoạn: vừa mở app (hoặc quay lại sau ≥ 5 phút) mà chưa chạm gì thì đổi ngay; rời app (chuyển app, khoá máy) thì lưu nốt rồi đổi trong nền; đang dùng thì hỏi "Có bản mới — Tải lại". Tự kiểm tra mỗi giờ và mỗi lần quay lại app. Trang cũ đòi gói lười đã bị xoá sau khi deploy → tự tải lại | `vite.config.ts` (`registerType: 'prompt'`), `src/pwa/setup.ts` |
 | Giữ dữ liệu: `navigator.storage.persist()` | `src/pwa/setup.ts` |
 | Thông báo nhắc hẹn: xin quyền ngay trong cú bấm Lưu; Safari thường → giải thích phải thêm vào MH chính; đã chặn → chỉ đường bật lại | `src/pwa/notify.ts`, `src/planner/EventDialog.tsx` |
 
@@ -50,7 +50,7 @@ Trước khi thử: deploy bản mới, mở trang trong trình duyệt hai lầ
 - [ ] Thông báo: Lịch học → thêm buổi học có nhắc → Lưu: iOS hỏi quyền thông báo (chỉ trong app màn hình chính). Trong Safari thường: hiện giải thích cần thêm vào MH chính, không hỏi gì.
 - [ ] Đặt nhắc trước 1–2 phút, để app mở: đến giờ có âm báo + toast. Chuyển sang app khác rồi quay lại trong vòng 15 phút: vẫn được nhắc bù. (Không có thông báo khi Mực đã đóng hẳn: đúng thiết kế.)
 - [ ] Cài đặt → Thông báo → Mực có mục bật/tắt; tắt đi rồi lưu buổi học có nhắc: hiện hướng dẫn bật lại.
-- [ ] Bản mới: deploy một thay đổi nhỏ, mở app, chờ vài giây hoặc chuyển ra/vào app: hiện "Có bản mới của Mực — Tải lại". Đang gõ dở một trang rồi bấm Tải lại: chữ vừa gõ vẫn còn.
+- [ ] Bản mới: deploy một thay đổi nhỏ, mở app và không chạm gì: trong vài giây app tự tải lại sang bản mới. Đang gõ dở thì chỉ hiện "Có bản mới của Mực — Tải lại"; chuyển sang app khác rồi quay lại: đã là bản mới, chữ vừa gõ vẫn còn.
 - [ ] Tắt mạng (chế độ máy bay) rồi mở app từ icon: vẫn vào được, mở được trang cũ.
 
 ### iPad (Safari, iPadOS 16.4+)

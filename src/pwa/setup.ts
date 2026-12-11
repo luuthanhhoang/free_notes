@@ -7,6 +7,10 @@ import { isIOS, isStandalone } from './env'
  * báo bản mới thay vì đổi ngầm, giữ dữ liệu bền, mở liên kết ngoài bằng trình duyệt hệ thống. */
 
 const HOUR = 60 * 60 * 1000
+/** Mở app (hoặc quay lại sau một lúc) mà chưa kịp gõ gì: có bản mới trong khoảng này thì đổi luôn */
+const FRESH_MS = 20_000
+/** Rời app lâu hơn ngần này rồi quay lại cũng tính như mở mới */
+const AWAY_MS = 5 * 60 * 1000
 
 /** Lưu nốt những gì đang gõ dở (trang văn bản & sổ viết tay đều lưu khi nghe "beforeunload") rồi mới tải lại */
 async function flushThenReload(update: (reload?: boolean) => Promise<void>) {
@@ -18,18 +22,42 @@ async function flushThenReload(update: (reload?: boolean) => Promise<void>) {
   setTimeout(() => location.reload(), 1500)
 }
 
+/* Cập nhật bản mới (docs/pwa-man-hinh-chinh.md):
+ * Trước đây bản mới chỉ được dùng khi bấm "Tải lại" trên thông báo — trên điện thoại, tab và app từ màn hình chính
+ * hầu như không bao giờ đóng hẳn, nên bỏ qua thông báo là kẹt ở bản cũ vô thời hạn.
+ * Giờ bản mới tự vào ở lúc không làm gián đoạn:
+ *  - vừa mở app / quay lại sau ≥ 5 phút và chưa gõ, chạm gì → đổi ngay (tải lại gần như không thấy);
+ *  - rời app (chuyển app, khoá máy, chuyển tab) → lưu nốt rồi đổi trong nền;
+ *  - đang dùng → vẫn hiện thông báo "Tải lại" như cũ, không ép tải lại giữa chừng. */
 function setupUpdates() {
   if (!('serviceWorker' in navigator) || import.meta.env.DEV) return
+  let waiting = false
+  let applying = false
   let shown = false
+  let freshUntil = Date.now() + FRESH_MS
+  let hiddenAt = 0
+
+  const apply = () => {
+    if (applying) return
+    applying = true
+    void flushThenReload(update)
+  }
+
+  // Người dùng bắt đầu làm gì đó → hết "vừa mở", không tự tải lại nữa
+  const touched = () => (freshUntil = 0)
+  for (const ev of ['keydown', 'pointerdown', 'input'] as const) window.addEventListener(ev, touched, { capture: true, passive: true })
+
   const update = registerSW({
     onNeedRefresh() {
+      waiting = true
+      if (Date.now() < freshUntil || document.visibilityState === 'hidden') return apply()
       if (shown) return
       shown = true
       toast('Có bản mới của Mực', {
-        description: 'Ghi chú của bạn được giữ nguyên.',
+        description: 'Ghi chú của bạn được giữ nguyên. Mực cũng tự cập nhật khi bạn rời app.',
         duration: Infinity,
         id: 'pwa-update',
-        action: { label: 'Tải lại', onClick: () => void flushThenReload(update) },
+        action: { label: 'Tải lại', onClick: apply },
         cancel: { label: 'Để sau', onClick: () => {} },
         onDismiss: () => {
           shown = false
@@ -45,6 +73,29 @@ function setupUpdates() {
       setInterval(check, HOUR)
       document.addEventListener('visibilitychange', check)
     },
+  })
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now()
+      if (waiting) apply()
+    } else if (hiddenAt && Date.now() - hiddenAt >= AWAY_MS) {
+      freshUntil = Date.now() + FRESH_MS
+    }
+  })
+}
+
+/** Sau khi triển khai bản mới, trang cũ còn mở có thể đòi một gói lười đã bị xoá khỏi máy chủ
+ * ("Failed to fetch dynamically imported module") → tải lại để lấy bản mới, tối đa một lần mỗi phút. */
+function setupStaleChunkReload() {
+  window.addEventListener('vite:preloadError', (e) => {
+    const KEY = 'fn:chunk-reload'
+    const last = Number(sessionStorage.getItem(KEY) || 0)
+    if (Date.now() - last < 60_000) return
+    sessionStorage.setItem(KEY, String(Date.now()))
+    e.preventDefault()
+    window.dispatchEvent(new Event('beforeunload'))
+    setTimeout(() => location.reload(), 300)
   })
 }
 
@@ -102,5 +153,6 @@ export function setupPwa() {
   preventInputZoom()
   setupLinks()
   setupUpdates()
+  setupStaleChunkReload()
   void persistStorage()
 }
