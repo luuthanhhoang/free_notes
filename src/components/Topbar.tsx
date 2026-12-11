@@ -78,7 +78,8 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
       <SidebarToggle />
       {/* Trang văn bản có h1 riêng (ô tiêu đề); sổ viết tay và thư mục thì đặt h1 ẩn cho trình đọc màn hình */}
       {meta.kind !== 'doc' && <h1 className="sr-only">{pageTitle(meta)}</h1>}
-      <nav aria-label="Vị trí trang" className="flex min-w-0 flex-1 items-center gap-0.5 text-sm">
+      {/* min-w: màn hẹp vẫn còn thấy tên trang, không bị các nút bên phải ép còn mỗi biểu tượng */}
+      <nav aria-label="Vị trí trang" className="flex min-w-20 flex-1 items-center gap-0.5 text-sm">
         {shown.map((c, i) => (
           <Fragment key={c ? c.id : 'ellipsis'}>
             {i > 0 && <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/60', 'hidden sm:block')} />}
@@ -104,12 +105,16 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
         </span>
       </nav>
 
-      {/* Màn hẹp (điện thoại dọc): nhiều nút hơn chỗ → cuộn ngang thay vì tràn khỏi màn hình */}
-      <div className="flex min-w-0 items-center gap-1 overflow-x-auto py-1">
+      {/* Màn hẹp (điện thoại dọc): nhiều nút hơn chỗ → nhóm nút riêng của trang cuộn ngang thay vì tràn khỏi màn hình;
+          Yêu thích và "Thêm thao tác" nằm ngoài, luôn thấy */}
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none]">
         {right}
         <span className="hidden px-2 text-xs text-muted-foreground lg:inline">Sửa {relativeTime(meta.updatedAt)}</span>
         {meta.kind !== 'folder' && <FocusHere meta={meta} />}
         <SharePopover meta={meta} />
+      </div>
+      {/* -ml-1: bù gap-2 của header → cách nhóm trên đúng gap-1 như khi còn chung một nhóm */}
+      <div className="-ml-1 flex shrink-0 items-center gap-1">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

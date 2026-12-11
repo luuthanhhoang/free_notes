@@ -12,12 +12,14 @@ import { loadRadix } from '@/components/ui/lazy'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthProvider } from '@/sync/auth'
 import { installPenTapFallback } from '@/lib/penTap'
+import { installKeyboardInset } from '@/lib/keyboard'
 import { installErrorLog } from '@/lib/errorLog'
 import { toast } from '@/lib/app'
 
 // Nhật ký lỗi trong app (Cài đặt → Đồng bộ & dữ liệu) + thông báo nhẹ khi phải sửa nội dung trang
 installErrorLog((text) => toast(text))
 installPenTapFallback()
+installKeyboardInset()
 setupPwa()
 
 // Hộp thông báo (sonner) nạp lười: gắn sau khi trang tải xong, hoặc ngay khi có thông báo đầu tiên

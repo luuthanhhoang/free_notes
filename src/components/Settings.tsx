@@ -52,7 +52,7 @@ export function SettingsDialog({ open, tab, onOpenChange, onTab }: { open: boole
               key={id}
               onClick={() => onTab(id)}
               className={cn(
-                'flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm whitespace-nowrap transition-colors hover:bg-sidebar-accent',
+                'flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm whitespace-nowrap transition-colors hover:bg-sidebar-accent pointer-coarse:h-10',
                 tab === id ? 'bg-sidebar-accent font-medium text-foreground' : 'text-muted-foreground',
               )}
             >

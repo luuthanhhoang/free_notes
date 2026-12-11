@@ -11,6 +11,7 @@ import { onContentReplaced, saveWithHistory } from '@/lib/versions'
 import { notifyCardsChanged } from '@/lib/flashcards'
 import { pageTitle, pickFile, readLocal, toast, usePages, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
+import { keyboardScrollMargin } from '@/lib/keyboard'
 import { MATH_EVENT, buildExtensions, type MathEditDetail } from './extensions'
 import {
   ColorButton,
@@ -345,6 +346,8 @@ function DocEditor({ pageId, initial, ydoc, aside }: { pageId: string; initial: 
     content: ydoc ? undefined : initial,
     editorProps: {
       attributes: { class: 'doc-prose outline-none', spellcheck: 'false', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Nội dung trang' },
+      // gõ xuống dòng sát đáy: giữ con trỏ phía trên bàn phím ảo (iOS không thu nhỏ khung khi bàn phím hiện)
+      scrollMargin: keyboardScrollMargin,
       handleKeyDown: (_view, event) => {
         const m = mentionRef.current
         if (m) {

@@ -56,6 +56,37 @@ Gói `cn` (25 kB) **giữ lại**: nó gộp lớp Tailwind xung đột (thay cl
 - **Thanh bên**: số việc đến hạn đếm thẳng trong liveQuery (không dựng mảng mọi việc, số không đổi thì không vẽ lại).
 - **Việc cần làm**: `onOpen` ổn định để `TaskRow` (memo) không vẽ lại cả danh sách mỗi lần chọn một việc.
 
+## Đợt di động: gói tải đầu nhỏ hơn, dùng tốt trên màn nhỏ
+
+Đo bằng `npm run build` với `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` giả (như CI), gzip mức 9 (`scripts/check-bundle-size.mjs`).
+
+| JS phải tải trước lần vẽ đầu | Trước | Sau |
+|---|---|---|
+| `index-*.js` chưa nén | 735,7 kB | 506,9 kB (−31%) |
+| Khách (gzip) | 233,1 kB | 163,1 kB (**−30%**) |
+| Đã đăng nhập, máy đã đồng bộ (gzip): gói chính + Supabase phải chờ trước khi vẽ | 233,1 + 56,2 = 289,3 kB | 163,1 kB (**−44%**) |
+
+Thứ còn lại trong gói chính (gzip): React DOM 64 kB, Dexie 31 kB, `cn` 10,5 kB, lucide 6 kB — khoảng 112 kB không tách được vì trang chủ cần ngay.
+Phần app còn lại ~50 kB, lớn nhất là thanh bên + Không gian (`Sidebar.tsx`, `src/subjects/`, ~15 kB) — đợt này không đụng vì đang có phiên khác sửa.
+
+**Đã tách khỏi đường tải đầu**
+- **Đã đăng nhập không chờ Supabase.** Phiên lưu trên máy (khoá `sb-<ref>-auth-token` của supabase-js) và máy này đã từng đồng bộ tài khoản đó (`fn:synced:<id>`) → mở kho của tài khoản ngay (`cachedUser()` trong `src/lib/supabase.ts`); Supabase + bộ máy đồng bộ nạp sau lần vẽ đầu. Ai chờ "lần đồng bộ đầu" (trang chào mừng, chuyển trang sang Yjs) vẫn chờ như cũ (`beginFirstSync`). Gợi ý `modulepreload` Supabase giờ chỉ còn khi vừa bấm liên kết đăng nhập hoặc máy chưa đồng bộ tài khoản.
+  Kèm sửa: mở app khi **mất mạng mà phiên đã hết hạn** → trước rơi về kho Khách trống; giờ giữ kho của tài khoản (supabase-js vẫn giữ phiên trên máy), có mạng lại thì tự làm mới phiên và đồng bộ.
+- **Radix** (menu, popover, hộp thoại, chú thích + floating-ui, ~36 kB gzip): `src/components/ui/{dropdown-menu,popover,dialog,tooltip}.tsx` giờ là vỏ mỏng (`lazy.tsx`), bản thật ở `*.impl.tsx`, một gói `radix-impl` nạp sẵn ngay sau khi trang tải xong. Chưa nạp mà bấm nút mở → nạp rồi mở luôn (test `lazy.test.ts`). `TooltipProvider` không còn là Provider của Radix (bọc cả app, đổi về sau sẽ gắn lại toàn bộ); mỗi chú thích có Provider riêng, còn "vừa đóng chú thích thì chú thích kế hiện ngay" làm lại bằng cờ chung.
+- **sonner** (`src/lib/toast.ts`): `toast()` gọi lúc nào cũng được, thông báo được giữ tới khi hộp thông báo gắn xong (sau khi trang tải, hoặc ngay khi có thông báo đầu).
+- **Bộ máy đồng bộ** (`engine.ts`): trạng thái dùng chung tách ra `src/sync/state.ts`.
+- **Ôn tập**: số thẻ đến hạn ở thanh bên tách ra `src/review/due.ts`, bộ máy Ôn tập (FSRS, xếp lượt) nạp khi đếm.
+- **Tập trung**: ô hẹn giờ nổi nạp lười (gắn ngay nếu đang có phiên); thống kê và tên loài cây chỉ nạp lúc xong phiên.
+- Thùng rác, hộp mời đưa ghi chú khách vào tài khoản, trang chào mừng, `Topbar` (trang chủ chỉ cần nút mở thanh bên: `SidebarToggle.tsx`).
+
+**Ngân sách** (`npm run build` tự chạy `scripts/check-bundle-size.mjs`; CI chạy riêng sau build): gói chính ≤ 530 kB, JS trước lần vẽ đầu ≤ 172 kB gzip, CSS ≤ 38 kB gzip, và mọi gói JS phải có trong danh sách lưu sẵn của service worker (ngoại tuyến).
+
+**Màn nhỏ / cảm ứng** (chỉ khi `pointer: coarse`, máy tính giữ nguyên; danh sách thử trên máy thật: `docs/kiem-tra-may-that.md`)
+- Dòng thanh bên 32 → 40 px, mục menu ≥ 40 px, ô tích việc trong trang văn bản có vùng chạm 40 px (`src/pwa/pwa.css`); tab Cài đặt 40 px.
+- Thanh trên của trang: ☆ và "…" luôn thấy (trước bị đẩy ra ngoài mép ở sổ viết tay trên iPhone), tên trang giữ tối thiểu 80 px, nhóm công cụ cuộn ngang không hiện thanh cuộn.
+- Thanh bút xuống hàng thay vì cuộn ngang (Hoàn tác / Làm lại không bị giấu).
+- Bàn phím ảo (`src/lib/keyboard.ts`): đo phần bị che (`--keyboard-inset`), đẩy con trỏ lên khi bàn phím hiện, trình soạn văn bản giữ con trỏ trên bàn phím khi gõ (`scrollMargin`). Chrome Android: `interactive-widget=resizes-content`.
+
 ## Đã thử, không giữ
 
 - **Font tự host (@fontsource)**: FCP tốt hơn chút nhưng LCP trang chủ 3,8 → 4,7 s và precache +470 kB. Giữ Google Fonts (`display=swap`, SW lưu đệm như cũ).
@@ -65,11 +96,9 @@ Gói `cn` (25 kB) **giữ lại**: nó gộp lớp Tailwind xung đột (thay cl
 
 ## Giữ thành quả
 
-CI (`.github/workflows/ci.yml`) build với `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` giả rồi chạy `node scripts/check-bundle-size.mjs`:
-- gói chính `index-*.js` ≤ 760 kB chưa nén;
-- JS trước lần vẽ đầu (gói chính + modulepreload) ≤ 245 kB gzip.
+CI (`.github/workflows/ci.yml`) build với `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` giả rồi chạy `node scripts/check-bundle-size.mjs` (`npm run build` cũng tự chạy; trên máy thiếu biến Supabase chỉ cảnh báo). Ngưỡng hiện tại: xem mục "Đợt di động" ở trên.
 
-Script dừng với lỗi nếu không thấy gói `supabaseClient-*.js` (build thiếu biến). Nâng ngưỡng chỉ khi đã cân nhắc nạp lười, và ghi lý do vào đây.
+Trên CI, script dừng với lỗi nếu không thấy gói `supabaseClient-*.js` (build thiếu biến). Nâng ngưỡng chỉ khi đã cân nhắc nạp lười, và ghi lý do vào đây.
 
 ## Còn mở
 
