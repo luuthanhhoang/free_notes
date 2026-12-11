@@ -1,6 +1,7 @@
 import { GUEST_DB, createPage, currentDbName, db } from '@/db'
 import { validDoc } from '@/editor/validate'
 import { openPage } from '@/lib/app'
+import { SEED_NOTEBOOK, SEED_TITLE, seedKey, welcomeKey } from '@/components/welcome'
 
 const started = new Set<string>()
 
@@ -20,8 +21,15 @@ export async function seedIfFirstRun() {
   const guest = name === GUEST_DB
 
   const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
-  const welcomeId = await createPage('doc', null, { title: 'Bắt đầu với Mực', icon: '👋' })
-  const nbId = await createPage('notebook', welcomeId, { title: 'Sổ nháp', icon: '✏️' })
+  const welcomeId = await createPage('doc', null, { title: SEED_TITLE, icon: '👋' })
+  const nbId = await createPage('notebook', welcomeId, { title: SEED_NOTEBOOK, icon: '✏️' })
+  // Kho mới chắc chắn → bật thẻ chào ở trang chủ; nhớ id trang tạo sẵn để không tính là "trang của người dùng"
+  try {
+    localStorage.setItem(seedKey(name), JSON.stringify([welcomeId, nbId]))
+    localStorage.setItem(welcomeKey(name), JSON.stringify({ started: Date.now() }))
+  } catch {
+    /* bộ nhớ riêng tư: thẻ chào vẫn tự nhận kho mới theo tên trang */
+  }
 
   const doc = {
     type: 'doc',

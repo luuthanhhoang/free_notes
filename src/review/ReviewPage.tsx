@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { BarChart3, ChevronRight, Download, FileUp, Layers, Link2, ListFilter, MoreHorizontal, Play, Repeat2, Settings2, Share2, Tag, Unlink } from 'lucide-react'
+import { ArrowUpRight, BarChart3, ChevronRight, Download, FileUp, FolderInput, Layers, Link2, ListFilter, MoreHorizontal, Pencil, Play, Repeat2, Settings2, Share2, Star, Tag, Trash2, Unlink } from 'lucide-react'
+import { ItemDialogs, menuKeys, toggleFavorite, trashWithUndo, type ItemDialog } from '@/components/ItemActions'
+import { LINK_VS_MOVE, SpaceIcon } from '@/components/concepts'
 import type { PageMeta } from '@/db'
 import { navigate, openPage, pageTitle, toast } from '@/lib/app'
 import { canGoBack, goBack, type Route } from '@/lib/router'
@@ -10,7 +12,7 @@ import { unlinkDeck, useDeckGraph } from '@/links/store'
 import { openLinkPicker } from '@/links/open'
 import { SidebarToggle } from '@/components/Topbar'
 import { PageIcon } from '@/components/shell'
-import { canShare, ShareDialog } from '@/components/SharePopover'
+import { canShare } from '@/components/SharePopover'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Switch } from '@/components/ui/switch'
@@ -318,11 +320,17 @@ function DeckRow({ node, depth, first, onOptions, onCram, colors, pages }: { nod
   const color = colors?.get(node.id)
   const title = (id: string) => pageTitle(pages?.find((p) => p.id === id))
   const [open, setOpen] = useState(() => depth < 1)
-  const [share, setShare] = useState(false)
+  const [dialog, setDialog] = useState<ItemDialog>(null)
   const has = node.children.length > 0
   return (
     <>
-      <div className={cn('group flex h-12 items-center gap-1 pr-2 transition-colors hover:bg-accent/60', !first && 'border-t')} style={{ paddingLeft: 8 + depth * 18 }}>
+      <div
+        className={cn('group flex h-12 items-center gap-1 pr-2 transition-colors hover:bg-accent/60', !first && 'border-t')}
+        style={{ paddingLeft: 8 + depth * 18 }}
+        // chuột phải / Shift+F10 / phím Menu trên dòng → menu "…" của bộ thẻ
+        onContextMenu={menuKeys.onContextMenu}
+        onKeyDown={menuKeys.onKeyDown}
+      >
         <button
           onClick={() => setOpen((o) => !o)}
           className={cn('grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent', !has && 'invisible')}
@@ -353,14 +361,34 @@ function DeckRow({ node, depth, first, onOptions, onCram, colors, pages }: { nod
         <Counts {...node.counts} className="shrink-0 max-sm:gap-2 max-sm:text-xs" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="ml-1 grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground" aria-label="Tuỳ chọn bộ thẻ">
+            <button data-row-menu className="ml-1 grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground" aria-label={`Thao tác với bộ thẻ ${pageTitle(node.meta)}`}>
               <MoreHorizontal className="size-4" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuContent align="end" className="w-60">
             <DropdownMenuItem onSelect={() => studyDeck(node.id)}>
               <Play /> Ôn bộ này
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openPage(node.id)}>
+              <ArrowUpRight /> Mở trang
+            </DropdownMenuItem>
+            {color && (
+              <DropdownMenuItem onSelect={() => goSubject(node.id)}>
+                <SpaceIcon /> Mở trang không gian
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={() => setDialog('rename')}>
+              <Pencil /> Đổi tên…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => toggleFavorite(node.meta)}>
+              <Star /> {node.meta.favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
+            </DropdownMenuItem>
+            {canShare && (
+              <DropdownMenuItem onSelect={() => setDialog('share')}>
+                <Share2 /> Chia sẻ…
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => onCram(node.id)}>
               <Repeat2 /> Ôn ngoài lịch
             </DropdownMenuItem>
@@ -373,14 +401,16 @@ function DeckRow({ node, depth, first, onOptions, onCram, colors, pages }: { nod
             <DropdownMenuItem onSelect={() => exportCsv(node.id, pageTitle(node.meta))}>
               <Download /> Xuất CSV
             </DropdownMenuItem>
-            {canShare && (
-              <DropdownMenuItem onSelect={() => setShare(true)}>
-                <Share2 /> Chia sẻ…
-              </DropdownMenuItem>
-            )}
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => void openLinkPicker('place', node.id)}>
-              <Link2 /> Liên kết vào…
+            <DropdownMenuItem onSelect={() => setDialog('move')}>
+              <FolderInput /> Chuyển đến…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void openLinkPicker('place', node.id)} title={LINK_VS_MOVE} className="items-start">
+              <Link2 className="mt-0.5" />
+              <span className="grid">
+                Liên kết vào…
+                <span className="text-xs text-muted-foreground">Vẫn ở chỗ cũ, ôn thêm ở nơi khác</span>
+              </span>
             </DropdownMenuItem>
             {node.via && (
               <DropdownMenuItem onSelect={() => void unlinkDeck(node.via!, node.id)}>
@@ -388,11 +418,12 @@ function DeckRow({ node, depth, first, onOptions, onCram, colors, pages }: { nod
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
-            {color && <DropdownMenuItem onSelect={() => goSubject(node.id)}>Mở trang không gian</DropdownMenuItem>}
-            <DropdownMenuItem onSelect={() => openPage(node.id)}>Mở trang</DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={() => void trashWithUndo(node.meta)}>
+              <Trash2 /> {node.via ? 'Chuyển bộ gốc vào thùng rác' : 'Chuyển vào thùng rác'}
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {share && <ShareDialog meta={node.meta} open={share} onOpenChange={setShare} />}
+        <ItemDialogs meta={node.meta} open={dialog} onClose={() => setDialog(null)} />
       </div>
       {open && node.children.map((c) => <DeckRow key={(c.via ?? '') + c.id} node={c} depth={depth + 1} first={false} onOptions={onOptions} onCram={onCram} colors={colors} pages={pages} />)}
     </>

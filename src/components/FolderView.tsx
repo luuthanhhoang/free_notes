@@ -8,20 +8,26 @@ import {
   FolderClosed,
   FolderInput,
   FolderPlus,
-  GraduationCap,
+  ArrowUpRight,
+  Pencil,
+  Share2,
   LayoutTemplate,
   MoreHorizontal,
   NotebookPen,
   Star,
   Trash2,
 } from 'lucide-react'
-import { db, duplicatePage, trashPage, type PageMeta } from '@/db'
-import { openPage, pageTitle, readLocal, relativeTime, restoreAndOpen, toast, usePages, writeLocal } from '@/lib/app'
+import { db, duplicatePage, type PageMeta } from '@/db'
+import { openPage, pageTitle, readLocal, relativeTime, toast, usePages, writeLocal } from '@/lib/app'
 import { cn } from '@/lib/utils'
 import { SheetThumb } from '@/ink/PagesPanel'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { subjectIdFor } from '@/subjects/model'
-import { goSubject, markSubject } from '@/subjects/store'
+import { goSubject, useSubjects } from '@/subjects/store'
+import { useMakeSpace } from '@/subjects/MakeSpace'
+import { ItemDialogs, menuKeys, toggleFavorite, trashWithUndo, type ItemDialog } from './ItemActions'
+import { SpaceIcon, SPACE_IS_LABEL } from './concepts'
+import { canShare } from './SharePopover'
 import { PAGE_MIME } from '@/subjects/move'
 import { LinkMenuItems } from '@/links/LinkMenu'
 import { Button } from '@/components/ui/button'
@@ -68,6 +74,9 @@ export default function FolderView({ meta }: { meta: PageMeta }) {
           : b.updatedAt - a.updatedAt),
     )
   }, [pages, meta.id, sort])
+
+  const subjects = useSubjects()
+  const spaceColors = useMemo(() => new Map((subjects ?? []).map((x) => [x.folderId, x.color])), [subjects])
 
   const counts = useMemo(() => {
     const m = new Map<string, number>()
@@ -150,6 +159,7 @@ export default function FolderView({ meta }: { meta: PageMeta }) {
                   key={p.id}
                   meta={p}
                   childCount={counts.get(p.id) ?? 0}
+                  spaceColor={spaceColors.get(p.id)}
                   folders={folders}
                   onMoveInto={moveInto}
                   dropTarget={dropOn === p.id}
@@ -177,22 +187,24 @@ export default function FolderView({ meta }: { meta: PageMeta }) {
   )
 }
 
-/** Thư mục là môn → vào trang môn; chưa là môn → một chạm biến thành môn */
+/** Thư mục là không gian → vào trang không gian; chưa là → biến thành không gian (thư mục con: hỏi trước) */
 function SubjectButton({ folderId }: { folderId: string }) {
   const rec = useLiveQuery(() => db.items.get(subjectIdFor(folderId)), [folderId])
   const isSubject = !!rec && !rec.deleted
+  const { makeSpace, dialog } = useMakeSpace()
   return (
-    <Button
-      size="sm"
-      variant={isSubject ? 'secondary' : 'ghost'}
-      onClick={async () => {
-        if (!isSubject) await markSubject(folderId)
-        goSubject(folderId)
-      }}
-    >
-      {isSubject ? <span className="size-2 rounded-full" style={{ background: rec.data.color as string }} /> : <GraduationCap />}
-      {isSubject ? 'Trang không gian' : 'Biến thành không gian'}
-    </Button>
+    <>
+      <Button
+        size="sm"
+        variant={isSubject ? 'secondary' : 'ghost'}
+        title={isSubject ? undefined : SPACE_IS_LABEL}
+        onClick={() => (isSubject ? goSubject(folderId) : void makeSpace(folderId))}
+      >
+        {isSubject ? <span className="size-2 rounded-full" style={{ background: rec.data.color as string }} /> : <SpaceIcon />}
+        {isSubject ? 'Trang không gian' : 'Biến thành không gian'}
+      </Button>
+      {dialog}
+    </>
   )
 }
 
@@ -248,6 +260,7 @@ function FolderHeader({ meta, count }: { meta: PageMeta; count: number }) {
 const Card = memo(function Card({
   meta,
   childCount,
+  spaceColor,
   folders,
   onMoveInto,
   dropTarget,
@@ -259,6 +272,8 @@ const Card = memo(function Card({
 }: {
   meta: PageMeta
   childCount: number
+  /** thư mục này cũng là không gian (cùng một thư mục, không phải bản sao) */
+  spaceColor?: string
   folders: PageMeta[]
   onMoveInto: (id: string, folderId: string) => void
   dropTarget: boolean
@@ -273,6 +288,9 @@ const Card = memo(function Card({
   return (
     <div
       className="group/card relative"
+      // chuột phải / Shift+F10 / phím Menu trên thẻ → menu "…" của thẻ
+      onContextMenu={menuKeys.onContextMenu}
+      onKeyDown={menuKeys.onKeyDown}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = 'linkMove'
@@ -323,32 +341,84 @@ const Card = memo(function Card({
           <div className="truncate text-sm font-medium" title={pageTitle(meta)}>
             {pageTitle(meta)}
           </div>
-          <div className="mt-0.5 truncate text-xs text-muted-foreground">
+          <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+            {spaceColor && (
+              <span className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground/70" title="Thư mục này cũng là một không gian: cùng một thư mục, không phải bản sao">
+                <span className="size-2 rounded-[2px]" style={{ background: spaceColor }} /> Không gian ·
+              </span>
+            )}
             {meta.kind === 'folder' ? kindLabel : `${meta.kind === 'notebook' ? 'Sổ viết tay · ' : ''}Sửa ${relativeTime(meta.updatedAt)}`}
           </div>
         </div>
-        <CardMenu meta={meta} folders={folders.filter((f) => f.id !== meta.id)} onMoveInto={onMoveInto} />
+        <CardMenu meta={meta} isSpace={!!spaceColor} folders={folders.filter((f) => f.id !== meta.id)} onMoveInto={onMoveInto} />
       </div>
       {meta.favorite ? <Star className="absolute top-2 right-2 size-4 fill-amber-400 text-amber-400 drop-shadow" /> : null}
     </div>
   )
 })
 
-function CardMenu({ meta, folders, onMoveInto }: { meta: PageMeta; folders: PageMeta[]; onMoveInto: (id: string, folderId: string) => void }) {
+function CardMenu({ meta, isSpace, folders, onMoveInto }: { meta: PageMeta; isSpace: boolean; folders: PageMeta[]; onMoveInto: (id: string, folderId: string) => void }) {
+  const [dialog, setDialog] = useState<ItemDialog>(null)
+  const { makeSpace, dialog: spaceDialog } = useMakeSpace()
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
+          data-row-menu
           className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 hover:bg-accent hover:text-foreground data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
           aria-label={`Thao tác với ${pageTitle(meta)}`}
         >
           <MoreHorizontal className="size-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
-        <DropdownMenuItem onSelect={() => db.pages.update(meta.id, { favorite: meta.favorite ? 0 : 1 })}>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuItem onSelect={() => openPage(meta.id)}>
+          <ArrowUpRight /> Mở
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setDialog('rename')}>
+          <Pencil /> Đổi tên…
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => toggleFavorite(meta)}>
           <Star /> {meta.favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
         </DropdownMenuItem>
+        {canShare && (
+          <DropdownMenuItem onSelect={() => setDialog('share')}>
+            <Share2 /> Chia sẻ…
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        {folders.length > 0 ? (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <FolderInput /> Chuyển đến
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-56">
+              {folders.map((f) => (
+                <DropdownMenuItem key={f.id} onSelect={() => onMoveInto(meta.id, f.id)}>
+                  <PageIcon meta={f} size={15} /> <span className="truncate">{pageTitle(f)}</span>
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => setDialog('move')}>Thư mục khác…</DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        ) : (
+          <DropdownMenuItem onSelect={() => setDialog('move')}>
+            <FolderInput /> Chuyển đến…
+          </DropdownMenuItem>
+        )}
+        <LinkMenuItems meta={meta} />
+        {meta.kind === 'folder' &&
+          (isSpace ? (
+            <DropdownMenuItem onSelect={() => goSubject(meta.id)}>
+              <SpaceIcon /> Mở trang không gian
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => void makeSpace(meta.id)}>
+              <SpaceIcon /> Biến thành không gian…
+            </DropdownMenuItem>
+          ))}
         <DropdownMenuItem
           onSelect={async () => {
             const id = await duplicatePage(meta.id)
@@ -357,33 +427,15 @@ function CardMenu({ meta, folders, onMoveInto }: { meta: PageMeta; folders: Page
         >
           <Copy /> Nhân bản
         </DropdownMenuItem>
-        <LinkMenuItems meta={meta} />
-        {folders.length > 0 && (
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <FolderInput /> Chuyển vào thư mục
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-52">
-              {folders.map((f) => (
-                <DropdownMenuItem key={f.id} onSelect={() => onMoveInto(meta.id, f.id)}>
-                  <PageIcon meta={f} size={15} /> <span className="truncate">{pageTitle(f)}</span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-        )}
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          onSelect={async () => {
-            await trashPage(meta.id)
-            toast(`Đã chuyển “${pageTitle(meta)}” vào thùng rác.`, { label: 'Hoàn tác', run: () => restoreAndOpen(meta.id) })
-          }}
-        >
+        <DropdownMenuItem variant="destructive" onSelect={() => void trashWithUndo(meta)}>
           <Trash2 /> Chuyển vào thùng rác
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <ItemDialogs meta={meta} open={dialog} onClose={() => setDialog(null)} />
+    {spaceDialog}
+    </>
   )
 }
 

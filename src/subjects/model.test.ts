@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { FocusSession, StudyEvent, Task } from '@/lib/planner'
 import {
+  containerOf,
+  makeSpacePlan,
   countdownLabel,
   exams,
   focusMinutes,
@@ -179,5 +181,27 @@ describe('thống kê', () => {
     expect(s.overdue).toBe(1)
     expect(s.nextExam?.label).toBe('Còn 3 ngày')
     expect(s.next).toBeNull()
+  })
+})
+
+describe('thư mục con thành không gian', () => {
+  const pg = (id: string, parentId: string | null, extra: Partial<PageLike> = {}): PageLike => ({ id, parentId, kind: 'folder', title: id, ...extra })
+  const pages = [pg('ielts', null), pg('family', 'ielts'), pg('root', null), pg('trashParent', null, { trashed: 1 }), pg('orphan', 'trashParent'), pg('lost', 'gone')]
+
+  it('thư mục ở gốc → đánh dấu ngay, không hỏi', () => {
+    expect(makeSpacePlan('root', pages)).toEqual({ nested: false })
+  })
+  it('thư mục nằm trong thư mục khác → hỏi, kèm thư mục cha', () => {
+    const plan = makeSpacePlan('family', pages)
+    expect(plan.nested).toBe(true)
+    expect(plan.nested && plan.parent.id).toBe('ielts')
+  })
+  it('cha đã vào thùng rác hoặc không còn → coi như ở gốc', () => {
+    expect(makeSpacePlan('orphan', pages)).toEqual({ nested: false })
+    expect(makeSpacePlan('lost', pages)).toEqual({ nested: false })
+  })
+  it('containerOf cho dòng “nằm trong …”', () => {
+    expect(containerOf('family', pages)?.title).toBe('ielts')
+    expect(containerOf('ielts', pages)).toBeNull()
   })
 })

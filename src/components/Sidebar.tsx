@@ -32,10 +32,12 @@ import {
   Settings2,
   Star,
   Trash2,
-  GraduationCap,
   ChartNoAxesColumn,
   Share2,
   Zap,
+  ArrowUpRight,
+  FolderInput,
+  Pencil,
 } from 'lucide-react'
 import { collectDescendants, createPage, db, duplicatePage, trashPage, type PageKind, type PageMeta } from '@/db'
 import { importPdf } from '@/ink/pdf'
@@ -55,16 +57,22 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Kbd } from '@/components/ui/kbd'
 import { PageIcon, useShell } from './shell'
-import { canShare, ShareDialog } from './SharePopover'
+import { canShare } from './SharePopover'
+import { ItemDialogs, menuKeys, toggleFavorite, trashWithUndo, type ItemDialog } from './ItemActions'
+import { SpaceIcon } from './concepts'
 import { consumeLaunch } from '@/pwa/launch'
 import { SidebarSubjects } from '@/subjects/SidebarSubjects'
-import { goSubject, markSubject, useSubjects } from '@/subjects/store'
+import { goSubject, useSubjects } from '@/subjects/store'
+import { subjectIdFor } from '@/subjects/model'
+import { useMakeSpace } from '@/subjects/MakeSpace'
 import { PAGE_MIME } from '@/subjects/move'
-import { MoveToSubjectSub } from '@/subjects/MoveToSubject'
 import { LinkMenuItems } from '@/links/LinkMenu'
 
 /** 'link': giữ ⌥/Alt khi thả lên thư mục / trang → liên kết (trang không di chuyển) */
@@ -128,6 +136,7 @@ export function Sidebar({ route }: { route: Route }) {
 
   // Thư mục môn chỉ hiện ở mục "Môn học" (mở rộng ra cây trang con) → không lặp lại trong "Trang của tôi"
   const subjects = useSubjects()
+  const spaceColors = useMemo(() => new Map((subjects ?? []).map((s) => [s.folderId, s.color])), [subjects])
   const treeChildren = useMemo(() => {
     const marked = new Set((subjects ?? []).map((s) => s.folderId))
     if (!marked.size) return children
@@ -270,6 +279,7 @@ export function Sidebar({ route }: { route: Route }) {
               onDrop={onDrop}
               onKeyMove={keyMove(children)}
               focusId={null}
+              spaces={spaceColors}
             />
           )}
         />
@@ -284,6 +294,7 @@ export function Sidebar({ route }: { route: Route }) {
                   aria-label={pageTitle(p)}
                   tabIndex={i === 0 ? 0 : -1}
                   onKeyDown={(e) => treeKey(e, p, false, false, toggle, () => {})}
+                  onContextMenu={menuKeys.onContextMenu}
                   className="rounded-md outline-none [&:focus-visible>[data-tree-row]]:ring-2 [&:focus-visible>[data-tree-row]]:ring-ring"
                 >
                   <Row meta={p} depth={0} active={p.id === activeId} hasChildren={false} expanded={false} />
@@ -534,6 +545,8 @@ interface TreeProps {
   onKeyMove: (id: string, dir: 'up' | 'down' | 'in' | 'out') => void
   /** mục duy nhất nằm trong thứ tự Tab (roving tabindex) */
   focusId: string | null
+  /** thư mục là không gian → màu của không gian (dấu nhận biết trên dòng) */
+  spaces?: Map<string, string>
 }
 
 /** Phím trên cây trang theo mẫu WAI-ARIA Tree: ↑/↓ đi, → mở/vào con, ← đóng/ra cha, Home/End, Enter mở trang */
@@ -590,7 +603,7 @@ function treeKey(e: React.KeyboardEvent<HTMLElement>, p: PageMeta, open: boolean
 }
 
 function Tree(props: TreeProps) {
-  const { parentId, depth, byParent, expanded, toggle, activeId, drag, setDrag, onDrop, onKeyMove, focusId } = props
+  const { parentId, depth, byParent, expanded, toggle, activeId, drag, setDrag, onDrop, onKeyMove, focusId, spaces } = props
   const list = byParent.get(parentId) ?? []
   return (
     <>
@@ -616,6 +629,10 @@ function Tree(props: TreeProps) {
             aria-label={pageTitle(p)}
             tabIndex={p.id === focusId ? 0 : -1}
             onKeyDown={(e) => treeKey(e, p, open, !!kids?.length, toggle, onKeyMove)}
+            onContextMenu={(e) => {
+              e.stopPropagation() // dòng con nằm trong dòng cha: chỉ mở menu của dòng được bấm
+              menuKeys.onContextMenu(e)
+            }}
             className="rounded-md outline-none [&:focus-visible>[data-tree-row]]:ring-2 [&:focus-visible>[data-tree-row]]:ring-ring"
           >
             <Row
@@ -624,6 +641,7 @@ function Tree(props: TreeProps) {
               active={p.id === activeId}
               hasChildren={!!kids?.length}
               expanded={open}
+              spaceColor={spaces?.get(p.id)}
               onToggle={() => toggle(p.id)}
               onAddChild={async () => {
                 toggle(p.id, true)
@@ -655,6 +673,7 @@ const Row = memo(function Row({
   active,
   hasChildren,
   expanded,
+  spaceColor,
   onToggle,
   onAddChild,
   dropZone,
@@ -668,6 +687,7 @@ const Row = memo(function Row({
   active: boolean
   hasChildren: boolean
   expanded: boolean
+  spaceColor?: string
   onToggle?: () => void
   onAddChild?: () => void
   dropZone?: DropZone
@@ -735,6 +755,15 @@ const Row = memo(function Row({
       </button>
       <PageIcon meta={meta} size={15} open={expanded} />
       <span className="ml-1 min-w-0 flex-1 truncate">{pageTitle(meta)}</span>
+      {spaceColor && (
+        <span
+          className="inline-flex shrink-0 items-center gap-1 rounded px-1 text-[11px] text-muted-foreground group-hover/row:hidden"
+          title="Thư mục này cũng là một không gian (cùng một thư mục, không phải bản sao)"
+        >
+          <span className="size-2 rounded-[2px]" style={{ background: spaceColor }} />
+          Không gian
+        </span>
+      )}
       {dropZone === 'link' && (
         <span className="pointer-events-none inline-flex shrink-0 items-center gap-1 rounded-full bg-background px-1.5 text-[11px] text-ink shadow-card">
           <Link2 className="size-3" /> Liên kết
@@ -764,7 +793,9 @@ const Row = memo(function Row({
 function RowMenu({ meta }: { meta: PageMeta }) {
   const { openTemplates } = useShell()
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const [share, setShare] = useState(false)
+  const [dialog, setDialog] = useState<ItemDialog>(null)
+  const { makeSpace, dialog: spaceDialog } = useMakeSpace()
+  const isSpace = useIsSpace(meta.id)
   return (
     <>
     <DropdownMenu>
@@ -773,54 +804,77 @@ function RowMenu({ meta }: { meta: PageMeta }) {
           onClick={(e) => e.stopPropagation()}
           data-row-menu
           ref={triggerRef}
-          // nằm trong dòng cây: không chiếm một điểm dừng Tab cho mỗi trang; mở bằng Shift+F10 từ dòng
+          // nằm trong dòng cây: không chiếm một điểm dừng Tab cho mỗi trang; mở bằng Shift+F10 / chuột phải từ dòng
           tabIndex={-1}
           className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
-          aria-label="Thao tác với trang"
+          aria-label={`Thao tác với ${pageTitle(meta)}`}
         >
           <MoreHorizontal className="size-3.5" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        className="w-52"
+        className="w-60"
         onClick={(e) => e.stopPropagation()}
         // đóng menu → trả focus về dòng cây (nút “…” không nằm trong thứ tự Tab)
         onCloseAutoFocus={(e) => {
           const item = triggerRef.current?.closest<HTMLElement>('[role="treeitem"]')
-          if (item) {
+          if (item && !dialog) {
             e.preventDefault()
             item.focus()
           }
         }}
       >
-        <DropdownMenuItem onSelect={() => db.pages.update(meta.id, { favorite: meta.favorite ? 0 : 1 })}>
+        <DropdownMenuItem onSelect={() => openPage(meta.id)}>
+          <ArrowUpRight /> Mở
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setDialog('rename')}>
+          <Pencil /> Đổi tên…
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => toggleFavorite(meta)}>
           <Star /> {meta.favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => newPage('doc', meta.id)}>
-          <FilePlus2 /> Thêm trang con
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => newPage('notebook', meta.id)}>
-          <NotebookPen /> Thêm sổ viết tay con
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => newPage('folder', meta.id)}>
-          <FolderPlus /> Thêm thư mục con
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => openTemplates(meta.id)}>
-          <LayoutTemplate /> Tạo từ mẫu ở đây
-        </DropdownMenuItem>
-        {meta.kind === 'folder' && (
-          <DropdownMenuItem onSelect={async () => (await markSubject(meta.id), goSubject(meta.id))}>
-            <GraduationCap /> Biến thành không gian
-          </DropdownMenuItem>
-        )}
-        <MoveToSubjectSub pageId={meta.id} />
-        <LinkMenuItems meta={meta} />
         {canShare && (
-          <DropdownMenuItem onSelect={() => setShare(true)}>
+          <DropdownMenuItem onSelect={() => setDialog('share')}>
             <Share2 /> Chia sẻ…
           </DropdownMenuItem>
         )}
+        <DropdownMenuSeparator />
+        {meta.kind !== 'notebook' && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Plus /> Thêm vào bên trong
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-52">
+              <DropdownMenuItem onSelect={() => newPage('doc', meta.id)}>
+                <FilePlus2 /> Trang
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => newPage('notebook', meta.id)}>
+                <NotebookPen /> Sổ viết tay
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => newPage('folder', meta.id)}>
+                <FolderPlus /> Thư mục
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openTemplates(meta.id)}>
+                <LayoutTemplate /> Từ mẫu ghi chú…
+              </DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
+        <DropdownMenuItem onSelect={() => setDialog('move')}>
+          <FolderInput /> Chuyển đến…
+        </DropdownMenuItem>
+        <LinkMenuItems meta={meta} />
+        {meta.kind === 'folder' &&
+          (isSpace ? (
+            <DropdownMenuItem onSelect={() => goSubject(meta.id)}>
+              <SpaceIcon /> Mở trang không gian
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => void makeSpace(meta.id)}>
+              <SpaceIcon /> Biến thành không gian…
+            </DropdownMenuItem>
+          ))}
         <DropdownMenuItem
           onSelect={async () => {
             const id = await duplicatePage(meta.id)
@@ -830,26 +884,21 @@ function RowMenu({ meta }: { meta: PageMeta }) {
           <Copy /> Nhân bản
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          onSelect={async () => {
-            await trashPage(meta.id)
-            if (location.pathname.includes(meta.id)) goHome()
-            toast(`Đã chuyển “${pageTitle(meta)}” vào thùng rác.`, { label: 'Hoàn tác', run: () => restoreAndOpen(meta.id) })
-          }}
-        >
+        <DropdownMenuItem variant="destructive" onSelect={() => void trashWithUndo(meta)}>
           <Trash2 /> Chuyển vào thùng rác
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-    {/* hộp thoại nằm trong dòng cây (cây React): chặn click lan lên dòng → không mở trang */}
-    {share && (
-      <span className="contents" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        <ShareDialog meta={meta} open={share} onOpenChange={setShare} />
-      </span>
-    )}
+    <ItemDialogs meta={meta} open={dialog} onClose={() => setDialog(null)} />
+    {spaceDialog}
     </>
   )
+}
+
+/** Thư mục này có đang là không gian không (đọc thẳng một bản ghi → không tốn truy vấn cho dòng trang) */
+function useIsSpace(id: string) {
+  const rec = useLiveQuery(() => db.items.get(subjectIdFor(id)), [id])
+  return !!rec && !rec.deleted
 }
 
 /** Tài khoản ở đáy thanh bên (giống Slack, Linear, Notion…): ảnh, tên, trạng thái đồng bộ */

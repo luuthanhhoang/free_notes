@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { SUBJECT_COLORS, type Subject } from './model'
+import { SPACE_IS_LABEL } from '@/components/concepts'
 import { createSubject, goSubject, patchSubject, renameSubject, unmarkSubject } from './store'
 
 /** Tạo môn mới (subject = undefined) hoặc sửa thông tin môn */
@@ -56,9 +57,14 @@ export function SubjectDialog({ open, onOpenChange, subject, name: initialName =
           <DialogDescription>
             {subject
               ? 'Tên không gian cũng là tên thư mục chứa ghi chú của không gian.'
-              : 'Không gian có một thư mục riêng để chứa ghi chú, sổ và PDF, hiện dưới tên không gian ở mục Không gian (không lặp lại trong Trang của tôi). Kèm một danh sách việc và màu riêng trên lịch.'}
+              : 'Không gian là một thư mục có thêm trang tổng quan: ghi chú, bộ thẻ, việc, lịch và màu riêng. Tạo mới thì Mực tạo thư mục cùng tên ở ngoài cùng.'}
           </DialogDescription>
         </DialogHeader>
+        {!subject && (
+          <p className="-mt-1 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            Đã có thư mục sẵn? Mở menu “…” của thư mục và chọn <b className="font-medium text-foreground">Biến thành không gian</b>. {SPACE_IS_LABEL}
+          </p>
+        )}
         <form
           className="grid gap-3"
           onSubmit={(e) => {

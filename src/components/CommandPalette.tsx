@@ -3,7 +3,10 @@ import type { JSONContent } from '@tiptap/react'
 import { BookOpen, CalendarDays, CheckCheck, FilePlus2, FileUp, FolderPlus, LayoutTemplate, Moon, NotebookPen, Sprout, Sun, Trash2 } from 'lucide-react'
 import { useTheme } from '@/lib/theme'
 import { db } from '@/db'
-import { goCalendar, goFocus, goTasks, goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
+import { goCalendar, goFocus, goReview, goTasks, goTrash, normalize, openPage, pageTitle, relativeTime, usePages } from '@/lib/app'
+import { goSubject, useSubjects } from '@/subjects/store'
+import { SubjectDialog } from '@/subjects/SubjectDialog'
+import { DeckIcon, SpaceIcon } from './concepts'
 import { dayLabel, useItems } from '@/lib/planner'
 import { getFocus, getPrefs, startFocus } from '@/focus/store'
 import {
@@ -36,6 +39,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const [query, setQuery] = useState('')
   const { resolvedTheme, setTheme } = useTheme()
   const { openTemplates } = useShell()
+  const subjects = useSubjects()
+  const spaceColors = useMemo(() => new Map((subjects ?? []).map((s) => [s.folderId, s.color])), [subjects])
+  const [newSpace, setNewSpace] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -100,6 +106,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   }
 
   return (
+    <>
     <CommandDialog open={open} onOpenChange={onOpenChange} title="Tìm kiếm" description="Tìm trang hoặc chạy lệnh" className="sm:max-w-xl">
       <Command shouldFilter={false}>
         <CommandInput value={query} onValueChange={setQuery} placeholder="Tìm trang, nội dung hoặc lệnh…" />
@@ -113,7 +120,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                 <CommandItem
                   key={p.id}
                   value={p.id}
-                  onSelect={() => run(() => openPage(p.id))}
+                  onSelect={() => run(() => (spaceColors.has(p.id) ? goSubject(p.id) : openPage(p.id)))}
                   className="py-2"
                 >
                   <PageIcon meta={p} size={16} />
@@ -121,7 +128,13 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                     <div className="truncate">{pageTitle(p)}</div>
                     {sn && <div className="truncate text-xs text-muted-foreground">{sn}</div>}
                   </div>
-                  <CommandShortcut className="tracking-normal">{relativeTime(p.updatedAt)}</CommandShortcut>
+                  {spaceColors.has(p.id) ? (
+                    <CommandShortcut className="inline-flex items-center gap-1 tracking-normal">
+                      <span className="size-2 rounded-[2px]" style={{ background: spaceColors.get(p.id) }} /> Không gian
+                    </CommandShortcut>
+                  ) : (
+                    <CommandShortcut className="tracking-normal">{relativeTime(p.updatedAt)}</CommandShortcut>
+                  )}
                 </CommandItem>
               )
             })}
@@ -138,8 +151,13 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               ))}
             </CommandGroup>
           )}
-          {(['bat dau tap trung focus pomodoro trong cay hen gio', 'viec can lam todo task', 'lich hoc calendar lich nhac hen', 'nghi giai lao', 'tra tu dien dich google translate dictionary'].some(cmd) || wordQuery) && (
+          {(['on tap the ghi nho bo the flashcard review anki', 'bat dau tap trung focus pomodoro trong cay hen gio', 'viec can lam todo task', 'lich hoc calendar lich nhac hen', 'nghi giai lao', 'tra tu dien dich google translate dictionary'].some(cmd) || wordQuery) && (
             <CommandGroup heading="Học tập">
+              {cmd('on tap the ghi nho bo the flashcard review anki') && (
+                <CommandItem value="review" onSelect={() => run(() => goReview())}>
+                  <DeckIcon /> Ôn tập bộ thẻ
+                </CommandItem>
+              )}
               {(cmd('tra tu dien dich google translate dictionary') || wordQuery) && (
                 <CommandItem value="lookup" onSelect={() => run(() => setTimeout(() => openLookup(query.trim()), 50))}>
                   <BookOpen /> Tra từ / dịch{query.trim() ? ` “${query.trim()}”` : ''}
@@ -162,7 +180,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               )}
             </CommandGroup>
           )}
-          {['tao trang moi new page', 'tao so viet tay moi notebook', 'nhap pdf chu thich import', 'doi giao dien sang toi dark light theme', 'thung rac trash'].some(cmd) && (
+          {['tao trang moi new page', 'tao so viet tay moi notebook', 'tao thu muc moi folder', 'tao khong gian moi space mon hoc du an', 'mau ghi chu template tu mau', 'nhap pdf chu thich import markdown md', 'doi giao dien sang toi dark light theme', 'thung rac trash'].some(cmd) && (
           <CommandGroup heading="Lệnh">
             {cmd('tao trang moi new page') && (
               <CommandItem value="new-doc" onSelect={() => run(() => newPage('doc'))}>
@@ -177,6 +195,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             {cmd('tao thu muc moi folder') && (
               <CommandItem value="new-folder" onSelect={() => run(() => newPage('folder'))}>
                 <FolderPlus /> Tạo thư mục mới
+              </CommandItem>
+            )}
+            {cmd('tao khong gian moi space mon hoc du an') && (
+              <CommandItem value="new-space" onSelect={() => run(() => setNewSpace(true))}>
+                <SpaceIcon /> Tạo không gian mới
               </CommandItem>
             )}
             {cmd('mau ghi chu template tu mau') && (
@@ -204,5 +227,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         </CommandList>
       </Command>
     </CommandDialog>
+    <SubjectDialog open={newSpace} onOpenChange={setNewSpace} />
+    </>
   )
 }

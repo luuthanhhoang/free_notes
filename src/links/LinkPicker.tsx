@@ -87,7 +87,7 @@ export default function LinkPicker({ mode, id, onClose }: { mode: PickMode; id: 
           <DialogDescription className="text-xs">
             {mode === 'deck'
               ? 'Thẻ của bộ được tính vào đây và ôn cùng. Trang vẫn ở chỗ cũ; một bộ dùng được ở nhiều nơi.'
-              : 'Chọn thư mục hoặc không gian. Trang vẫn ở chỗ cũ — muốn đổi chỗ thật thì dùng “Chuyển vào…”.'}
+              : 'Chọn thư mục hoặc không gian. Trang vẫn ở chỗ cũ — muốn đổi chỗ thật thì dùng “Chuyển đến…”.'}
           </DialogDescription>
         </DialogHeader>
         <Command shouldFilter={false}>

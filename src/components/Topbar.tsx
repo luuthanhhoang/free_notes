@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Copy, History, MoreHorizontal, Sprout, PanelLeft, Star, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, FolderInput, History, MoreHorizontal, Sprout, PanelLeft, Star, Trash2 } from 'lucide-react'
 import { db, duplicatePage, trashPage, type PageMeta } from '@/db'
 import { goFocus, goHome, openPage, pageTitle, relativeTime, restoreAndOpen, toast, usePages, useRoute } from '@/lib/app'
 import { canGoBack, goBack } from '@/lib/router'
@@ -18,7 +18,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PageIcon, useShell } from './shell'
 import { SharePopover } from './SharePopover'
-import { MoveToSubjectSub } from '@/subjects/MoveToSubject'
+import { ItemDialogs, type ItemDialog } from './ItemActions'
 import { LinkMenuItems } from '@/links/LinkMenu'
 import { UsedIn } from '@/links/UsedIn'
 
@@ -75,6 +75,7 @@ export function SidebarToggle() {
 export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: ReactNode; menuItems?: ReactNode }) {
   const pages = usePages()
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [itemDialog, setItemDialog] = useState<ItemDialog>(null)
 
   const crumbs = useMemo(() => {
     if (!pages) return [meta]
@@ -171,7 +172,9 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
                 <History /> Lịch sử phiên bản
               </DropdownMenuItem>
             )}
-            <MoveToSubjectSub pageId={meta.id} />
+            <DropdownMenuItem onSelect={() => setItemDialog('move')}>
+              <FolderInput /> Chuyển đến…
+            </DropdownMenuItem>
             <LinkMenuItems meta={meta} />
             {menuItems}
             <DropdownMenuSeparator />
@@ -181,6 +184,7 @@ export function Topbar({ meta, right, menuItems }: { meta: PageMeta; right?: Rea
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <ItemDialogs meta={meta} open={itemDialog} onClose={() => setItemDialog(null)} />
       {historyOpen && (
         <Suspense fallback={null}>
           <VersionHistory meta={meta} open={historyOpen} onOpenChange={setHistoryOpen} />

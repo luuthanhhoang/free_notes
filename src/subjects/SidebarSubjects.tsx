@@ -1,18 +1,20 @@
 import { useMemo, useRef, useState } from 'react'
-import { ChevronRight, FilePlus2, FolderClosed, GraduationCap, MoreHorizontal, Pencil, Plus, Share2, Star, Trash2, Undo2 } from 'lucide-react'
-import { createPage, db, trashPage, type PageMeta } from '@/db'
-import { goHome, openPage, pageTitle, restoreAndOpen, toast, type Route } from '@/lib/app'
+import { ArrowUpRight, ChevronRight, FilePlus2, FolderClosed, FolderInput, GraduationCap, MoreHorizontal, Pencil, Plus, Settings2, Share2, Star, Trash2, Undo2 } from 'lucide-react'
+import { createPage, type PageMeta } from '@/db'
+import { goHome, openPage, pageTitle, toast, type Route } from '@/lib/app'
 import { todayKey, useItems } from '@/lib/planner'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { resolver, summarize, taskStats, type Subject, type SubjectSummary } from './model'
+import { containerOf, resolver, summarize, taskStats, type Subject, type SubjectSummary } from './model'
 import { dropOnSubject, isFileDrag, isPageDrag } from './move'
 import { goSubject, markSubject, unmarkSubject, useSubjects } from './store'
 import { SubjectDialog } from './SubjectDialog'
-import { canShare, ShareDialog } from '@/components/SharePopover'
+import { canShare } from '@/components/SharePopover'
+import { ItemDialogs, menuKeys, toggleFavorite, trashWithUndo, type ItemDialog } from '@/components/ItemActions'
+import { SpaceIcon } from '@/components/concepts'
 import { CollapseAllButton } from '@/components/Sidebar'
 
-/** Thanh bên → "Môn học": mỗi môn một dòng, kèm số việc quá hạn hoặc đếm ngược thi gần */
+/** Thanh bên → "Không gian": mỗi môn một dòng, kèm số việc quá hạn hoặc đếm ngược thi gần */
 export function SidebarSubjects({
   route,
   pages,
@@ -50,7 +52,8 @@ export function SidebarSubjects({
       const t = (tasks ?? []).filter((x) => mine(r.ofTask(x)))
       const e = (events ?? []).filter((x) => mine(r.ofEvent(x)))
       const sum = summarize({ tasks: t, events: e }, now, today)
-      return { s, folder: byId.get(s.folderId)!, sum, due: taskStats(t, today).dueToday }
+      const parent = containerOf(s.folderId, pages)
+      return { s, folder: byId.get(s.folderId)!, parent, sum, due: taskStats(t, today).dueToday }
     })
   }, [subjects, pages, tasks, events])
 
@@ -78,7 +81,7 @@ export function SidebarSubjects({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-60">
             <DropdownMenuItem onSelect={() => setCreate(true)}>
-              <GraduationCap /> Không gian mới…
+              <SpaceIcon /> Không gian mới…
             </DropdownMenuItem>
             {candidates.length > 0 && (
               <>
@@ -107,7 +110,7 @@ export function SidebarSubjects({
           onClick={() => setCreate(true)}
           className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
         >
-          <GraduationCap className="size-4" />
+          <SpaceIcon className="size-4" />
           Thêm không gian đầu tiên
         </button>
       ) : (
@@ -115,11 +118,12 @@ export function SidebarSubjects({
           <p id="subject-tree-hint" className="sr-only">
             Enter để mở trang không gian, mũi tên phải để xem ghi chú của không gian, Shift F10 để mở menu thao tác của không gian. Kéo trang hoặc thả tệp lên một không gian để đưa vào không gian; dùng bàn phím thì mở menu thao tác của trang (Shift F10) và chọn Chuyển vào không gian.
           </p>
-          {rows.map(({ s, folder, sum, due }, i) => (
+          {rows.map(({ s, folder, parent, sum, due }, i) => (
             <SubjectRow
               key={s.id}
               s={s}
               folder={folder}
+              parent={parent}
               sum={sum}
               due={due}
               hasKids={!!pages?.some((p) => p.parentId === s.folderId && !p.trashed && !p.deleted)}
@@ -143,6 +147,7 @@ export function SidebarSubjects({
 function SubjectRow({
   s,
   folder,
+  parent,
   sum,
   due,
   hasKids,
@@ -155,6 +160,8 @@ function SubjectRow({
 }: {
   s: Subject
   folder: PageMeta
+  /** thư mục cha khi không gian nằm trong thư mục khác → dòng ghi rõ "trong …" để không ai tưởng là bản sao */
+  parent: PageMeta | null
   sum: SubjectSummary
   due: number
   hasKids: boolean
@@ -197,10 +204,15 @@ function SubjectRow({
       role="treeitem"
       aria-expanded={hasKids ? open : undefined}
       aria-selected={active}
-      aria-label={`Không gian ${pageTitle(folder)}`}
+      aria-label={`Không gian ${pageTitle(folder)}${parent ? `, nằm trong thư mục ${pageTitle(parent)}` : ''}`}
       data-page-id={s.folderId}
       tabIndex={tabStop ? 0 : -1}
       onKeyDown={onKey}
+      onContextMenu={(e) => {
+        // chuột phải trên dòng không gian (không phải trên cây trang con bên dưới)
+        if ((e.target as HTMLElement).closest('[role="treeitem"]') !== e.currentTarget) return
+        menuKeys.onContextMenu(e)
+      }}
       className="rounded-md outline-none [&:focus-visible>[data-subject-row]]:ring-2 [&:focus-visible>[data-subject-row]]:ring-ring"
     >
       <div
@@ -246,7 +258,14 @@ function SubjectRow({
         <span className="grid size-4 shrink-0 place-items-center">
           {folder.icon ? <span className="text-[13px] leading-none">{folder.icon}</span> : <span className="size-2.5 rounded-[3px]" style={{ background: s.color }} />}
         </span>
-        <span className="ml-1 min-w-0 flex-1 truncate">{pageTitle(folder)}</span>
+        <span className="ml-1 flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span className="truncate">{pageTitle(folder)}</span>
+          {parent && (
+            <span className="min-w-0 shrink-[2] truncate text-[11px] text-muted-foreground" title={`Nằm trong thư mục “${pageTitle(parent)}” — cùng một thư mục, không phải bản sao`}>
+              trong {pageTitle(parent)}
+            </span>
+          )}
+        </span>
         <span className="contents group-hover/row:hidden group-focus-within/row:hidden group-has-data-[state=open]/row:hidden [@media(hover:none)]:hidden">
         {over ? (
           <span className="shrink-0 text-[11px] font-medium text-ink">{over === 'page' ? 'Thả để chuyển vào' : 'Thả để nhập'}</span>
@@ -272,10 +291,10 @@ function SubjectRow({
   )
 }
 
-/** Menu “…” của một môn: sửa, thêm trang, yêu thích, bỏ đánh dấu môn, chuyển vào thùng rác */
+/** Menu “…” của một không gian: mở, đổi tên, yêu thích, chia sẻ, sửa, thêm trang, chuyển, bỏ nhãn, thùng rác */
 function SubjectMenu({ s, folder, onOpenFolder }: { s: Subject; folder: PageMeta; onOpenFolder: () => void }) {
   const [edit, setEdit] = useState(false)
-  const [share, setShare] = useState(false)
+  const [dialog, setDialog] = useState<ItemDialog>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const name = pageTitle(folder)
   const leave = () => {
@@ -298,19 +317,31 @@ function SubjectMenu({ s, folder, onOpenFolder }: { s: Subject; folder: PageMeta
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
-          className="w-56"
+          className="w-60"
           onClick={(e) => e.stopPropagation()}
           onCloseAutoFocus={(e) => {
             const item = triggerRef.current?.closest<HTMLElement>('[role="treeitem"]')
-            if (item && !edit && !share) {
+            if (item && !edit && !dialog) {
               e.preventDefault()
               item.focus()
             }
           }}
         >
-          <DropdownMenuItem onSelect={() => setEdit(true)}>
-            <Pencil /> Sửa không gian…
+          <DropdownMenuItem onSelect={() => goSubject(s.folderId)}>
+            <ArrowUpRight /> Mở
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setDialog('rename')}>
+            <Pencil /> Đổi tên…
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => toggleFavorite(folder)}>
+            <Star /> {folder.favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
+          </DropdownMenuItem>
+          {canShare && (
+            <DropdownMenuItem onSelect={() => setDialog('share')}>
+              <Share2 /> Chia sẻ…
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={async () => {
               const id = await createPage('doc', s.folderId)
@@ -320,14 +351,12 @@ function SubjectMenu({ s, folder, onOpenFolder }: { s: Subject; folder: PageMeta
           >
             <FilePlus2 /> Thêm trang vào không gian
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => db.pages.update(s.folderId, { favorite: folder.favorite ? 0 : 1 })}>
-            <Star /> {folder.favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}
+          <DropdownMenuItem onSelect={() => setEdit(true)}>
+            <Settings2 /> Màu, mã, giảng viên…
           </DropdownMenuItem>
-          {canShare && (
-            <DropdownMenuItem onSelect={() => setShare(true)}>
-              <Share2 /> Chia sẻ…
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem onSelect={() => setDialog('move')}>
+            <FolderInput /> Chuyển thư mục đến…
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={async () => {
@@ -338,23 +367,16 @@ function SubjectMenu({ s, folder, onOpenFolder }: { s: Subject; folder: PageMeta
           >
             <Undo2 /> Bỏ khỏi mục Không gian (giữ thư mục)
           </DropdownMenuItem>
-          <DropdownMenuItem
-            variant="destructive"
-            onSelect={async () => {
-              await trashPage(s.folderId)
-              leave()
-              toast(`Đã chuyển không gian “${name}” cùng ghi chú vào thùng rác.`, { label: 'Hoàn tác', run: () => restoreAndOpen(s.folderId) })
-            }}
-          >
-            <Trash2 /> Xoá thư mục và ghi chú
+          <DropdownMenuItem variant="destructive" onSelect={() => void trashWithUndo(folder, 'không gian ')}>
+            <Trash2 /> Chuyển vào thùng rác
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {/* hộp thoại nằm trong dòng môn (cây React): chặn click lan lên dòng → không mở trang môn */}
       <span className="contents" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <SubjectDialog open={edit} onOpenChange={setEdit} subject={s} />
-        {share && <ShareDialog meta={folder} open={share} onOpenChange={setShare} />}
       </span>
+      <ItemDialogs meta={folder} open={dialog} onClose={() => setDialog(null)} />
     </>
   )
 }
