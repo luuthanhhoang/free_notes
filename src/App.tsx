@@ -254,7 +254,7 @@ function Workspace() {
             </div>
           </div>
         )}
-        <main className="min-w-0 flex-1">
+        <main className="bg-scene min-w-0 flex-1">
           <Suspense fallback={null}>{view}</Suspense>
         </main>
       </div>

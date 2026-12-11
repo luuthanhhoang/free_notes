@@ -63,3 +63,59 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 }
 
 export const useTheme = () => useContext(Ctx)
+
+/* ---------- Nền màu ----------
+ * 'plain' = nền giấy như cũ; 'random' = mỗi lần mở app một cảnh khác (không lặp cảnh vừa dùng).
+ * Cảnh được áp lên <html data-bg> trước khi React chạy (index.html) → không nháy màu. Màu nằm trong index.css. */
+
+export const SCENES = [
+  { id: 'dawn', label: 'Bình minh' },
+  { id: 'dusk', label: 'Hoàng hôn' },
+  { id: 'lavender', label: 'Oải hương' },
+  { id: 'mist', label: 'Sương sớm' },
+  { id: 'sage', label: 'Lá trà' },
+  { id: 'blossom', label: 'Hoa đào' },
+] as const
+export type Backdrop = 'plain' | 'random' | (typeof SCENES)[number]['id']
+const BG_KEY = 'fn:bg'
+const BG_LAST = 'fn:bg-last'
+
+/** Lựa chọn đã lưu (mặc định: ngẫu nhiên) */
+export function readBackdrop(): Backdrop {
+  try {
+    return (localStorage.getItem(BG_KEY) as Backdrop) || 'random'
+  } catch {
+    return 'random'
+  }
+}
+
+/** Chọn một cảnh khác cảnh vừa dùng */
+export function pickScene(last: string | null): string {
+  const pool = SCENES.map((s) => s.id).filter((id) => id !== last)
+  return pool[Math.floor(Math.random() * pool.length)]
+}
+
+export function useBackdrop() {
+  const [choice, setChoice] = useState<Backdrop>(readBackdrop)
+  const [scene, setScene] = useState(() => document.documentElement.dataset.bg ?? 'plain')
+  const set = useCallback((b: Backdrop) => {
+    let s: string = b
+    if (b === 'random') {
+      try {
+        s = pickScene(localStorage.getItem(BG_LAST))
+      } catch {
+        s = pickScene(null)
+      }
+    }
+    try {
+      localStorage.setItem(BG_KEY, b)
+      if (s !== 'plain') localStorage.setItem(BG_LAST, s)
+    } catch {
+      /* bỏ qua */
+    }
+    document.documentElement.dataset.bg = s
+    setChoice(b)
+    setScene(s)
+  }, [])
+  return { choice, scene, setBackdrop: set }
+}
